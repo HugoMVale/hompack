@@ -9,13 +9,14 @@ module hompack_core
    public :: hompack_status, hompack_f_callbacks
    public :: root_state, root, qofs
 
-   ! Problem "enum"
-   integer, parameter, public :: problem_fix_point = 1
-   integer, parameter, public :: problem_zero_find = 2
-   integer, parameter, public :: problem_curve_track = 3
+   ! Problem-type "enum"
+   integer, parameter, public :: PROBLEM_UNDEFINED = -100
+   integer, parameter, public :: PROBLEM_FIX_POINT = 1
+   integer, parameter, public :: PROBLEM_ZERO_FIND = 2
+   integer, parameter, public :: PROBLEM_CURVE_TRACK = 3
 
    ! Status "enum"
-   integer, parameter, public :: hompack_success = 1
+   integer, parameter, public :: HOMPACK_SUCCESS = 1
 
    abstract interface
       subroutine f_t(x, v, data)
@@ -77,7 +78,7 @@ module hompack_core
    end type
 
    type :: hompack_status
-      integer :: code = hompack_success
+      integer :: code = HOMPACK_SUCCESS
       character(len=256) :: message = ""
    contains
       procedure :: ok => hompack_status_ok
@@ -125,7 +126,7 @@ contains
       class(hompack_status), intent(in) :: self
          !! Status object.
 
-      res = (self%code == hompack_success)
+      res = (self%code == HOMPACK_SUCCESS)
 
    end function
 
@@ -138,7 +139,7 @@ contains
    !! that `f(b) * f(c) <= 0.0` . Each iteration finds new values of `b` and `c` such that
    !! the interval `(b, c)` is shrunk and `f(b) * f(c) <= 0.0` . The stopping criterion is
    !!
-   !!      `abs(b - c) <= 2.0 * (relerr * dabs(b) + abserr)`
+   !!      `abs(b - c) <= 2.0 * (relerr * abs(b) + abserr)`
    !!
    !! where `relerr` = relative error and `abserr` = absolute error are input quantities.
    !! Set the flag, `iflag`, positive to initialize the computation. As `b`, `c` and
