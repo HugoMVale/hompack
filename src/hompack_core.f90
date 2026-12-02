@@ -6,17 +6,14 @@ module hompack_core
    implicit none
    private
 
-   public :: hompack_status, hompack_f_callbacks
+   public :: hompack_f_callbacks
    public :: root_state, root, qofs
 
    ! Problem-type "enum"
-   integer, parameter, public :: PROBLEM_UNDEFINED = -100
-   integer, parameter, public :: PROBLEM_FIX_POINT = 1
-   integer, parameter, public :: PROBLEM_ZERO_FIND = 2
-   integer, parameter, public :: PROBLEM_CURVE_TRACK = 3
-
-   ! Status "enum"
-   integer, parameter, public :: HOMPACK_SUCCESS = 1
+   integer, parameter, public :: PROBLEM_NONE = 100
+   integer, parameter, public :: PROBLEM_FIX_POINT = 0
+   integer, parameter, public :: PROBLEM_ZERO_FIND = -1
+   integer, parameter, public :: PROBLEM_CURVE_TRACK = -2
 
    abstract interface
       subroutine f_t(x, v, data)
@@ -77,13 +74,6 @@ module hompack_core
       type(c_ptr) :: data = c_null_ptr
    end type
 
-   type :: hompack_status
-      integer :: code = HOMPACK_SUCCESS
-      character(len=256) :: message = ""
-   contains
-      procedure :: ok => hompack_status_ok
-   end type
-
    type :: root_state
    !! State variables for [[root]].
       real(dp) :: a
@@ -119,16 +109,6 @@ module hompack_core
    end type
 
 contains
-
-   logical pure function hompack_status_ok(self) result(res)
-   !! This function checks if the status code indicates success.
-
-      class(hompack_status), intent(in) :: self
-         !! Status object.
-
-      res = (self%code == HOMPACK_SUCCESS)
-
-   end function
 
    subroutine root(t, ft, b, c, relerr, abserr, iflag, state)
    !! This subroutine computes a root of the nonlinear equation `f(x) = 0` where `f(x)`
@@ -324,7 +304,7 @@ contains
 
    end subroutine root
 
-   elemental pure function qofs(f0, fp0, f1, fp1, dels, s) result(res)
+   elemental pure function qofs(f0, fp0, f1, fp1, dels, s) result(result)
    !! This function computes the Hermite cubic interpolant at a point `s`.
 
       real(dp), intent(in) :: f0
@@ -339,7 +319,7 @@ contains
          !! Width of the interpolation interval.
       real(dp), intent(in) :: s
          !! Local coordinate of the interpolation point to the start.
-      real(dp) :: res
+      real(dp) :: result
 
       real(dp) :: dd01, dd001, dd011, dd0011
 
@@ -350,7 +330,7 @@ contains
       dd0011 = (dd011 - dd001)/dels
 
       ! Evaluate the cubic polynomial using Horner's method
-      res = ((dd0011*(s - dels) + dd001)*s + fp0)*s + f0
+      result = ((dd0011*(s - dels) + dd001)*s + fp0)*s + f0
 
    end function qofs
 
