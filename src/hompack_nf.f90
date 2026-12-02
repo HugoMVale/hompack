@@ -191,8 +191,11 @@ contains
          !! Configuration parameters. If not provided, default values are used.
 
       integer :: dima_, ierr
+      type(nf_config) :: config_
+      type(nf_state) :: state_
 
       status%source = "nf_solver.initialize"
+      self%initialized = .false.
 
       ! Validate 'problem_type'
       if (problem_type /= PROBLEM_FIX_POINT .and. &
@@ -247,27 +250,27 @@ contains
          dima_ = dima
       end if
 
+      if (present(config)) config_ = config
+
       ! Validate configuration parameters
-      if (present(config)) then
-         if (config%max_steps < 1) then
-            status%code = NF_INPUT_ERROR
-            status%text = "`config.max_steps` must be greater than zero."
-            return
-         end if
-         if (config%ansre <= zero) then
-            status%code = NF_INPUT_ERROR
-            status%text = "`config.ansre` must be greater than zero."
-            return
-         end if
-         if (config%ansae < zero) then
-            status%code = NF_INPUT_ERROR
-            status%text = "`config.ansae` must be greater or equal than zero."
-            return
-         end if
+      if (config_%max_steps < 1) then
+         status%code = NF_INPUT_ERROR
+         status%text = "`config.max_steps` must be greater than zero."
+         return
+      end if
+      if (config_%ansre <= zero) then
+         status%code = NF_INPUT_ERROR
+         status%text = "`config.ansre` must be greater than zero."
+         return
+      end if
+      if (config_%ansae < zero) then
+         status%code = NF_INPUT_ERROR
+         status%text = "`config.ansae` must be greater or equal than zero."
+         return
       end if
 
-      ! Allocate state variables
-      call self%state%alloc(n, dima_, stat=ierr)
+      ! Allocate state variables before updating the solver.
+      call state_%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
          status%code = NF_MEMORY_ERROR
          status%text = "Memory allocation failed."
@@ -277,7 +280,8 @@ contains
       ! Update object fields now that initialization is successful
       self%problem_type = problem_type
       self%callbacks = callbacks ! copy is intentional
-      if (present(config)) self%config = config
+      self%config = config_
+      self%state = state_
       self%initialized = .true.
 
       ! Finalize
