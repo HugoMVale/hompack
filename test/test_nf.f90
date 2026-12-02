@@ -90,8 +90,8 @@ program test_nf
    use hompack_kinds, only: dp
    !use hompack_df, only: fixpdf
    !use hompack_qf, only: fixpqf
-   use hompack_nf, only: fixpnf, nf_result, nf_config, nf_solver
-   use hompack_core, only: hompack_f_callbacks, hompack_status, problem_zero_find
+   use hompack_nf, only: nf_result, nf_config, nf_solver, nf_status
+   use hompack_core, only: hompack_f_callbacks, problem_zero_find
    use test_f_mod, only: f, fjac
    implicit none
 
@@ -103,7 +103,7 @@ program test_nf
    type(nf_config) :: config
    type(nf_result) :: result
    type(nf_solver) :: solver
-   type(hompack_status) :: status
+   type(nf_status) :: status
 
    ! TEST EACH OF THE THREE ALGORITHMS
    do ii = 1, 3
@@ -146,7 +146,7 @@ program test_nf
          status = solver%initialize(problem_zero_find, callbacks, n, config=config)
 
          if (.not. status%ok()) then
-            error stop status%message
+            error stop status%message()
          end if
 
          result = solver%solve(x)
