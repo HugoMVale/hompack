@@ -92,7 +92,6 @@ program test_nf
    use iso_c_binding, only: c_loc
    use hompack_kinds, only: dp, eps64
    use hompack_nf
-   use hompack_core
    use test_assertions
    use test_nf_fault_callbacks
    use test_problems
