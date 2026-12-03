@@ -87,6 +87,7 @@ contains
 end module test_nf_fault_callbacks
 
 program test_nf
+!! Test suite for normal-flow object-interface [[hompack_nf]] functionality.
 
    use iso_c_binding, only: c_loc
    use hompack_kinds, only: dp, eps64
