@@ -1,7 +1,10 @@
+test_common_sources = files(
+	'common/test_assertions.f90',
+	'common/test_problems.f90',
+)
+
 tests = [
-	'test_f.f90',
-#	'test_p.f90',
-#	'test_s.f90',
+	'test_nf.f90',
 ]
 
 foreach t : tests
@@ -9,7 +12,7 @@ foreach t : tests
     t,
     executable(
       'test-@0@'.format(t.replace('.f90', '')),
-      sources: [t],
+      sources: test_common_sources + [t],
       link_with: hompack_lib,
     ),
     suite: 'unit',
