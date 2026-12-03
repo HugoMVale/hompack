@@ -710,7 +710,7 @@ contains
          !! Used together with `relerr` in the convergence criteria.
 
       real(dp) :: dels, qsout, aerr, rerr, sa, sb, sout
-      integer :: judy, jw, lcode, limit, np1
+      integer :: judy, jw, limit, np1, iflag_root
       logical :: bracket
       type(root_state) :: state_root
 
@@ -733,15 +733,15 @@ contains
          ! 'lambda=1', with the bracketing interval always being [0, dels].
          sa = zero
          sb = dels
-         lcode = 1 ! forces initialization of 'root'
+         iflag_root = 1 ! forces initialization of 'root'
          do
-            call root(sout, qsout, sa, sb, rerr, aerr, lcode, state_root)
-            if (lcode > 0) exit
+            call root(sout, qsout, sa, sb, rerr, aerr, iflag_root, state_root)
+            if (iflag_root > 0) exit
             qsout = qofs(state%yold(1), state%ypold(1), state%y(1), state%yp(1), dels, sout) - one
          end do
 
          ! If lambda=1 were bracketed, root cannot fail
-         if (lcode > 2) then
+         if (iflag_root > 2) then
             state%iflag = NF_NEWTON_FAILED
             return
          end if
