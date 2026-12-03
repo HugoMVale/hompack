@@ -9,6 +9,8 @@ module hompack_nf
    private
 
    public :: nf_status, nf_state, nf_config, nf_result, nf_solver
+   public :: hompack_f_callbacks
+   public :: PROBLEM_NONE, PROBLEM_FIX_POINT, PROBLEM_ZERO_FIND, PROBLEM_CURVE_TRACK
 
    integer, parameter, public :: NF_NONE = 0
    integer, parameter, public :: NF_SUCCESS = 1
