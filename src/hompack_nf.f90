@@ -2,7 +2,6 @@ module hompack_nf
 !! Specific routines for the [[fixpnf]] solver.
 
    use iso_c_binding, only: c_ptr, c_null_ptr
-   use iso_fortran_env, only: output_unit
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_core, only: PROBLEM_NONE, PROBLEM_FIX_POINT, PROBLEM_ZERO_FIND, PROBLEM_CURVE_TRACK
    use hompack_core, only: hompack_f_callbacks
@@ -25,9 +24,9 @@ module hompack_nf
    !! Status information for [[nf_solver]] operations.
       integer :: code = NF_NONE
          !! Status code indicating the result of the operation.
-      character(len=128) :: source
+      character(len=128) :: source = ""
          !! Source of the status message, typically the name of the routine that generated it.
-      character(len=256) :: text
+      character(len=256) :: text = ""
          !! Detailed status message.
    contains
       procedure :: ok => nf_status_ok
@@ -72,6 +71,8 @@ module hompack_nf
          !! Total arc length of the solution path followed by the algorithm.
       integer :: iflag = PROBLEM_NONE
          !! Problem type and status flag.
+      integer :: last_iflag = NF_NONE
+         !! Last solver status flag returned by [[fixpnf]].
       integer :: limit = 0
          !! Limit on the number of steps allowed in the main loop of [[fixpnf]].
       integer :: n = 0
@@ -127,8 +128,7 @@ module hompack_nf
       integer :: lunit = 0
          !! Logical I/O unit for intermediate output.
          !! * `0` : No output is printed (default).
-         !! * `6` : Standard output (mapped internally to `output_unit`)
-         !! * otherwise : Output to the specified I/O unit.
+         !! * otherwise : Output to the specified I/O unit (positive or negative).
       logical :: polsys = .false.
          !! Optional flag used only by the polynomial-system driver [[POLSYS1H]].
    end type
@@ -291,6 +291,7 @@ contains
    end function nf_solver_initialize
 
    type(nf_result) function nf_solver_solve(self, x0, a) result(result)
+   !! Solve an initialized problem from the supplied initial point.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
@@ -339,7 +340,7 @@ contains
             end if
             a_ = a
          else
-            a_ = [zero]
+            a_ = [zero] ! Dummy value for non-curve-tracking problems
          end if
 
       end associate
@@ -347,6 +348,9 @@ contains
       ! Call the solver
       iflag = self%problem_type
       call fixpnf(self%state, self%callbacks, self%state%n, x0, iflag, self%config, a_)
+
+      ! Persist the last solver status flag in the state object
+      self%state%last_iflag = iflag
 
       ! Populate the result object
       result%arc_length = self%state%s
@@ -358,60 +362,49 @@ contains
    end function nf_solver_solve
 
    type(nf_result) function nf_solver_restart(self) result(result)
-      ! TODO: Implement the restart functionality for the solver.
+   !! Continue a solve whose previous status permits restart.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
 
       integer :: iflag, n
 
-      ! n = self%state%n
+      n = self%state%n
 
-      ! associate (message => result%status%message, code => result%status%code)
+      result%status%source = "nf_solver.restart"
 
-      !    ! Validate that the solver has been initialized
-      !    if (.not. self%initialized) then
-      !       message = "Solver has not been initialized. Call `initialize` before `solve`."
-      !       code = fixpnf_input_error
-      !       return
-      !    end if
+      associate (status => result%status)
 
-      !    ! Validate the initial point 'x0'
-      !    if (size(x0) /= n) then
-      !       message = "Illegal input: length of `x0` must be equal to `n` specified during initialization."
-      !       code = fixpnf_input_error
-      !       return
-      !    end if
+         ! Validate that the solver has been initialized
+         if (.not. self%initialized) then
+            status%code = NF_INPUT_ERROR
+            status%text = "Solver has not been initialized. Call `initialize`, then `solve`."
+            return
+         end if
 
-      !    ! Validate the parameter vector 'a' for curve-tracking problems
-      !    if (self%problem_type == curve_track) then
-      !       if (.not. present(a)) then
-      !          message = "Illegal input: parameter vector `a` must be provided for curve-tracking problems."
-      !          code = fixpnf_input_error
-      !          return
-      !       end if
-      !       if (size(a) /= size(self%state%a)) then
-      !          message = "Illegal input: length of parameter vector `a` must match the dimension specified during initialization."
-      !          code = fixpnf_input_error
-      !          return
-      !       end if
-      !       a_ = a
-      !    else
-      !       a_ = zero
-      !    end if
+         ! Validate the flag to restart
+         iflag = self%state%last_iflag
+         if (iflag /= NF_TOL_INCREASED .and. iflag /= NF_ITER_LIMIT) then
+            status%code = NF_INPUT_ERROR
+            status%text = "Restart is only allowed if previous `solve` or `restart` ended with status code `NF_TOL_INCREASED` or `NF_ITER_LIMIT`."
+            return
+         end if
 
-      ! end associate
+      end associate
 
-      ! ! Call the solver
-      ! iflag = self%problem_type
-      ! call fixpnf(self%state, self%callbacks, self%state%n, x0, iflag, self%config, a_)
+      ! Call the solver
+      call fixpnf(self%state, self%callbacks, self%state%n, self%state%y(2:n + 1), iflag, &
+                  self%config, self%state%a)
 
-      ! ! Populate the result object
-      ! result%arc_length = self%state%s
-      ! result%lambda = self%state%y(1)
-      ! result%x = self%state%y(2:n + 1)
-      ! result%nfe = self%state%nfe
-      ! result%status%code = iflag
+      ! Persist the last solver status flag in the state object
+      self%state%last_iflag = iflag
+
+      ! Populate the result object
+      result%arc_length = self%state%s
+      result%lambda = self%state%y(1)
+      result%x = self%state%y(2:n + 1)
+      result%nfe = self%state%nfe
+      result%status%code = iflag
 
    end function nf_solver_restart
 
@@ -524,10 +517,10 @@ contains
       end if
 
       ! Validate 'iflag' and launch job
-      if (iflag == 0 .or. iflag == -1) then
+      if (iflag == PROBLEM_FIX_POINT .or. iflag == PROBLEM_ZERO_FIND) then
          dima = n
          goto 20
-      else if (iflag == -2) then
+      else if (iflag == PROBLEM_CURVE_TRACK) then
          if (.not. present(a)) then
             iflag = NF_INPUT_ERROR
             return
@@ -568,7 +561,7 @@ contains
       state%ypold(1) = one
 
       ! Load 'a'
-      if (state%iflag == 0 .or. state%iflag == -1) then
+      if (state%iflag == PROBLEM_FIX_POINT .or. state%iflag == PROBLEM_ZERO_FIND) then
          state%a = x0
       else
          state%a = a
@@ -749,7 +742,7 @@ contains
 
          ! If lambda=1 were bracketed, root cannot fail
          if (lcode > 2) then
-            state%iflag = 6
+            state%iflag = NF_NEWTON_FAILED
             return
          end if
 
@@ -1123,9 +1116,9 @@ contains
          !! Problem type and return status flag.
          !!
          !! On input:
-         !! * `0`  : fixed-point problem, `F(x) = x`.
-         !! * `-1` : zero-finding problem, `F(x) = 0`.
-         !! * `-2` : general homotopy curve-tracking problem.
+         !! * `PROBLEM_FIX_POINT` : fixed-point problem, `F(x) = x`.
+         !! * `PROBLEM_ZERO_FIND` : zero-finding problem, `F(x) = 0`.
+         !! * `PROBLEM_CURVE_TRACK` : general homotopy curve-tracking problem.
          !!
          !! On output:
          !! * unchanged on normal return.
@@ -1153,7 +1146,7 @@ contains
       nfe = nfe + 1
 
       ! Compute the jacobian matrix, store it and homotopy map in QR
-      if (iflag == -2) then
+      if (iflag == PROBLEM_CURVE_TRACK) then
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
          do k = 1, np1
@@ -1166,7 +1159,7 @@ contains
 
          call callbacks%f(y(2:np1), tz(1:n), callbacks%data)
 
-         if (iflag == 0) then
+         if (iflag == PROBLEM_FIX_POINT) then
 
             ! QR = [ a - f(x), i - lambdadf(x), x - a + lambda(a - f(x)) ]
             qr(:, 1) = a - tz(1:n)
@@ -1398,7 +1391,7 @@ contains
       end select
 
       if (len_trim(self%text) > 0) then
-         text = text//" "//trim(self%text)
+         text = trim(text)//" "//trim(self%text)
       end if
 
       result = "["//trim(log_level)//", `"//trim(self%source)//"`] "//trim(text)
