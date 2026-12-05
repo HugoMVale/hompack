@@ -12,7 +12,7 @@ jobs:
       - name: Set up Fortran
         uses: gha3mi/setup-fortran-conda@latest
         with:
-          compiler: flang
+          compiler: flang-new
           compiler-version: 23
           platform: ubuntu-latest
           extra-packages: "openblas pkg-config"
@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        compiler: [flang]
+        compiler: [flang-new]
         compiler-version: ["23"]
                 
     steps:
