@@ -21,7 +21,8 @@ The first version of the library, named HOMPACK, was originally released in 1987
 * [ ] Removal of `DATA` statements, labeled do loops, and (most) `goto`s.
 * [ ] Addition of `intent(in/out)` to all procedures.
 * [x] Addition of explicit interfaces to BLAS/LAPACK routines.
-* [ ] Implementation of a C API.
+* [x] C API for the modern `nf` object interface.
+* [ ] C APIs for the remaining solver methods.
 * [x] Automatic code documentation with FORD.
 * [ ] Python bindings, available in the companion repo [hompack-python](https://github.com/HugoMVale/hompack-python).
 

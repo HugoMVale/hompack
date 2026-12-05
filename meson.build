@@ -125,6 +125,7 @@ hompack_source = files(
   'src/hompack_core.f90',
 # 'src/hompack_df.f',
   'src/hompack_nf.f90',
+  'src/hompack_nf_capi.f90',
 #  'src/hompack_qf.f',
 #  'src/hompack_ns.f',
 #  'src/hompack_ds.f',
@@ -156,6 +157,7 @@ else
 endif
 
 incdir = include_directories('c/include')
+install_headers('c/include/hompack/hompack.h', subdir: 'hompack')
 hompack_dep = declare_dependency(
   include_directories: [incdir],
   link_with: [hompack_lib]
@@ -168,5 +170,16 @@ endif
 
 # Tests
 if get_option('build_tests')
+  test(
+    'test_nf_capi.c',
+    executable(
+      'test-nf-capi',
+      sources: ['c/test/test_nf_capi.c'],
+      include_directories: incdir,
+      link_with: hompack_lib,
+    ),
+    suite: 'unit',
+    workdir: meson.project_source_root(),
+  )
   subdir('test')
 endif
