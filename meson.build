@@ -152,7 +152,8 @@ else
   hompack_lib = static_library(
     meson.project_name(),
     sources: all_sources,
-    dependencies: alls_deps
+    dependencies: alls_deps,
+    install: true
   )
 endif
 
