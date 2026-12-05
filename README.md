@@ -4,7 +4,6 @@
 [![codecov](https://codecov.io/gh/HugoMVale/hompack/graph/badge.svg?token=iaVkdNeKJj)](https://codecov.io/gh/HugoMVale/hompack)
 [![Language](https://img.shields.io/badge/-Fortran-734f96?logo=fortran&logoColor=white)](https://github.com/topics/fortran)
 
-
 ## Description
 
 `hompack` is a package for finding zeros or fixed points of nonlinear systems using globally convergent probability-one homotopy algorithms.
@@ -13,25 +12,28 @@
 
 The first version of the library, named HOMPACK, was originally released in 1987 [^1], and the last "official" update, named HOMPACK90, dates from 1997 [^2].
 
-`hompack` is (will be) a modernization of the HOMPACK90 code [^3], intended to make the library easier to use and maintain. The main changes include:
+`hompack` is (will be) a modernization of the HOMPACK90 code [^3], intended to make the library easier to use and maintain. The library provides six solver methods (`df`, `nf`, `qf`, `ds`, `ns`, and `qs`) and the table below tracks their modernization progress:
 
-* [ ] Conversion from fixed-form (`.f`) to free-form (`.f90`).
-* [ ] Conversion from upper case to lower case.
-* [x] Modularization.
-* [ ] Removal of `DATA` statements, labeled do loops, and (most) `goto`s.
-* [ ] Addition of `intent(in/out)` to all procedures.
-* [x] Addition of explicit interfaces to BLAS/LAPACK routines.
-* [x] C API for the modern `nf` object interface.
-* [ ] C APIs for the remaining solver methods.
-* [x] Automatic code documentation with FORD.
-* [ ] Python bindings, available in the companion repo [hompack-python](https://github.com/HugoMVale/hompack-python).
+| Change                                                             | `df` | `nf` | `qf` | `ds` | `ns` | `qs` |
+|:-------------------------------------------------------------------|:----:|:----:|:----:|:----:|:----:|:----:|
+| Fixed-form (`.f`) to free-form (`.f90`)                            |  —   | ✅   |  —   |  —   |  —   |  —   |
+| Upper case to lower case                                           |  —   | ✅   |  —   |  —   |  —   |  —   |
+| Modularization                                                     |  —   | ✅   |  —   |  —   |  —   |  —   |
+| Removal of `DATA` statements, labeled do loops, and (most) `goto`s |  —   | ✅   |  —   |  —   |  —   |  —   |
+| Addition of `intent(in/out)` to all procedures                     |  —   | ✅   |  —   |  —   |  —   |  —   |
+| C API                                                              |  —   | ✅   |  —   |  —   |  —   |  —   |
+
+Project-wide modernization items:
+
+* ✅ Addition of explicit interfaces to BLAS/LAPACK routines.
+* ✅ Automatic code documentation with FORD.
+* ✅ Python bindings, available in the companion repo [hompack-python](https://github.com/HugoMVale/hompack-python).
 
 |    Version    | Year |   Standard   |
 |:-------------:|:----:|:------------:|
 |  hompack      | 202x | Fortran 2018 |
 |  HOMPACK90    | 1997 |  FORTRAN 90  |
 |  HOMPACK      | 1987 |  FORTRAN 77  |
-
 
 ## Build instructions
 
@@ -40,7 +42,6 @@ The first version of the library, named HOMPACK, was originally released in 1987
 `hompack` depends on a number of functions from BLAS and LAPACK.
 
 The build configuration files provided with the code (see further below) assume a suitable BLAS/LAPACK library is locally installed. Alternatively, the subset of required functions is available in [./external](./external).
-
 
 ### With fpm
 
@@ -88,7 +89,6 @@ meson test -C builddir
 
 * The original `hompack` code is public domain.
 * Modifications introduced in this project are covered under the MIT license.
-
 
 ### References
 
