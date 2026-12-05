@@ -391,7 +391,8 @@ contains
          iflag = self%state%last_iflag
          if (iflag /= HOMPACK_NF_TOL_INCREASED .and. iflag /= HOMPACK_NF_ITER_LIMIT) then
             status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Restart is only allowed if previous `solve` or `restart` ended with status code `NF_TOL_INCREASED` or `NF_ITER_LIMIT`."
+            status%text = "Restart is only allowed if previous `solve` or `restart` ended &
+            &with status code `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`."
             return
          end if
 
@@ -1380,7 +1381,8 @@ contains
          text = "Jacobian matrix lost full rank."
       case (HOMPACK_NF_LOST_CURVE)
          log_level = "ERROR"
-            text = "Tracking algorithm lost the zero curve and is not making progress; the tolerances `arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."
+         text = "Tracking algorithm lost the zero curve and is not making progress; the &
+         &tolerances `arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."
       case (HOMPACK_NF_NEWTON_FAILED)
          log_level = "ERROR"
          text = "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too stringent."
