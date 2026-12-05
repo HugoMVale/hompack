@@ -264,6 +264,7 @@ contains
          status%text = "`config.max_steps` must be greater than zero."
          return
       end if
+
       ! Check finiteness first: comparisons with NaN are always false
       if (.not. all(ieee_is_finite([config_%arcre, config_%arcae, config_%ansre, &
                                     config_%ansae, config_%cursw, config_%sspar]))) then
