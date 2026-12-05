@@ -38,7 +38,7 @@ contains
    subroutine brown_f(x, v, data)
    !! Evaluate Brown's almost-linear zero-finding function.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       integer :: n
@@ -51,7 +51,7 @@ contains
    subroutine brown_fjac(x, v, k, data)
    !! Evaluate column `k` of Brown's function Jacobian.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -74,7 +74,7 @@ contains
    subroutine fixed_point_f(x, v, data)
    !! Evaluate the reusable fixed-point test map.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       v = fixed_point_solution*x + fixed_point_solution**2
@@ -83,7 +83,7 @@ contains
    subroutine fixed_point_fjac(x, v, k, data)
    !! Evaluate column `k` of the fixed-point map Jacobian.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -94,7 +94,7 @@ contains
    subroutine linear_zero_f(x, v, data)
    !! Evaluate a scaled simple linear zero-finding function.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       v = x - one
@@ -103,7 +103,7 @@ contains
    subroutine linear_zero_fjac(x, v, k, data)
    !! Evaluate column `k` of the linear zero-finding Jacobian.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -116,7 +116,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       real(dp) :: scale
@@ -137,7 +137,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 

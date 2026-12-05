@@ -81,6 +81,62 @@ static void curve_rhojac(const double *a, double lambda, const double *x,
     }
 }
 
+/* Sparse callbacks: set only nonzero elements and check that `v` is zero on entry. */
+static void check_zero(const double *v, void *data)
+{
+    int *dirty_entries = data;
+
+    for (int i = 0; i < 3; i++) {
+        if (v[i] != 0.0) {
+            (*dirty_entries)++;
+        }
+    }
+}
+
+static void sparse_f(const double *x, double *v, void *data)
+{
+    check_zero(v, data);
+    for (int i = 0; i < 3; i++) {
+        v[i] = x[i] - (i + 1);
+    }
+}
+
+static void sparse_jac(const double *x, double *v, int k, void *data)
+{
+    (void)x;
+
+    check_zero(v, data);
+    v[k] = 1.0;
+}
+
+static void sparse_rho(const double *a, double lambda, const double *x,
+                       double *v, void *data)
+{
+    (void)a;
+
+    check_zero(v, data);
+    for (int i = 0; i < 3; i++) {
+        v[i] = x[i] - lambda * (i + 1);
+    }
+}
+
+static void sparse_rhojac(const double *a, double lambda, const double *x,
+                          double *v, int k, void *data)
+{
+    (void)a;
+    (void)lambda;
+    (void)x;
+
+    check_zero(v, data);
+    if (k == 0) {
+        for (int i = 0; i < 3; i++) {
+            v[i] = -(i + 1);
+        }
+    } else {
+        v[k - 1] = 1.0;
+    }
+}
+
 static void assert_status(int code, const hompack_nf_result *result,
                           const hompack_nf_solver *solver)
 {
@@ -224,6 +280,41 @@ static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
     assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
 }
 
+static void test_sparse_callbacks(hompack_nf_solver *solver)
+{
+    int dirty_entries = 0;
+    double zeros[3] = {0.0, 0.0, 0.0};
+    double solution[3];
+    hompack_nf_callbacks callbacks = {
+        .f = sparse_f,
+        .fjac = sparse_jac,
+        .rho = sparse_rho,
+        .rhojac = sparse_rhojac,
+        .data = &dirty_entries
+    };
+    int code;
+
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 3, 0, &callbacks, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    code = hompack_nf_solve(solver, zeros, 3, NULL, 0, solution, 3, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    for (int i = 0; i < 3; i++) {
+        assert(fabs(solution[i] - (i + 1)) < 1.0e-8);
+    }
+
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_CURVE_TRACK, 3, 3, &callbacks, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    code = hompack_nf_solve(solver, zeros, 3, zeros, 3, solution, 3, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    for (int i = 0; i < 3; i++) {
+        assert(fabs(solution[i] - (i + 1)) < 1.0e-8);
+    }
+
+    assert(dirty_entries == 0);
+}
+
 int main(void)
 {
     hompack_nf_solver *solver = hompack_nf_create();
@@ -241,6 +332,7 @@ int main(void)
     test_zero_find_and_restart(solver);
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
+    test_sparse_callbacks(solver);
 
     hompack_nf_destroy(solver);
     hompack_nf_destroy(NULL);

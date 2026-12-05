@@ -48,6 +48,8 @@ enum hompack_nf_status_code {
 
 /**
  * @brief Evaluate the function for a fixed-point or zero-finding problem.
+ *
+ * `v` has `n` elements, all zero on entry. Only nonzero elements need to be set.
  */
 typedef void (*hompack_nf_f_callback)(
     const double* x,
@@ -56,6 +58,8 @@ typedef void (*hompack_nf_f_callback)(
 
 /**
  * @brief Evaluate one column of the function Jacobian.
+ *
+ * `v` has `n` elements, all zero on entry. Only nonzero elements need to be set.
  */
 typedef void (*hompack_nf_fjac_callback)(
     const double* x,
@@ -65,6 +69,8 @@ typedef void (*hompack_nf_fjac_callback)(
 
 /**
  * @brief Evaluate a general homotopy function.
+ *
+ * `v` has `n` elements, all zero on entry. Only nonzero elements need to be set.
  */
 typedef void (*hompack_nf_rho_callback)(
     const double* a,
@@ -75,6 +81,8 @@ typedef void (*hompack_nf_rho_callback)(
 
 /**
  * @brief Evaluate one column of a general homotopy Jacobian.
+ *
+ * `v` has `n` elements, all zero on entry. Only nonzero elements need to be set.
  */
 typedef void (*hompack_nf_rhojac_callback)(
     const double* a,

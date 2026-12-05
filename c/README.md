@@ -34,5 +34,6 @@ hompack_nf_destroy(solver);
 ```
 
 The callback arrays have the dimensions supplied to `hompack_nf_initialize()`: `x` and `v`
-contain `n` values, while `a` contains `dima` values for curve-tracking problems. The caller
+contain `n` values, while `a` contains `dima` values for curve-tracking problems. All elements
+of `v` are zero on entry to every callback, so only the nonzero ones need to be set. The caller
 must keep callback code and callback data alive until the solver is destroyed or reinitialized.

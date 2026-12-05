@@ -11,7 +11,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       v = x
@@ -22,7 +22,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -38,7 +38,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       v = one
@@ -49,7 +49,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -62,7 +62,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       type(c_ptr), value :: data
 
       v = lambda - x + 2.0_dp*x*x
@@ -73,7 +73,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(inout) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -86,6 +86,94 @@ contains
 
 end module test_nf_fault_callbacks
 
+module test_nf_sparse_callbacks
+!! Callbacks that set only nonzero elements and record whether `v` was zero on entry.
+
+   use iso_c_binding, only: c_ptr
+   use hompack_kinds, only: dp, zero, one
+   implicit none
+
+   integer :: dirty_entries = 0
+   real(dp), parameter :: root(3) = [one, 2*one, 3*one]
+
+contains
+
+   subroutine check_zero(v)
+      real(dp), intent(in) :: v(:)
+
+      if (any(v /= zero)) dirty_entries = dirty_entries + 1
+   end subroutine check_zero
+
+   subroutine sparse_zero_f(x, v, data)
+   !! `F(x) = x - root`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      v = x - root
+   end subroutine sparse_zero_f
+
+   subroutine sparse_zero_fjac(x, v, k, data)
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      integer, intent(in) :: k
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      v(k) = one
+   end subroutine sparse_zero_fjac
+
+   subroutine sparse_fixed_f(x, v, data)
+   !! `F(x) = (x + root)/2`, with fixed point `root`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      v = (x + root)/2
+   end subroutine sparse_fixed_f
+
+   subroutine sparse_fixed_fjac(x, v, k, data)
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      integer, intent(in) :: k
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      v(k) = one/2
+   end subroutine sparse_fixed_fjac
+
+   subroutine sparse_rho(a, lambda, x, v, data)
+   !! `rho = x - lambda*root`.
+      real(dp), intent(in) :: a(:)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      v = x - lambda*root
+   end subroutine sparse_rho
+
+   subroutine sparse_rhojac(a, lambda, x, v, k, data)
+      real(dp), intent(in) :: a(:)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(inout) :: v(:)
+      integer, intent(in) :: k
+      type(c_ptr), value :: data
+
+      call check_zero(v)
+      if (k == 1) then
+         v = -root
+      else
+         v(k - 1) = one
+      end if
+   end subroutine sparse_rhojac
+
+end module test_nf_sparse_callbacks
+
 program test_nf
 !! Test suite for normal-flow object-interface [[hompack_nf]] functionality.
 
@@ -94,6 +182,7 @@ program test_nf
    use hompack_nf
    use test_assertions
    use test_nf_fault_callbacks
+   use test_nf_sparse_callbacks
    use test_problems
    implicit none
 
@@ -108,6 +197,7 @@ program test_nf
    call test_restart_rejection()
    call test_terminal_failures()
    call test_status_reporting()
+   call test_sparse_callbacks()
 
    write (*, "(a)") "All nf object-interface tests passed."
 
@@ -567,5 +657,47 @@ contains
                           trim(label)//" ok() agrees with success code")
       end do
    end subroutine test_status_reporting
+
+
+   subroutine test_sparse_callbacks()
+      !! Verify that every callback receives a zeroed `v`, for all problem types.
+      integer, parameter :: problems(3) = [HOMPACK_PROBLEM_ZERO_FIND, &
+                                           HOMPACK_PROBLEM_FIX_POINT, &
+                                           HOMPACK_PROBLEM_CURVE_TRACK]
+      integer :: i
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_result) :: result
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+
+      do i = 1, size(problems)
+         dirty_entries = 0
+         select case (problems(i))
+         case (HOMPACK_PROBLEM_ZERO_FIND)
+            callbacks%f => sparse_zero_f
+            callbacks%fjac => sparse_zero_fjac
+         case (HOMPACK_PROBLEM_FIX_POINT)
+            callbacks%f => sparse_fixed_f
+            callbacks%fjac => sparse_fixed_fjac
+         case (HOMPACK_PROBLEM_CURVE_TRACK)
+            callbacks%rho => sparse_rho
+            callbacks%rhojac => sparse_rhojac
+         end select
+
+         status = solver%initialize(problems(i), callbacks, 3, dima=3)
+         call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                               "Sparse initialize")
+         if (problems(i) == HOMPACK_PROBLEM_CURVE_TRACK) then
+            result = solver%solve([zero, zero, zero], a=[zero, zero, zero])
+         else
+            result = solver%solve([zero, zero, zero])
+         end if
+
+         call assert_integer_equal(dirty_entries, 0, "Callback buffers zeroed on entry")
+         call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
+                               "Sparse solve")
+         call assert_vector_close(result%x, root, 1.0e-8_dp, 1.0e-8_dp, "Sparse solution")
+      end do
+   end subroutine test_sparse_callbacks
 
 end program test_nf
