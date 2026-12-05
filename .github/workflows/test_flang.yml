@@ -12,7 +12,7 @@ jobs:
       - name: Set up Fortran
         uses: gha3mi/setup-fortran-conda@latest
         with:
-          compiler: flang-new
+          compiler: flang
           compiler-version: 22
           platform: ubuntu-latest
           extra-packages: "openblas pkg-config"
@@ -29,9 +29,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        compiler: [flang-new]
-        compiler-version: ["23"]
+        os: [windows-latest] # fails in ubuntu; can't find iso_fortran_env
+        compiler: [flang]
+        compiler-version: ["22", "23"]
                 
     steps:
       - name: Set up Fortran
