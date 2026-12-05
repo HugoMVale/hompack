@@ -126,6 +126,7 @@ hompack_source = files(
 # 'src/hompack_df.f',
   'src/hompack_nf.f90',
   'src/hompack_nf_capi.f90',
+  'src/io.f90',
 #  'src/hompack_qf.f',
 #  'src/hompack_ns.f',
 #  'src/hompack_ds.f',

@@ -10,6 +10,7 @@ module hompack_nf_capi
    use hompack_core, only: hompack_f_callbacks
    use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE
    use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status
+   use io, only: open_file, close_file, copy_string_fortran_to_c
    implicit none
    private
 
@@ -483,21 +484,8 @@ contains
       type(nf_status), intent(in) :: status
       type(nf_status_c), intent(out) :: status_c
 
-      call copy_c_string(status_c%message, status%message())
+      call copy_string_fortran_to_c(status%message(), status_c%message)
       status_c%code = int(status%code, c_int)
    end subroutine status_to_c
-
-   subroutine copy_c_string(destination, source)
-      character(kind=c_char), intent(out) :: destination(:)
-      character(len=*), intent(in) :: source
-
-      integer :: i, length
-
-      length = min(len_trim(source), size(destination) - 1)
-      do i = 1, length
-         destination(i) = source(i:i)
-      end do
-      destination(length + 1:size(destination)) = c_null_char
-   end subroutine copy_c_string
 
 end module hompack_nf_capi
