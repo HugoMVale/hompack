@@ -10,10 +10,10 @@ module hompack_core
    public :: root_state, root, qofs
 
    ! Problem-type "enum"
-   integer, parameter, public :: PROBLEM_NONE = 100
-   integer, parameter, public :: PROBLEM_FIX_POINT = 0
-   integer, parameter, public :: PROBLEM_ZERO_FIND = -1
-   integer, parameter, public :: PROBLEM_CURVE_TRACK = -2
+   integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
+   integer, parameter, public :: HOMPACK_PROBLEM_FIX_POINT = 0
+   integer, parameter, public :: HOMPACK_PROBLEM_ZERO_FIND = -1
+   integer, parameter, public :: HOMPACK_PROBLEM_CURVE_TRACK = -2
 
    abstract interface
       subroutine f_t(x, v, data)
