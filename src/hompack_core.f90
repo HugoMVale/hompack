@@ -20,17 +20,24 @@ module hompack_core
       !! User routine to evaluate the function \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
+            !! Independent variable \(x\).
          real(dp), intent(out) :: v(:)
+            !! Function value vector `v = f(x)`.
          type(c_ptr), value :: data
+            !! User-defined data passed to the function.
       end subroutine f_t
 
       subroutine fjac_t(x, v, k, data)
       !! User routine to evaluate the Jacobian of \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
+            !! Independent variable \(x\).
          real(dp), intent(out) :: v(:)
+            !! Jacobian column vector `v = df/dx(:, k)`.
          integer, intent(in) :: k
+            !! Jacobian column index.
          type(c_ptr), value :: data
+            !! User-defined data passed to the function.
       end subroutine fjac_t
 
       subroutine rho_t(a, lambda, x, v, data)
