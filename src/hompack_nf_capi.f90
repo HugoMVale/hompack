@@ -10,7 +10,7 @@ module hompack_nf_capi
    use hompack_core, only: hompack_f_callbacks
    use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE
    use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status
-   use io, only: open_file, close_file, copy_string_fortran_to_c
+   use hompack_io, only: hompack_open_file, hompack_close_file, copy_string_fortran_to_c
    implicit none
    private
 
