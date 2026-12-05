@@ -123,7 +123,7 @@ typedef struct hompack_nf_config {
     double sspar[8];
     /** Maximum number of tracking steps. */
     int max_steps;
-    /** Fortran logical I/O unit for intermediate output. */
+    /** Unit from `hompack_open_file()` for intermediate output, or 0 for none. */
     int lunit;
     /** Polynomial-system driver option. */
     bool polsys;
@@ -272,5 +272,27 @@ HOMPACK_EXTERN int hompack_nf_restart(
 HOMPACK_EXTERN int hompack_nf_get_status(
     const hompack_nf_solver* solver,
     hompack_nf_status* status);
+
+/**
+ * @brief Create or replace a file and connect it to a new Fortran logical unit.
+ *
+ * @param filename `==>` NUL-terminated file name.
+ * @param lun      `<==` Logical unit number, or 0 if the file could not be opened.
+ * @param ierr     `<==` Zero on success, otherwise the Fortran `iostat` code.
+ */
+HOMPACK_EXTERN void hompack_open_file(
+    const char* filename,
+    int* lun,
+    int* ierr);
+
+/**
+ * @brief Close a unit opened with `hompack_open_file()`.
+ *
+ * @param lun  `==>` Logical unit number.
+ * @param ierr `<==` Zero on success, otherwise the Fortran `iostat` code.
+ */
+HOMPACK_EXTERN void hompack_close_file(
+    const int* lun,
+    int* ierr);
 
 #endif
