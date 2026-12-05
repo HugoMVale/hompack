@@ -1151,21 +1151,18 @@ contains
       np2 = n + 2
       nfe = nfe + 1
 
-      ! Compute the jacobian matrix, store it and homotopy map in QR.
+      ! Compute the jacobian matrix, store it and homotopy map in QR
       if (iflag == HOMPACK_PROBLEM_CURVE_TRACK) then
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
          do k = 1, np1
-            qr(:, k) = zero
             call callbacks%rhojac(a, lambda, y(2:np1), qr(:, k), k, callbacks%data)
          end do
 
-         qr(:, np2) = zero
          call callbacks%rho(a, lambda, y(2:np1), qr(:, np2), callbacks%data)
 
       else
 
-         tz(1:n) = zero
          call callbacks%f(y(2:np1), tz(1:n), callbacks%data)
 
          if (iflag == HOMPACK_PROBLEM_FIX_POINT) then
@@ -1174,7 +1171,6 @@ contains
             qr(:, 1) = a - tz(1:n)
             qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
             do k = 1, n
-               tz(1:n) = zero
                call callbacks%fjac(y(2:np1), tz(1:n), k, callbacks%data)
                kp1 = k + 1
                qr(:, kp1) = -lambda*tz(1:n)
@@ -1187,7 +1183,6 @@ contains
             qr(:, 1) = tz(1:n) - y(2:np1) + a
             qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
             do k = 1, n
-               tz(1:n) = zero
                call callbacks%fjac(y(2:np1), tz(1:n), k, callbacks%data)
                kp1 = k + 1
                qr(:, kp1) = lambda*tz(1:n)

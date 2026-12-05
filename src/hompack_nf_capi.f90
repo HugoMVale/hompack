@@ -21,14 +21,14 @@ module hompack_nf_capi
       subroutine nf_f_c_callback(x, v, data) bind(C)
          import :: c_double, c_ptr
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(inout) :: v(*)
+         real(c_double), intent(out) :: v(*)
          type(c_ptr), value :: data
       end subroutine nf_f_c_callback
 
       subroutine nf_fjac_c_callback(x, v, k, data) bind(C)
          import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(inout) :: v(*)
+         real(c_double), intent(out) :: v(*)
          integer(c_int), value :: k
          type(c_ptr), value :: data
       end subroutine nf_fjac_c_callback
@@ -38,7 +38,7 @@ module hompack_nf_capi
          real(c_double), intent(in) :: a(*)
          real(c_double), value :: lambda
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(inout) :: v(*)
+         real(c_double), intent(out) :: v(*)
          type(c_ptr), value :: data
       end subroutine nf_rho_c_callback
 
@@ -47,7 +47,7 @@ module hompack_nf_capi
          real(c_double), intent(in) :: a(*)
          real(c_double), value :: lambda
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(inout) :: v(*)
+         real(c_double), intent(out) :: v(*)
          integer(c_int), value :: k
          type(c_ptr), value :: data
       end subroutine nf_rhojac_c_callback
@@ -347,7 +347,7 @@ contains
 
    subroutine nf_f_adapter(x, v, data)
       real(dp), intent(in) :: x(:)
-      real(dp), intent(inout) :: v(:)
+      real(dp), intent(out) :: v(:)
       type(c_ptr), value :: data
 
       procedure(nf_f_c_callback), pointer :: callback
@@ -360,7 +360,7 @@ contains
 
    subroutine nf_fjac_adapter(x, v, k, data)
       real(dp), intent(in) :: x(:)
-      real(dp), intent(inout) :: v(:)
+      real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 
@@ -376,7 +376,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(inout) :: v(:)
+      real(dp), intent(out) :: v(:)
       type(c_ptr), value :: data
 
       procedure(nf_rho_c_callback), pointer :: callback
@@ -391,7 +391,7 @@ contains
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(inout) :: v(:)
+      real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
       type(c_ptr), value :: data
 

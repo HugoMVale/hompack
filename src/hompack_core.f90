@@ -20,8 +20,7 @@ module hompack_core
       !! User routine to evaluate the function \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
-         real(dp), intent(inout) :: v(:)
-            !! Zero on entry; only nonzero elements need to be set.
+         real(dp), intent(out) :: v(:)
          type(c_ptr), value :: data
       end subroutine f_t
 
@@ -29,8 +28,7 @@ module hompack_core
       !! User routine to evaluate the Jacobian of \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
-         real(dp), intent(inout) :: v(:)
-            !! Zero on entry; only nonzero elements need to be set.
+         real(dp), intent(out) :: v(:)
          integer, intent(in) :: k
          type(c_ptr), value :: data
       end subroutine fjac_t
@@ -41,8 +39,7 @@ module hompack_core
          real(dp), intent(in) :: a(:)
          real(dp), intent(in) :: lambda
          real(dp), intent(in) :: x(:)
-         real(dp), intent(inout) :: v(:)
-            !! Zero on entry; only nonzero elements need to be set.
+         real(dp), intent(out) :: v(:)
          type(c_ptr), value :: data
       end subroutine rho_t
 
@@ -52,8 +49,7 @@ module hompack_core
          real(dp), intent(in) :: a(:)
          real(dp), intent(in) :: lambda
          real(dp), intent(in) :: x(:)
-         real(dp), intent(inout) :: v(:)
-            !! Zero on entry; only nonzero elements need to be set.
+         real(dp), intent(out) :: v(:)
          integer, intent(in) :: k
          type(c_ptr), value :: data
       end subroutine rhojac_t
