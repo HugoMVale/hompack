@@ -3,28 +3,30 @@ module hompack_nf
 
    use iso_c_binding, only: c_ptr, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: PROBLEM_NONE, PROBLEM_FIX_POINT, PROBLEM_ZERO_FIND, PROBLEM_CURVE_TRACK
    use hompack_core, only: hompack_f_callbacks
+   use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
+                           HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    implicit none
    private
 
    public :: nf_status, nf_state, nf_config, nf_result, nf_solver
    public :: hompack_f_callbacks
-   public :: PROBLEM_NONE, PROBLEM_FIX_POINT, PROBLEM_ZERO_FIND, PROBLEM_CURVE_TRACK
+   public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
+             HOMPACK_PROBLEM_CURVE_TRACK
 
-   integer, parameter, public :: NF_NONE = 0
-   integer, parameter, public :: NF_SUCCESS = 1
-   integer, parameter, public :: NF_TOL_INCREASED = 2
-   integer, parameter, public :: NF_ITER_LIMIT = 3
-   integer, parameter, public :: NF_RANK_LOSS = 4
-   integer, parameter, public :: NF_LOST_CURVE = 5
-   integer, parameter, public :: NF_NEWTON_FAILED = 6
-   integer, parameter, public :: NF_INPUT_ERROR = 7
-   integer, parameter, public :: NF_MEMORY_ERROR = 8
+   integer, parameter, public :: HOMPACK_NF_NONE = 0
+   integer, parameter, public :: HOMPACK_NF_SUCCESS = 1
+   integer, parameter, public :: HOMPACK_NF_TOL_INCREASED = 2
+   integer, parameter, public :: HOMPACK_NF_ITER_LIMIT = 3
+   integer, parameter, public :: HOMPACK_NF_RANK_LOSS = 4
+   integer, parameter, public :: HOMPACK_NF_LOST_CURVE = 5
+   integer, parameter, public :: HOMPACK_NF_NEWTON_FAILED = 6
+   integer, parameter, public :: HOMPACK_NF_INPUT_ERROR = 7
+   integer, parameter, public :: HOMPACK_NF_MEMORY_ERROR = 8
 
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
-      integer :: code = NF_NONE
+      integer :: code = HOMPACK_NF_NONE
          !! Status code indicating the result of the operation.
       character(len=128) :: source = ""
          !! Source of the status message, typically the name of the routine that generated it.
@@ -71,9 +73,9 @@ module hompack_nf
          !! ||yp - ypold|| at the previous step.
       real(dp) :: s = zero
          !! Total arc length of the solution path followed by the algorithm.
-      integer :: iflag = PROBLEM_NONE
+      integer :: iflag = HOMPACK_PROBLEM_NONE
          !! Problem type and status flag.
-      integer :: last_iflag = NF_NONE
+      integer :: last_iflag = HOMPACK_NF_NONE
          !! Last solver status flag returned by [[fixpnf]].
       integer :: limit = 0
          !! Limit on the number of steps allowed in the main loop of [[fixpnf]].
@@ -137,7 +139,7 @@ module hompack_nf
 
    type :: nf_solver
    !! Container to hold the state variables and user-supplied callbacks for [[fixpnf]].
-      integer :: problem_type = PROBLEM_NONE
+      integer :: problem_type = HOMPACK_PROBLEM_NONE
       logical :: initialized = .false.
       type(nf_state) :: state
       type(nf_config) :: config
@@ -175,20 +177,20 @@ contains
          !! Solver object.
       integer, intent(in) :: problem_type
          !! Problem type. Must be one of the following:
-         !! * `PROBLEM_FIX_POINT` : solve \( F(x) = x \).
-         !! * `PROBLEM_ZERO_FIND` : solve \( F(x) = 0 \).
-         !! * `PROBLEM_CURVE_TRACK` : track a zero curve of \( \rho(a,\lambda,x) = 0 \).
+         !! * `HOMPACK_PROBLEM_FIX_POINT` : solve \( F(x) = x \).
+         !! * `HOMPACK_PROBLEM_ZERO_FIND` : solve \( F(x) = 0 \).
+         !! * `HOMPACK_PROBLEM_CURVE_TRACK` : track a zero curve of \( \rho(a,\lambda,x) = 0 \).
       type(hompack_f_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines. Required callbacks
          !! depend on `problem_type` as follows:
-         !! * For `PROBLEM_FIX_POINT` or `PROBLEM_ZERO_FIND`, callbacks `f` and `fjac` must be
-         !!   provided.
-         !! * For `PROBLEM_CURVE_TRACK`, callbacks `rho` and `rhojac` must be provided.
+         !! * For `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`, callbacks `f`
+         !!   and `fjac` must be provided.
+         !! * For `HOMPACK_PROBLEM_CURVE_TRACK`, callbacks `rho` and `rhojac` must be provided.
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), optional :: dima
          !! Dimension of the parameter vector \(a\) for curve-tracking problems. Required if
-         !! `problem_type` is `PROBLEM_CURVE_TRACK`.
+         !! `problem_type` is `HOMPACK_PROBLEM_CURVE_TRACK`.
       type(nf_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
@@ -200,52 +202,53 @@ contains
       self%initialized = .false.
 
       ! Validate 'problem_type'
-      if (problem_type /= PROBLEM_FIX_POINT .and. &
-          problem_type /= PROBLEM_ZERO_FIND .and. &
-          problem_type /= PROBLEM_CURVE_TRACK) then
-         status%code = NF_INPUT_ERROR
-         status%text = "`problem_type` must be `PROBLEM_FIX_POINT`, `PROBLEM_ZERO_FIND`, or `PROBLEM_CURVE_TRACK`."
+      if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &
+          problem_type /= HOMPACK_PROBLEM_ZERO_FIND .and. &
+          problem_type /= HOMPACK_PROBLEM_CURVE_TRACK) then
+         status%code = HOMPACK_NF_INPUT_ERROR
+         status%text = "`problem_type` must be `HOMPACK_PROBLEM_FIX_POINT`, &
+         &`HOMPACK_PROBLEM_ZERO_FIND`, or `HOMPACK_PROBLEM_CURVE_TRACK`."
          return
       end if
 
       ! Validate 'n'
       if (n <= 0) then
-         status%code = NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`n` must be greater or equal than one."
          return
       end if
 
       ! Validate callbacks and parameter vector 'a'
-      if (problem_type == PROBLEM_FIX_POINT .or. problem_type == PROBLEM_ZERO_FIND) then
+      if (problem_type == HOMPACK_PROBLEM_FIX_POINT .or. problem_type == HOMPACK_PROBLEM_ZERO_FIND) then
          if (.not. associated(callbacks%f)) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Callback `f` must be provided for fixed-point and zero-finding problems."
             return
          end if
          if (.not. associated(callbacks%fjac)) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Callback `fjac` must be provided for fixed-point and zero-finding problems."
             return
          end if
          dima_ = n
-      else if (problem_type == PROBLEM_CURVE_TRACK) then
+      else if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
          if (.not. associated(callbacks%rho)) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Callback `rho` must be provided for curve-tracking problems."
             return
          end if
          if (.not. associated(callbacks%rhojac)) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Callback `rhojac` must be provided for curve-tracking problems."
             return
          end if
          if (.not. present(dima)) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Parameter vector dimension `dima` must be provided for curve-tracking problems."
             return
          end if
          if (dima <= 0) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Parameter vector dimension `dima` must be greater than zero."
             return
          end if
@@ -256,17 +259,17 @@ contains
 
       ! Validate configuration parameters
       if (config_%max_steps < 1) then
-         status%code = NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`config.max_steps` must be greater than zero."
          return
       end if
       if (config_%ansre <= zero) then
-         status%code = NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`config.ansre` must be greater than zero."
          return
       end if
       if (config_%ansae < zero) then
-         status%code = NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`config.ansae` must be greater or equal than zero."
          return
       end if
@@ -274,7 +277,7 @@ contains
       ! Allocate state variables before updating the solver.
       call state_%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
-         status%code = NF_MEMORY_ERROR
+         status%code = HOMPACK_NF_MEMORY_ERROR
          status%text = "Memory allocation failed."
          return
       end if
@@ -287,7 +290,7 @@ contains
       self%initialized = .true.
 
       ! Finalize
-      status%code = NF_SUCCESS
+      status%code = HOMPACK_NF_SUCCESS
       status%text = "Initialization successful."
 
    end function nf_solver_initialize
@@ -316,27 +319,27 @@ contains
 
          ! Validate that the solver has been initialized
          if (.not. self%initialized) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Solver has not been initialized. Call `initialize` before `solve`."
             return
          end if
 
          ! Validate the initial point 'x0'
          if (size(x0) /= n) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Length of `x0` must be equal to `n` specified during initialization."
             return
          end if
 
          ! Validate the parameter vector 'a' for curve-tracking problems
-         if (self%problem_type == PROBLEM_CURVE_TRACK) then
+         if (self%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
             if (.not. present(a)) then
-               status%code = NF_INPUT_ERROR
+               status%code = HOMPACK_NF_INPUT_ERROR
                status%text = "Parameter vector `a` must be provided for curve-tracking problems."
                return
             end if
             if (size(a) /= size(self%state%a)) then
-               status%code = NF_INPUT_ERROR
+               status%code = HOMPACK_NF_INPUT_ERROR
                status%text = "Length of parameter vector `a` must match the dimension specified during initialization."
                return
             end if
@@ -379,15 +382,15 @@ contains
 
          ! Validate that the solver has been initialized
          if (.not. self%initialized) then
-            status%code = NF_INPUT_ERROR
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Solver has not been initialized. Call `initialize`, then `solve`."
             return
          end if
 
          ! Validate the flag to restart
          iflag = self%state%last_iflag
-         if (iflag /= NF_TOL_INCREASED .and. iflag /= NF_ITER_LIMIT) then
-            status%code = NF_INPUT_ERROR
+         if (iflag /= HOMPACK_NF_TOL_INCREASED .and. iflag /= HOMPACK_NF_ITER_LIMIT) then
+            status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Restart is only allowed if previous `solve` or `restart` ended with status code `NF_TOL_INCREASED` or `NF_ITER_LIMIT`."
             return
          end if
@@ -482,9 +485,9 @@ contains
          !! Problem type and status flag.
          !!
          !! On input:
-         !! * `PROBLEM_FIX_POINT` : solve `x = f(x)` (first call).
-         !! * `PROBLEM_ZERO_FIND` : solve `f(x) = 0` (first call).
-         !! * `PROBLEM_CURVE_TRACK` : track a zero curve of `rho(a,lambda,x) = 0` (first call).
+         !! * `HOMPACK_PROBLEM_FIX_POINT` : solve `x = f(x)` (first call).
+         !! * `HOMPACK_PROBLEM_ZERO_FIND` : solve `f(x) = 0` (first call).
+         !! * `HOMPACK_PROBLEM_CURVE_TRACK` : track a zero curve of `rho(a,lambda,x) = 0` (first call).
          !!
          !! On output:
          !! * `NF_SUCCESS` : normal return.
@@ -514,27 +517,27 @@ contains
 
       ! Validate problem dimension
       if (n < 1 .or. size(x0) /= n .or. state%n /= n) then
-         iflag = NF_INPUT_ERROR
+         iflag = HOMPACK_NF_INPUT_ERROR
          return
       end if
 
       ! Validate 'iflag' and launch job
-      if (iflag == PROBLEM_FIX_POINT .or. iflag == PROBLEM_ZERO_FIND) then
+      if (iflag == HOMPACK_PROBLEM_FIX_POINT .or. iflag == HOMPACK_PROBLEM_ZERO_FIND) then
          dima = n
          goto 20
-      else if (iflag == PROBLEM_CURVE_TRACK) then
+      else if (iflag == HOMPACK_PROBLEM_CURVE_TRACK) then
          if (.not. present(a)) then
-            iflag = NF_INPUT_ERROR
+            iflag = HOMPACK_NF_INPUT_ERROR
             return
          end if
          dima = size(a)
          goto 20
-      else if (iflag == NF_TOL_INCREASED) then
+      else if (iflag == HOMPACK_NF_TOL_INCREASED) then
          goto 120
-      else if (iflag == NF_ITER_LIMIT) then
+      else if (iflag == HOMPACK_NF_ITER_LIMIT) then
          goto 90
       else
-         iflag = NF_INPUT_ERROR
+         iflag = HOMPACK_NF_INPUT_ERROR
          return
       end if
 
@@ -563,7 +566,7 @@ contains
       state%ypold(1) = one
 
       ! Load 'a'
-      if (state%iflag == PROBLEM_FIX_POINT .or. state%iflag == PROBLEM_ZERO_FIND) then
+      if (state%iflag == HOMPACK_PROBLEM_FIX_POINT .or. state%iflag == HOMPACK_PROBLEM_ZERO_FIND) then
          state%a = x0
       else
          state%a = a
@@ -606,7 +609,7 @@ contains
 
          ! Tracking algorithm lost the zero curve
          if (state%y(1) < zero) then
-            iflag = NF_LOST_CURVE
+            iflag = HOMPACK_NF_LOST_CURVE
             return
          end if
 
@@ -638,7 +641,7 @@ contains
 
          if (state%crash) then
             ! Return code for error tolerance too small
-            iflag = NF_TOL_INCREASED
+            iflag = HOMPACK_NF_TOL_INCREASED
             ! Change error tolerances
             if (config%arcre < state%relerr) config%arcre = state%relerr
             if (config%ansre < state%relerr) config%ansre = state%relerr
@@ -657,7 +660,7 @@ contains
                ! Save 'yold' for arc length calculation later
                ws%z0 = state%yold
                call rootnf(state, callbacks, config%ansre, config%ansae)
-               iflag = NF_SUCCESS
+               iflag = HOMPACK_NF_SUCCESS
 
                ! Set error flag if 'rootnf' could not get the point on the zero curve at
                ! lambda=1
@@ -687,7 +690,7 @@ contains
       end do
 
       ! Lambda has not reached 1 in 'limitd' steps
-      iflag = NF_ITER_LIMIT
+      iflag = HOMPACK_NF_ITER_LIMIT
 
    end subroutine fixpnf
 
@@ -744,7 +747,7 @@ contains
 
          ! If lambda=1 were bracketed, root cannot fail
          if (iflag_root > 2) then
-            state%iflag = NF_NEWTON_FAILED
+            state%iflag = HOMPACK_NF_NEWTON_FAILED
             return
          end if
 
@@ -829,7 +832,7 @@ contains
 
          ! The alternating secant estimation and Newton iteration has not converged in
          ! 'limit' iterations
-         state%iflag = NF_NEWTON_FAILED
+         state%iflag = HOMPACK_NF_NEWTON_FAILED
 
       end associate
 
@@ -944,7 +947,7 @@ contains
 
                ! No convergence in 'max_newton' iterations. Reduce h and try again.
                if (state%h <= fouru*(one + state%s)) then
-                  state%iflag = NF_NEWTON_FAILED
+                  state%iflag = HOMPACK_NF_NEWTON_FAILED
                   return
                end if
                state%h = state%h/2
@@ -1006,7 +1009,7 @@ contains
             hfail = state%h
 
             if (state%h <= fouru*(one + state%s)) then
-               state%iflag = NF_NEWTON_FAILED
+               state%iflag = HOMPACK_NF_NEWTON_FAILED
                return
             end if
 
@@ -1118,9 +1121,9 @@ contains
          !! Problem type and return status flag.
          !!
          !! On input:
-         !! * `PROBLEM_FIX_POINT` : fixed-point problem, `F(x) = x`.
-         !! * `PROBLEM_ZERO_FIND` : zero-finding problem, `F(x) = 0`.
-         !! * `PROBLEM_CURVE_TRACK` : general homotopy curve-tracking problem.
+         !! * `HOMPACK_PROBLEM_FIX_POINT` : fixed-point problem, `F(x) = x`.
+         !! * `HOMPACK_PROBLEM_ZERO_FIND` : zero-finding problem, `F(x) = 0`.
+         !! * `HOMPACK_PROBLEM_CURVE_TRACK` : general homotopy curve-tracking problem.
          !!
          !! On output:
          !! * unchanged on normal return.
@@ -1148,7 +1151,7 @@ contains
       nfe = nfe + 1
 
       ! Compute the jacobian matrix, store it and homotopy map in QR
-      if (iflag == PROBLEM_CURVE_TRACK) then
+      if (iflag == HOMPACK_PROBLEM_CURVE_TRACK) then
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
          do k = 1, np1
@@ -1161,7 +1164,7 @@ contains
 
          call callbacks%f(y(2:np1), tz(1:n), callbacks%data)
 
-         if (iflag == PROBLEM_FIX_POINT) then
+         if (iflag == HOMPACK_PROBLEM_FIX_POINT) then
 
             ! QR = [ a - f(x), i - lambdadf(x), x - a + lambda(a - f(x)) ]
             qr(:, 1) = a - tz(1:n)
@@ -1197,7 +1200,7 @@ contains
       call dgeqpf(n, np1, qr, n, pivot, yp, alpha, info)
 
       if (abs(qr(n, n)) <= abs(qr(1, 1))*eps64) then
-         iflag = NF_RANK_LOSS
+         iflag = HOMPACK_NF_RANK_LOSS
          return
       end if
 
@@ -1349,7 +1352,7 @@ contains
       class(nf_status), intent(in) :: self
          !! Status object.
 
-      result = (self%code == NF_SUCCESS)
+      result = (self%code == HOMPACK_NF_SUCCESS)
 
    end function nf_status_ok
 
@@ -1363,28 +1366,28 @@ contains
       character(len=256) :: text
 
       select case (self%code)
-      case (NF_SUCCESS)
+      case (HOMPACK_NF_SUCCESS)
          log_level = "INFO"
          text = "Successful completion."
-      case (NF_TOL_INCREASED)
+      case (HOMPACK_NF_TOL_INCREASED)
          log_level = "WARNING"
          text = "Requested tolerances cannot be achieved; tolerances have been increased and the routine may be called again."
-      case (NF_ITER_LIMIT)
+      case (HOMPACK_NF_ITER_LIMIT)
          log_level = "WARNING"
          text = "Iteration limit reached; call again to continue."
-      case (NF_RANK_LOSS)
+      case (HOMPACK_NF_RANK_LOSS)
          log_level = "ERROR"
          text = "Jacobian matrix lost full rank."
-      case (NF_LOST_CURVE)
+      case (HOMPACK_NF_LOST_CURVE)
          log_level = "ERROR"
             text = "Tracking algorithm lost the zero curve and is not making progress; the tolerances `arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."
-      case (NF_NEWTON_FAILED)
+      case (HOMPACK_NF_NEWTON_FAILED)
          log_level = "ERROR"
          text = "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too stringent."
-      case (NF_INPUT_ERROR)
+      case (HOMPACK_NF_INPUT_ERROR)
          log_level = "ERROR"
          text = "Invalid input parameters."
-      case (NF_MEMORY_ERROR)
+      case (HOMPACK_NF_MEMORY_ERROR)
          log_level = "ERROR"
          text = "Memory allocation failed."
       case default
