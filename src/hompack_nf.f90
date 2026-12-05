@@ -1,6 +1,7 @@
 module hompack_nf
 !! Specific routines for the [[fixpnf]] solver.
 
+   use ieee_arithmetic, only: ieee_is_finite
    use iso_c_binding, only: c_ptr, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_core, only: hompack_f_callbacks
@@ -263,6 +264,13 @@ contains
          status%text = "`config.max_steps` must be greater than zero."
          return
       end if
+      ! Check finiteness first: comparisons with NaN are always false
+      if (.not. all(ieee_is_finite([config_%arcre, config_%arcae, config_%ansre, &
+                                    config_%ansae, config_%cursw, config_%sspar]))) then
+         status%code = HOMPACK_NF_INPUT_ERROR
+         status%text = "`config.arcre`, `arcae`, `ansre`, `ansae`, `cursw` and `sspar` must be finite."
+         return
+      end if
       if (config_%ansre <= zero) then
          status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`config.ansre` must be greater than zero."
@@ -330,6 +338,11 @@ contains
             status%text = "Length of `x0` must be equal to `n` specified during initialization."
             return
          end if
+         if (.not. all(ieee_is_finite(x0))) then
+            status%code = HOMPACK_NF_INPUT_ERROR
+            status%text = "All elements of `x0` must be finite."
+            return
+         end if
 
          ! Validate the parameter vector 'a' for curve-tracking problems
          if (self%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
@@ -341,6 +354,11 @@ contains
             if (size(a) /= size(self%state%a)) then
                status%code = HOMPACK_NF_INPUT_ERROR
                status%text = "Length of parameter vector `a` must match the dimension specified during initialization."
+               return
+            end if
+            if (.not. all(ieee_is_finite(a))) then
+               status%code = HOMPACK_NF_INPUT_ERROR
+               status%text = "All elements of parameter vector `a` must be finite."
                return
             end if
             a_ = a

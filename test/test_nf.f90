@@ -89,6 +89,7 @@ end module test_nf_fault_callbacks
 program test_nf
 !! Test suite for normal-flow object-interface [[hompack_nf]] functionality.
 
+   use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
    use iso_c_binding, only: c_loc
    use hompack_kinds, only: dp, eps64
    use hompack_nf
@@ -103,6 +104,7 @@ program test_nf
    call test_solver_defaults_reuse_and_reinitialization()
    call test_initialize_validation()
    call test_solve_validation()
+   call test_non_finite_validation()
    call test_iteration_limit_restart()
    call test_tolerance_increase_restart()
    call test_restart_rejection()
@@ -395,6 +397,64 @@ contains
                                 "Wrong parameter length does not call rho")
       call assert_true(.not. allocated(result%x), "Invalid curve input has no result x")
    end subroutine test_solve_validation
+
+   subroutine test_non_finite_validation()
+      !! Verify that NaN and infinite inputs are rejected before any callback is called.
+      type(callback_probe), target :: probe
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_config) :: config
+      type(nf_result) :: result
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+      real(dp) :: bad(3)
+      integer :: i, field
+
+      bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf), &
+             ieee_value(zero, ieee_negative_inf)]
+
+      call reset_callback_probe(probe)
+      callbacks%rho => curve_rho
+      callbacks%rhojac => curve_rhojac
+      callbacks%data = c_loc(probe)
+
+      do i = 1, size(bad)
+         do field = 1, 6
+            config = nf_config()
+            select case (field)
+            case (1)
+               config%arcre = bad(i)
+            case (2)
+               config%arcae = bad(i)
+            case (3)
+               config%ansre = bad(i)
+            case (4)
+               config%ansae = bad(i)
+            case (5)
+               config%cursw = bad(i)
+            case (6)
+               config%sspar(8) = bad(i)
+            end select
+            status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2, &
+                                       config=config)
+            call assert_input_error(status, "nf_solver.initialize", "must be finite", &
+                                    "Non-finite config")
+         end do
+
+         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2)
+         call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                               "Non-finite input initialize")
+
+         result = solver%solve([zero, bad(i)], a=[zero, zero])
+         call assert_input_error(result%status, "nf_solver.solve", "elements of `x0`", &
+                                 "Non-finite x0")
+
+         result = solver%solve([zero, zero], a=[zero, bad(i)])
+         call assert_input_error(result%status, "nf_solver.solve", "parameter vector `a`", &
+                                 "Non-finite a")
+      end do
+
+      call assert_integer_equal(probe%f_calls, 0, "Non-finite input does not call rho")
+   end subroutine test_non_finite_validation
 
    subroutine test_iteration_limit_restart()
       !! Verify continuation after an iteration-limit return.

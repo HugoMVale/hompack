@@ -279,6 +279,37 @@ static void test_logging(hompack_nf_solver *solver)
     assert(code == HOMPACK_NF_SUCCESS);
 }
 
+static void test_non_finite_inputs(hompack_nf_solver *solver)
+{
+    callback_probe probe = {.target = 2.0};
+    hompack_nf_callbacks callbacks = {
+        .f = linear_f,
+        .fjac = linear_jac,
+        .data = &probe
+    };
+    hompack_nf_config config;
+    double x0[1] = {NAN};
+    double solution[1] = {-1.0};
+    hompack_nf_result result;
+    int code;
+
+    hompack_nf_config_defaults(&config);
+    config.ansre = NAN;
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
+    assert(code == HOMPACK_NF_INPUT_ERROR);
+
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
+    assert(code == HOMPACK_NF_INPUT_ERROR);
+    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+    assert(strstr(result.status.message, "finite") != NULL);
+    assert(solution[0] == -1.0);
+    assert(probe.f_calls == 0);
+}
+
 int main(void)
 {
     hompack_nf_solver *solver = hompack_nf_create();
@@ -297,6 +328,7 @@ int main(void)
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
     test_logging(solver);
+    test_non_finite_inputs(solver);
 
     hompack_nf_destroy(solver);
     hompack_nf_destroy(NULL);
