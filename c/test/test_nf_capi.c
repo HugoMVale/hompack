@@ -224,6 +224,61 @@ static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
     assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
 }
 
+static void test_logging(hompack_nf_solver *solver)
+{
+    const char *filename = "test_nf_capi_trace.txt";
+    callback_probe probe = {.target = 2.0};
+    hompack_nf_callbacks callbacks = {
+        .f = linear_f,
+        .fjac = linear_jac,
+        .data = &probe
+    };
+    hompack_nf_config config;
+    double x0[1] = {0.0};
+    double solution[1];
+    char text[256];
+    int lun = 6; /* the input value must be ignored */
+    int ierr = -1;
+    int code;
+    int found = 0;
+    FILE *file;
+
+    hompack_open_file("no_such_directory/trace.txt", &lun, &ierr);
+    assert(ierr != 0);
+    assert(lun == 0);
+
+    lun = 6;
+    hompack_open_file(filename, &lun, &ierr);
+    assert(ierr == 0);
+    assert(lun != 0 && lun != 6);
+
+    hompack_nf_config_defaults(&config);
+    config.lunit = lun;
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
+    assert(code == HOMPACK_NF_SUCCESS);
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+
+    hompack_close_file(&lun, &ierr);
+    assert(ierr == 0);
+
+    file = fopen(filename, "r");
+    assert(file != NULL);
+    while (fgets(text, sizeof text, file) != NULL) {
+        if (strstr(text, "STEP") != NULL) {
+            found = 1;
+        }
+    }
+    fclose(file);
+    remove(filename);
+    assert(found);
+
+    /* Solving after the unit has been closed must not terminate the process. */
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+}
+
 int main(void)
 {
     hompack_nf_solver *solver = hompack_nf_create();
@@ -241,6 +296,7 @@ int main(void)
     test_zero_find_and_restart(solver);
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
+    test_logging(solver);
 
     hompack_nf_destroy(solver);
     hompack_nf_destroy(NULL);
