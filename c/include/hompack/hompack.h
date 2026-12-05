@@ -2,6 +2,7 @@
 #define HOMPACK_H
 
 #include <stdbool.h>
+#include <stddef.h>
 
 #ifdef __cplusplus
 #define HOMPACK_EXTERN extern "C"
