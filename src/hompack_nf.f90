@@ -510,6 +510,7 @@ contains
          !! Parameter vector `a` for curve-tracking problems. Ignored for fixed-point and
          !! zero-finding problems.
 
+      integer :: ios
       integer :: iter, np1, dima
 
       np1 = n + 1
@@ -627,9 +628,11 @@ contains
          ! Take a step along the curve
          call stepnf(state, callbacks, config%sspar)
 
-         ! Print latest point on curve if requested
+         ! Print latest point on curve if requested. Write errors, such as a unit that has
+         ! since been closed, are ignored: logging must not terminate the host process.
          if (config%lunit /= 0) then
-            write (config%lunit, 217) iter, state%nfe, state%s, state%y(1), state%y(2:np1)
+            write (config%lunit, 217, iostat=ios) &
+               iter, state%nfe, state%s, state%y(1), state%y(2:np1)
 217         format(/' STEP', i5, 3x, 'NFE =', i5, 3x, 'ARC LENGTH =', f9.4, 3x, &
                     'LAMBDA =', f7.4, 5x, 'X VECTOR:'/(1x, 6es12.4))
          end if
