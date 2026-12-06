@@ -203,7 +203,12 @@ HOMPACK_EXTERN void hompack_nf_config_defaults(
  * derivative with respect to `x[k - 1]`.
  *
  * The callback and user-data lifetimes must cover every call to solve or restart.
- * A null config selects the object interface defaults.
+ * A null config selects the object interface defaults. A config must be populated with
+ * hompack_nf_config_defaults() first: a zero-initialized config is rejected, because its
+ * tolerances and `max_steps` are zero. A failed call leaves the solver uninitialized.
+ *
+ * The solver must not be used from inside its own callbacks: calling any `hompack_nf_*`
+ * function on the same handle, including hompack_nf_destroy(), is undefined behavior.
  *
  * @param solver       `<=>` Opaque solver handle.
  * @param problem_type `==>` One of the `hompack_problem_type` values.
@@ -276,7 +281,8 @@ HOMPACK_EXTERN int hompack_nf_restart(
  * @param solver  `==>` Opaque solver handle.
  * @param status  `<==` Status information.
  *
- * @return One of the `hompack_nf_status_code` values.
+ * @return `HOMPACK_NF_SUCCESS` if the status was copied. The status of the most recent
+ * operation is in `status->code`. `HOMPACK_NF_INPUT_ERROR` if `solver` or `status` is null.
  */
 HOMPACK_EXTERN int hompack_nf_get_status(
     const hompack_nf_solver* solver,

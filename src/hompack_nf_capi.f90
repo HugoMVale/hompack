@@ -8,7 +8,7 @@ module hompack_nf_capi
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND
    use hompack_core, only: hompack_f_callbacks
-   use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE
+   use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS
    use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status
    use hompack_io, only: hompack_open_file, hompack_close_file, copy_string_fortran_to_c
    implicit none
@@ -178,6 +178,9 @@ contains
          return
       end if
 
+      ! A failed initialization always leaves the solver uninitialized, whatever the cause
+      context%solver%initialized = .false.
+
       if (.not. c_associated(callbacks_ptr)) then
          call set_status(context, HOMPACK_NF_INPUT_ERROR, "hompack_nf_initialize", &
                          "Argument `callbacks` must not be null.")
@@ -231,9 +234,13 @@ contains
       real(c_double), pointer :: x0(:)
       type(nf_solver_c), pointer :: context
       type(nf_result) :: result
+      type(nf_status) :: status
 
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
+         status%source = "hompack_nf_solve"
+         status%text = "Argument `solver` must not be null."
+         code = publish_failure(status, result_ptr)
          return
       end if
 
@@ -290,9 +297,13 @@ contains
 
       type(nf_solver_c), pointer :: context
       type(nf_result) :: result
+      type(nf_status) :: status
 
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_NF_INPUT_ERROR
+         status%source = "hompack_nf_restart"
+         status%text = "Argument `solver` must not be null."
+         code = publish_failure(status, result_ptr)
          return
       end if
       if (.not. context%solver%initialized) then
@@ -336,7 +347,7 @@ contains
       end if
 
       call publish_status(context%last_status, status_ptr)
-      code = int(context%last_status%code, c_int)
+      code = HOMPACK_NF_SUCCESS
    end function hompack_nf_get_status
 
    logical function get_context(handle, context) result(found)

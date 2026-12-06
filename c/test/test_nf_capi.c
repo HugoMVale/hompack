@@ -108,7 +108,7 @@ static void assert_status(int code, const hompack_nf_result *result,
 
     assert(result->status.code == code);
     assert(result->status.message[0] != '\0');
-    assert(hompack_nf_get_status(solver, &status) == code);
+    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
     assert(status.code == code);
     assert(strcmp(status.message, result->status.message) == 0);
 }
@@ -236,12 +236,47 @@ static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
            HOMPACK_NF_INPUT_ERROR);
     assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
     assert(strstr(result.status.message, "x0") != NULL);
-    assert(hompack_nf_get_status(solver, &status) ==
-           HOMPACK_NF_INPUT_ERROR);
+    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
+    assert(status.code == HOMPACK_NF_INPUT_ERROR);
 
     assert(hompack_nf_restart(solver, solution, 1, &result) ==
            HOMPACK_NF_INPUT_ERROR);
     assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+}
+
+static void test_null_and_failed_init(hompack_nf_solver *solver)
+{
+    hompack_nf_result result;
+    hompack_nf_status status;
+    hompack_nf_callbacks callbacks = {0};
+    callback_probe probe = {.target = 3.0};
+    double x[1] = {0.0};
+
+    /* A null handle is reported through the result, which must not stay untouched. */
+    result.status.code = HOMPACK_NF_NONE;
+    assert(hompack_nf_solve(NULL, x, 1, NULL, 0, x, 1, &result) ==
+           HOMPACK_NF_INPUT_ERROR);
+    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+    result.status.code = HOMPACK_NF_NONE;
+    assert(hompack_nf_restart(NULL, x, 1, &result) ==
+           HOMPACK_NF_INPUT_ERROR);
+    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+
+    /* A failed initialize leaves the solver uninitialized, also when the failure
+       is detected before the Fortran layer is reached (null callbacks). */
+    callbacks.f = linear_f;
+    callbacks.fjac = linear_jac;
+    callbacks.data = &probe;
+    assert(hompack_nf_initialize(
+               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL) ==
+           HOMPACK_NF_SUCCESS);
+    assert(hompack_nf_initialize(
+               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, NULL, NULL) ==
+           HOMPACK_NF_INPUT_ERROR);
+    assert(hompack_nf_solve(solver, x, 1, NULL, 0, x, 1, &result) ==
+           HOMPACK_NF_INPUT_ERROR);
+    assert(strstr(result.status.message, "not been initialized") != NULL);
+    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
 }
 
 static void test_logging(hompack_nf_solver *solver)
@@ -400,10 +435,11 @@ int main(void)
     assert(hompack_nf_initialize(
                solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &missing_callbacks,
                NULL) == HOMPACK_NF_INPUT_ERROR);
-    assert(hompack_nf_get_status(solver, &status) ==
-           HOMPACK_NF_INPUT_ERROR);
+    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
+    assert(status.code == HOMPACK_NF_INPUT_ERROR);
     assert(status.message[0] != '\0');
 
+    test_null_and_failed_init(solver);
     test_zero_find_and_restart(solver);
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
