@@ -11,17 +11,23 @@ typedef struct callback_probe {
     int f_calls;
     int jac_calls;
     int bad_index;
+    int fail_f_at;   /* number of the f or rho call that fails; 0 means never */
+    int fail_jac_at; /* number of the fjac or rhojac call that fails; 0 means never */
 } callback_probe;
 
-static void linear_f(const double *x, double *v, void *data)
+static int linear_f(const double *x, double *v, void *data)
 {
     callback_probe *probe = data;
 
     probe->f_calls++;
     v[0] = x[0] - probe->target;
+    if (probe->fail_f_at != 0 && probe->f_calls == probe->fail_f_at) {
+        return 1;
+    }
+    return 0;
 }
 
-static void linear_jac(const double *x, double *v, int k, void *data)
+static int linear_jac(const double *x, double *v, int k, void *data)
 {
     callback_probe *probe = data;
     (void)x;
@@ -31,18 +37,23 @@ static void linear_jac(const double *x, double *v, int k, void *data)
         probe->bad_index = 1;
     }
     v[0] = 1.0;
+    if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
+        return 1;
+    }
+    return 0;
 }
 
-static void fixed_f(const double *x, double *v, void *data)
+static int fixed_f(const double *x, double *v, void *data)
 {
     callback_probe *probe = data;
     (void)x;
 
     probe->f_calls++;
     v[0] = probe->target;
+    return 0;
 }
 
-static void fixed_jac(const double *x, double *v, int k, void *data)
+static int fixed_jac(const double *x, double *v, int k, void *data)
 {
     callback_probe *probe = data;
     (void)x;
@@ -52,18 +63,23 @@ static void fixed_jac(const double *x, double *v, int k, void *data)
         probe->bad_index = 1;
     }
     v[0] = 0.0;
+    return 0;
 }
 
-static void curve_rho(const double *a, double lambda, const double *x,
+static int curve_rho(const double *a, double lambda, const double *x,
                       double *v, void *data)
 {
     callback_probe *probe = data;
 
     probe->f_calls++;
     v[0] = x[0] - a[0] - lambda * probe->scale * a[1];
+    if (probe->fail_f_at != 0 && probe->f_calls == probe->fail_f_at) {
+        return 1;
+    }
+    return 0;
 }
 
-static void curve_rhojac(const double *a, double lambda, const double *x,
+static int curve_rhojac(const double *a, double lambda, const double *x,
                          double *v, int k, void *data)
 {
     callback_probe *probe = data;
@@ -79,6 +95,10 @@ static void curve_rhojac(const double *a, double lambda, const double *x,
     } else {
         v[0] = 1.0;
     }
+    if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
+        return 1;
+    }
+    return 0;
 }
 
 static void assert_status(int code, const hompack_nf_result *result,
@@ -286,6 +306,59 @@ static void test_logging(hompack_nf_solver *solver)
     assert(code == HOMPACK_NF_SUCCESS);
 }
 
+static void test_callback_errors(hompack_nf_solver *solver)
+{
+    /* kind: 0 = f, 1 = fjac, 2 = rho, 3 = rhojac */
+    for (int kind = 0; kind < 4; kind++) {
+        for (int fail_at = 1; fail_at <= 3; fail_at += 2) {
+            callback_probe probe = {.target = 2.0, .scale = 1.0};
+            hompack_nf_callbacks callbacks = {.data = &probe};
+            hompack_nf_result result;
+            double a[2] = {0.0, 1.0};
+            double x0[1] = {0.0};
+            double solution[1] = {-1.0};
+            int curve = kind >= 2;
+            int problem = curve ? HOMPACK_PROBLEM_CURVE_TRACK
+                                : HOMPACK_PROBLEM_ZERO_FIND;
+            int code;
+
+            if (curve) {
+                callbacks.rho = curve_rho;
+                callbacks.rhojac = curve_rhojac;
+            } else {
+                callbacks.f = linear_f;
+                callbacks.fjac = linear_jac;
+            }
+            if (kind % 2 == 0) {
+                probe.fail_f_at = fail_at;
+            } else {
+                probe.fail_jac_at = fail_at;
+            }
+
+            code = hompack_nf_initialize(
+                solver, problem, 1, curve ? 2 : 0, &callbacks, NULL);
+            assert(code == HOMPACK_NF_SUCCESS);
+            code = hompack_nf_solve(
+                solver, x0, 1, curve ? a : NULL, curve ? 2 : 0, solution, 1,
+                &result);
+            assert_status(code, &result, solver);
+            assert(code == HOMPACK_NF_CALLBACK_ERROR);
+            assert(result.status.code == HOMPACK_NF_CALLBACK_ERROR);
+
+            /* No callback is called after the one that failed. */
+            if (kind % 2 == 0) {
+                assert(probe.f_calls == fail_at);
+            } else {
+                assert(probe.jac_calls == fail_at);
+            }
+
+            /* The solve cannot be resumed. */
+            code = hompack_nf_restart(solver, solution, 1, &result);
+            assert(code == HOMPACK_NF_INPUT_ERROR);
+        }
+    }
+}
+
 static void test_non_finite_inputs(hompack_nf_solver *solver)
 {
     callback_probe probe = {.target = 2.0};
@@ -336,6 +409,7 @@ int main(void)
     test_curve_tracking_and_errors(solver);
     test_logging(solver);
     test_non_finite_inputs(solver);
+    test_callback_errors(solver);
 
     hompack_nf_destroy(solver);
     hompack_nf_destroy(NULL);

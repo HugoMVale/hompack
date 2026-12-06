@@ -18,31 +18,34 @@ module hompack_nf_capi
    real(c_double), parameter :: zero_c = 0.0_c_double
 
    abstract interface
-      subroutine nf_f_c_callback(x, v, data) bind(C)
-         import :: c_double, c_ptr
+      function nf_f_c_callback(x, v, data) result(ierr) bind(C)
+         import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: x(*)
          real(c_double), intent(out) :: v(*)
          type(c_ptr), value :: data
-      end subroutine nf_f_c_callback
+         integer(c_int) :: ierr
+      end function nf_f_c_callback
 
-      subroutine nf_fjac_c_callback(x, v, k, data) bind(C)
+      function nf_fjac_c_callback(x, v, k, data) result(ierr) bind(C)
          import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: x(*)
          real(c_double), intent(out) :: v(*)
          integer(c_int), value :: k
          type(c_ptr), value :: data
-      end subroutine nf_fjac_c_callback
+         integer(c_int) :: ierr
+      end function nf_fjac_c_callback
 
-      subroutine nf_rho_c_callback(a, lambda, x, v, data) bind(C)
-         import :: c_double, c_ptr
+      function nf_rho_c_callback(a, lambda, x, v, data) result(ierr) bind(C)
+         import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: a(*)
          real(c_double), value :: lambda
          real(c_double), intent(in) :: x(*)
          real(c_double), intent(out) :: v(*)
          type(c_ptr), value :: data
-      end subroutine nf_rho_c_callback
+         integer(c_int) :: ierr
+      end function nf_rho_c_callback
 
-      subroutine nf_rhojac_c_callback(a, lambda, x, v, k, data) bind(C)
+      function nf_rhojac_c_callback(a, lambda, x, v, k, data) result(ierr) bind(C)
          import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: a(*)
          real(c_double), value :: lambda
@@ -50,7 +53,8 @@ module hompack_nf_capi
          real(c_double), intent(out) :: v(*)
          integer(c_int), value :: k
          type(c_ptr), value :: data
-      end subroutine nf_rhojac_c_callback
+         integer(c_int) :: ierr
+      end function nf_rhojac_c_callback
    end interface
 
    type, bind(C) :: nf_callbacks_c
@@ -345,9 +349,10 @@ contains
       if (found) call c_f_pointer(handle, context)
    end function get_context
 
-   subroutine nf_f_adapter(x, v, data)
+   subroutine nf_f_adapter(x, v, ierr, data)
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       procedure(nf_f_c_callback), pointer :: callback
@@ -355,13 +360,14 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%f, callback)
-      call callback(x, v, context%user_data)
+      ierr = int(callback(x, v, context%user_data))
    end subroutine nf_f_adapter
 
-   subroutine nf_fjac_adapter(x, v, k, data)
+   subroutine nf_fjac_adapter(x, v, k, ierr, data)
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       procedure(nf_fjac_c_callback), pointer :: callback
@@ -369,14 +375,15 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%fjac, callback)
-      call callback(x, v, int(k - 1, c_int), context%user_data)
+      ierr = int(callback(x, v, int(k - 1, c_int), context%user_data))
    end subroutine nf_fjac_adapter
 
-   subroutine nf_rho_adapter(a, lambda, x, v, data)
+   subroutine nf_rho_adapter(a, lambda, x, v, ierr, data)
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       procedure(nf_rho_c_callback), pointer :: callback
@@ -384,15 +391,16 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%rho, callback)
-      call callback(a, lambda, x, v, context%user_data)
+      ierr = int(callback(a, lambda, x, v, context%user_data))
    end subroutine nf_rho_adapter
 
-   subroutine nf_rhojac_adapter(a, lambda, x, v, k, data)
+   subroutine nf_rhojac_adapter(a, lambda, x, v, k, ierr, data)
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       procedure(nf_rhojac_c_callback), pointer :: callback
@@ -400,7 +408,7 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%rhojac, callback)
-      call callback(a, lambda, x, v, int(k - 1, c_int), context%user_data)
+      ierr = int(callback(a, lambda, x, v, int(k - 1, c_int), context%user_data))
    end subroutine nf_rhojac_adapter
 
    subroutine config_from_c(config_ptr, config)

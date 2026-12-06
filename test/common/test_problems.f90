@@ -35,10 +35,11 @@ contains
       probe%scale = one
    end subroutine reset_callback_probe
 
-   subroutine brown_f(x, v, data)
+   subroutine brown_f(x, v, ierr, data)
    !! Evaluate Brown's almost-linear zero-finding function.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       integer :: n
@@ -46,13 +47,15 @@ contains
       n = size(x)
       v(1) = product(x) - one
       v(2:n) = sum(x) - real(n + 1, kind=dp) + x(2:n)
+      ierr = 0
    end subroutine brown_f
 
-   subroutine brown_fjac(x, v, k, data)
+   subroutine brown_fjac(x, v, k, ierr, data)
    !! Evaluate column `k` of Brown's function Jacobian.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       integer :: j, n
@@ -69,54 +72,64 @@ contains
       v(1) = prod
       v(2:n) = one
       if (k > 1) v(k) = v(k) + one
+      ierr = 0
    end subroutine brown_fjac
 
-   subroutine fixed_point_f(x, v, data)
+   subroutine fixed_point_f(x, v, ierr, data)
    !! Evaluate the reusable fixed-point test map.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = fixed_point_solution*x + fixed_point_solution**2
+      ierr = 0
    end subroutine fixed_point_f
 
-   subroutine fixed_point_fjac(x, v, k, data)
+   subroutine fixed_point_fjac(x, v, k, ierr, data)
    !! Evaluate column `k` of the fixed-point map Jacobian.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = zero
       v(k) = fixed_point_solution
+      ierr = 0
    end subroutine fixed_point_fjac
 
-   subroutine linear_zero_f(x, v, data)
+   subroutine linear_zero_f(x, v, ierr, data)
    !! Evaluate a scaled simple linear zero-finding function.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = x - one
+      ierr = 0
    end subroutine linear_zero_f
 
-   subroutine linear_zero_fjac(x, v, k, data)
+   subroutine linear_zero_fjac(x, v, k, ierr, data)
    !! Evaluate column `k` of the linear zero-finding Jacobian.
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = zero
       v(k) = one
+      ierr = 0
    end subroutine linear_zero_fjac
 
-   subroutine curve_rho(a, lambda, x, v, data)
+   subroutine curve_rho(a, lambda, x, v, ierr, data)
    !! Evaluate a linear general homotopy and count callback use.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       real(dp) :: scale
@@ -130,15 +143,17 @@ contains
       end if
 
       v = x - (a(1) + lambda*scale*a(2))
+      ierr = 0
    end subroutine curve_rho
 
-   subroutine curve_rhojac(a, lambda, x, v, k, data)
+   subroutine curve_rhojac(a, lambda, x, v, k, ierr, data)
    !! Evaluate a general homotopy Jacobian column and count callback use.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       real(dp) :: scale
@@ -157,6 +172,7 @@ contains
          v = zero
          v(k - 1) = one
       end if
+      ierr = 0
    end subroutine curve_rhojac
 
 end module test_problems

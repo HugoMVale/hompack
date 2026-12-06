@@ -4,26 +4,125 @@ module test_nf_fault_callbacks
    use hompack_kinds, only: dp, zero, one
    implicit none
 
+   integer :: n_f = 0, n_jac = 0
+      !! Number of calls to the failing function and Jacobian callbacks.
+   integer :: fail_f_at = 0, fail_jac_at = 0
+      !! Call number at which the function or Jacobian callback fails (`0`: never).
+
 contains
 
-   subroutine rank_loss_rho(a, lambda, x, v, data)
+   subroutine failing_f(x, v, ierr, data)
+   !! Evaluate a linear function and fail at call number `fail_f_at`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_f = n_f + 1
+      v = x - one
+      ierr = 0
+      if (n_f == fail_f_at) ierr = 1
+   end subroutine failing_f
+
+   subroutine failing_fjac(x, v, k, ierr, data)
+   !! Evaluate the Jacobian of [[failing_f]] and fail at call number `fail_jac_at`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: k
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_jac = n_jac + 1
+      v = zero
+      v(k) = one
+      ierr = 0
+      if (n_jac == fail_jac_at) ierr = 1
+   end subroutine failing_fjac
+
+   subroutine failing_fix_f(x, v, ierr, data)
+   !! Evaluate a constant fixed-point map and fail at call number `fail_f_at`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_f = n_f + 1
+      v = 0.5_dp
+      ierr = 0
+      if (n_f == fail_f_at) ierr = 1
+   end subroutine failing_fix_f
+
+   subroutine failing_fix_fjac(x, v, k, ierr, data)
+   !! Evaluate the Jacobian of [[failing_fix_f]] and fail at call number `fail_jac_at`.
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: k
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_jac = n_jac + 1
+      v = zero
+      ierr = 0
+      if (n_jac == fail_jac_at) ierr = 1
+   end subroutine failing_fix_fjac
+
+   subroutine failing_rho(a, lambda, x, v, ierr, data)
+   !! Evaluate a linear homotopy and fail at call number `fail_f_at`.
+      real(dp), intent(in) :: a(:)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_f = n_f + 1
+      v = x - (a(1) + lambda*a(2))
+      ierr = 0
+      if (n_f == fail_f_at) ierr = 1
+   end subroutine failing_rho
+
+   subroutine failing_rhojac(a, lambda, x, v, k, ierr, data)
+   !! Evaluate the Jacobian of [[failing_rho]] and fail at call number `fail_jac_at`.
+      real(dp), intent(in) :: a(:)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: k
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      n_jac = n_jac + 1
+      if (k == 1) then
+         v = -a(2)
+      else
+         v = zero
+         v(k - 1) = one
+      end if
+      ierr = 0
+      if (n_jac == fail_jac_at) ierr = 1
+   end subroutine failing_rhojac
+
+   subroutine rank_loss_rho(a, lambda, x, v, ierr, data)
    !! Evaluate a homotopy whose initial Jacobian loses rank.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = x
+      ierr = 0
    end subroutine rank_loss_rho
 
-   subroutine rank_loss_rhojac(a, lambda, x, v, k, data)
+   subroutine rank_loss_rhojac(a, lambda, x, v, k, ierr, data)
    !! Return a rank-deficient general-homotopy Jacobian column.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       if (lambda == zero) then
@@ -31,50 +130,58 @@ contains
       else
          v = zero
       end if
+      ierr = 0
    end subroutine rank_loss_rhojac
 
-   subroutine newton_failure_rho(a, lambda, x, v, data)
+   subroutine newton_failure_rho(a, lambda, x, v, ierr, data)
    !! Evaluate a nonzero residual that cannot be corrected.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = one
+      ierr = 0
    end subroutine newton_failure_rho
 
-   subroutine newton_failure_rhojac(a, lambda, x, v, k, data)
+   subroutine newton_failure_rhojac(a, lambda, x, v, k, ierr, data)
    !! Return a Jacobian that forces normal-flow correction failure.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = zero
       if (k == 1) v = one
+      ierr = 0
    end subroutine newton_failure_rhojac
 
-   subroutine lost_curve_rho(a, lambda, x, v, data)
+   subroutine lost_curve_rho(a, lambda, x, v, ierr, data)
    !! Evaluate a homotopy curve that folds into negative lambda.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       v = lambda - x + 2.0_dp*x*x
+      ierr = 0
    end subroutine lost_curve_rho
 
-   subroutine lost_curve_rhojac(a, lambda, x, v, k, data)
+   subroutine lost_curve_rhojac(a, lambda, x, v, k, ierr, data)
    !! Return a Jacobian column for the lost-curve homotopy.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
       real(dp), intent(out) :: v(:)
       integer, intent(in) :: k
+      integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       if (k == 1) then
@@ -82,6 +189,7 @@ contains
       else
          v = -one + 4.0_dp*x
       end if
+      ierr = 0
    end subroutine lost_curve_rhojac
 
 end module test_nf_fault_callbacks
@@ -109,6 +217,7 @@ program test_nf
    call test_tolerance_increase_restart()
    call test_restart_rejection()
    call test_terminal_failures()
+   call test_callback_errors()
    call test_status_reporting()
 
    write (*, "(a)") "All nf object-interface tests passed."
@@ -160,6 +269,7 @@ contains
       !! Verify zero finding with Brown's multidimensional function.
       integer :: i
       real(dp) :: residual(5)
+      integer :: ierr
       type(hompack_f_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: result
@@ -185,7 +295,8 @@ contains
                              "Brown result lambda")
       call assert_vector_close(result%x, [(1.0_dp, i=1, 5)], 1.0e-8_dp, 1.0e-8_dp, &
                                "Brown solution")
-      call brown_f(result%x, residual, callbacks%data)
+      call brown_f(result%x, residual, ierr, callbacks%data)
+      call assert_integer_equal(ierr, 0, "Brown callback error flag")
       call assert_vector_norm_close(residual, zero, 2.0e-8_dp, zero, &
                                     "Brown residual")
       call assert_true(result%nfe > 0, "Brown evaluation count is positive")
@@ -197,6 +308,7 @@ contains
    subroutine test_fixed_point()
       !! Verify the scalar fixed-point problem through the object interface.
       real(dp) :: image(1)
+      integer :: ierr
       type(hompack_f_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
@@ -212,7 +324,8 @@ contains
       call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Fixed-point solve")
       call assert_vector_close(result%x, [fixed_point_solution], 1.0e-9_dp, 1.0e-9_dp, &
                                "Fixed-point solution")
-      call fixed_point_f(result%x, image, callbacks%data)
+      call fixed_point_f(result%x, image, ierr, callbacks%data)
+      call assert_integer_equal(ierr, 0, "Fixed-point callback error flag")
       call assert_vector_close(image, result%x, 1.0e-9_dp, 1.0e-9_dp, &
                                "Fixed-point residual")
       call assert_real_close(result%lambda, 1.0_dp, 1.0e-10_dp, zero, &
@@ -224,6 +337,7 @@ contains
       real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
       real(dp) :: residual(1)
       type(callback_probe), target :: probe
+      integer :: ierr
       type(hompack_f_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
@@ -244,7 +358,8 @@ contains
                             "Curve-tracking solve")
       call assert_vector_close(result%x, [parameter(1) + probe%scale*parameter(2)], &
                                1.0e-9_dp, 1.0e-9_dp, "Curve-tracking endpoint")
-      call curve_rho(parameter, 1.0_dp, result%x, residual, callbacks%data)
+      call curve_rho(parameter, 1.0_dp, result%x, residual, ierr, callbacks%data)
+      call assert_integer_equal(ierr, 0, "Curve callback error flag")
       call assert_vector_norm_close(residual, zero, 1.0e-9_dp, zero, &
                                     "Curve-tracking residual")
       call assert_real_close(result%lambda, 1.0_dp, 1.0e-10_dp, zero, &
@@ -629,6 +744,92 @@ contains
                               "Restart after lost curve")
    end subroutine test_terminal_failures
 
+   subroutine test_callback_errors()
+      !! Verify that a nonzero error flag from any callback aborts the solve.
+      integer :: i, j, ptype, dima
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_result) :: result
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+      character(len=80) :: label
+
+      do i = 1, 5
+         do j = 1, 2
+            callbacks = hompack_f_callbacks()
+            n_f = 0
+            n_jac = 0
+            fail_f_at = 0
+            fail_jac_at = 0
+            select case (i)
+            case (1)
+               label = "f"
+               fail_f_at = 2*j - 1
+               callbacks%f => failing_f
+               callbacks%fjac => failing_fjac
+            case (2)
+               label = "fjac"
+               fail_jac_at = 2*j - 1
+               callbacks%f => failing_f
+               callbacks%fjac => failing_fjac
+            case (3)
+               label = "rho"
+               fail_f_at = 2*j - 1
+               callbacks%rho => failing_rho
+               callbacks%rhojac => failing_rhojac
+            case (4)
+               label = "rhojac"
+               fail_jac_at = 2*j - 1
+               callbacks%rho => failing_rho
+               callbacks%rhojac => failing_rhojac
+            case (5)
+               label = "fjac of fixed-point problem"
+               fail_jac_at = 2*j - 1
+               callbacks%f => failing_fix_f
+               callbacks%fjac => failing_fix_fjac
+            end select
+            ptype = HOMPACK_PROBLEM_ZERO_FIND
+            if (i == 3 .or. i == 4) ptype = HOMPACK_PROBLEM_CURVE_TRACK
+            if (i == 5) ptype = HOMPACK_PROBLEM_FIX_POINT
+            dima = 1
+            if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) dima = 2
+            write (label, "(a,a,i0)") trim(label), " failing at call ", 2*j - 1
+
+            status = solver%initialize(ptype, callbacks, 1, dima=dima)
+            call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                                  trim(label)//" initialize")
+
+            if (ptype /= HOMPACK_PROBLEM_CURVE_TRACK) then
+               result = solver%solve([zero])
+            else
+               result = solver%solve([zero], a=[zero, one])
+            end if
+            call assert_nf_status(result%status, HOMPACK_NF_CALLBACK_ERROR, "nf_solver.solve", &
+                                  trim(label))
+            call assert_true(result%nfe > 0, trim(label)//" records evaluations")
+            if (i == 1 .or. i == 3) then
+               call assert_integer_equal(n_f, fail_f_at, trim(label)//": no call after the failure")
+            else
+               call assert_integer_equal(n_jac, fail_jac_at, trim(label)//": no call after the failure")
+            end if
+            result = solver%restart()
+            call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
+                                    trim(label)//" restart")
+
+            ! The same problem succeeds when the callbacks do not fail
+            fail_f_at = 0
+            fail_jac_at = 0
+            status = solver%initialize(ptype, callbacks, 1, dima=dima)
+            if (ptype /= HOMPACK_PROBLEM_CURVE_TRACK) then
+               result = solver%solve([zero])
+            else
+               result = solver%solve([zero], a=[zero, one])
+            end if
+            call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
+                                  trim(label)//" control solve")
+         end do
+      end do
+   end subroutine test_callback_errors
+
    subroutine test_status_reporting()
       !! Verify message formatting and ok flags for every nf status class.
       integer :: code
@@ -636,7 +837,7 @@ contains
                                         HOMPACK_NF_TOL_INCREASED, HOMPACK_NF_ITER_LIMIT, &
                                         HOMPACK_NF_RANK_LOSS, HOMPACK_NF_LOST_CURVE, &
                                         HOMPACK_NF_NEWTON_FAILED, HOMPACK_NF_INPUT_ERROR, &
-                                        HOMPACK_NF_MEMORY_ERROR, 999]
+                                        HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, 999]
       type(nf_status) :: status
       character(len=80) :: label
 

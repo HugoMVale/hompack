@@ -16,18 +16,20 @@ module hompack_core
    integer, parameter, public :: HOMPACK_PROBLEM_CURVE_TRACK = -2
 
    abstract interface
-      subroutine f_t(x, v, data)
+      subroutine f_t(x, v, ierr, data)
       !! User routine to evaluate the function \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
             !! Independent variable \(x\).
          real(dp), intent(out) :: v(:)
             !! Function value vector `v = f(x)`.
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
             !! User-defined data passed to the function.
       end subroutine f_t
 
-      subroutine fjac_t(x, v, k, data)
+      subroutine fjac_t(x, v, k, ierr, data)
       !! User routine to evaluate the Jacobian of \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
@@ -36,21 +38,25 @@ module hompack_core
             !! Jacobian column vector `v = df/dx(:, k)`.
          integer, intent(in) :: k
             !! Jacobian column index.
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
             !! User-defined data passed to the function.
       end subroutine fjac_t
 
-      subroutine rho_t(a, lambda, x, v, data)
+      subroutine rho_t(a, lambda, x, v, ierr, data)
       !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: a(:)
          real(dp), intent(in) :: lambda
          real(dp), intent(in) :: x(:)
          real(dp), intent(out) :: v(:)
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
       end subroutine rho_t
 
-      subroutine rhojac_t(a, lambda, x, v, k, data)
+      subroutine rhojac_t(a, lambda, x, v, k, ierr, data)
       !! User routine to evaluate the Jacobian of \(\rho(a, \lambda, x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: a(:)
@@ -58,6 +64,8 @@ module hompack_core
          real(dp), intent(in) :: x(:)
          real(dp), intent(out) :: v(:)
          integer, intent(in) :: k
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
       end subroutine rhojac_t
    end interface

@@ -33,6 +33,12 @@ status = hompack_nf_solve(
 hompack_nf_destroy(solver);
 ```
 
+Each callback returns an `int`: `0` on success, or any nonzero value to abort the solve, which
+then returns `HOMPACK_NF_CALLBACK_ERROR`. No callback is called after one has failed, and the
+solve cannot be resumed with `hompack_nf_restart()`; initialize the solver again to start over.
+The callback must catch any exception or error of its own and convert it into a nonzero return
+value, since it must not propagate through the library.
+
 The callback arrays have the dimensions supplied to `hompack_nf_initialize()`: `x` and `v`
 contain `n` values, while `a` contains `dima` values for curve-tracking problems. The caller
 must keep callback code and callback data alive until the solver is destroyed or reinitialized.

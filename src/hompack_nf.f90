@@ -24,6 +24,7 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_NEWTON_FAILED = 6
    integer, parameter, public :: HOMPACK_NF_INPUT_ERROR = 7
    integer, parameter, public :: HOMPACK_NF_MEMORY_ERROR = 8
+   integer, parameter, public :: HOMPACK_NF_CALLBACK_ERROR = 9
 
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
@@ -537,6 +538,7 @@ contains
          !! * `NF_NEWTON_FAILED` : normal flow Newton iteration failed to converge;
          !!    tolerances `ans?e` may be too stringent.
          !! * `NF_INPUT_ERROR` : illegal input parameters.
+         !! * `NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
       type(nf_config), intent(inout) :: config
          !! Configuration parameters for the solver. Optional settings will be set to default
          !! values. Tolerances may be updated (increased) on output if `iflag` is
@@ -1166,6 +1168,7 @@ contains
          !!
          !! On output:
          !! * unchanged on normal return.
+         !! * `NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
          !! * `NF_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration not
          !!   completed.
       real(dp), intent(inout) :: qr(:, :)
@@ -1182,7 +1185,7 @@ contains
          !! Pivot indices produced by the QR factorization. `Shape: (n+1)`.
 
       real(dp) :: lambda, sigma, ypnorm
-      integer :: i, j, k, kp1, np1, np2, info
+      integer :: i, j, k, kp1, np1, np2, info, ierr
 
       lambda = y(1)
       np1 = n + 1
@@ -1194,14 +1197,26 @@ contains
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
          do k = 1, np1
-            call callbacks%rhojac(a, lambda, y(2:np1), qr(:, k), k, callbacks%data)
+            call callbacks%rhojac(a, lambda, y(2:np1), qr(:, k), k, ierr, callbacks%data)
+            if (ierr /= 0) then
+               iflag = HOMPACK_NF_CALLBACK_ERROR
+               return
+            end if
          end do
 
-         call callbacks%rho(a, lambda, y(2:np1), qr(:, np2), callbacks%data)
+         call callbacks%rho(a, lambda, y(2:np1), qr(:, np2), ierr, callbacks%data)
+         if (ierr /= 0) then
+            iflag = HOMPACK_NF_CALLBACK_ERROR
+            return
+         end if
 
       else
 
-         call callbacks%f(y(2:np1), tz(1:n), callbacks%data)
+         call callbacks%f(y(2:np1), tz(1:n), ierr, callbacks%data)
+         if (ierr /= 0) then
+            iflag = HOMPACK_NF_CALLBACK_ERROR
+            return
+         end if
 
          if (iflag == HOMPACK_PROBLEM_FIX_POINT) then
 
@@ -1209,7 +1224,11 @@ contains
             qr(:, 1) = a - tz(1:n)
             qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
             do k = 1, n
-               call callbacks%fjac(y(2:np1), tz(1:n), k, callbacks%data)
+               call callbacks%fjac(y(2:np1), tz(1:n), k, ierr, callbacks%data)
+               if (ierr /= 0) then
+                  iflag = HOMPACK_NF_CALLBACK_ERROR
+                  return
+               end if
                kp1 = k + 1
                qr(:, kp1) = -lambda*tz(1:n)
                qr(k, kp1) = one + qr(k, kp1)
@@ -1221,7 +1240,11 @@ contains
             qr(:, 1) = tz(1:n) - y(2:np1) + a
             qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
             do k = 1, n
-               call callbacks%fjac(y(2:np1), tz(1:n), k, callbacks%data)
+               call callbacks%fjac(y(2:np1), tz(1:n), k, ierr, callbacks%data)
+               if (ierr /= 0) then
+                  iflag = HOMPACK_NF_CALLBACK_ERROR
+                  return
+               end if
                kp1 = k + 1
                qr(:, kp1) = lambda*tz(1:n)
                qr(k, kp1) = one - lambda + qr(k, kp1)
@@ -1428,6 +1451,9 @@ contains
       case (HOMPACK_NF_INPUT_ERROR)
          log_level = "ERROR"
          text = "Invalid input parameters."
+      case (HOMPACK_NF_CALLBACK_ERROR)
+         log_level = "ERROR"
+         text = "A user callback returned a nonzero error flag."
       case (HOMPACK_NF_MEMORY_ERROR)
          log_level = "ERROR"
          text = "Memory allocation failed."

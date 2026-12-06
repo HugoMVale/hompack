@@ -43,21 +43,27 @@ enum hompack_nf_status_code {
     /** One or more input arguments are invalid. */
     HOMPACK_NF_INPUT_ERROR = 7,
     /** Memory allocation failed. */
-    HOMPACK_NF_MEMORY_ERROR = 8
+    HOMPACK_NF_MEMORY_ERROR = 8,
+    /** A user callback returned a nonzero value. */
+    HOMPACK_NF_CALLBACK_ERROR = 9
 };
 
 /**
  * @brief Evaluate the function for a fixed-point or zero-finding problem.
+ * @return 0 on success. Any nonzero value aborts the solve, which then returns
+ * `HOMPACK_NF_CALLBACK_ERROR`.
  */
-typedef void (*hompack_nf_f_callback)(
+typedef int (*hompack_nf_f_callback)(
     const double* x,
     double* v,
     void* data);
 
 /**
  * @brief Evaluate one column of the function Jacobian.
+ * @return 0 on success. Any nonzero value aborts the solve, which then returns
+ * `HOMPACK_NF_CALLBACK_ERROR`.
  */
-typedef void (*hompack_nf_fjac_callback)(
+typedef int (*hompack_nf_fjac_callback)(
     const double* x,
     double* v,
     int k,
@@ -65,8 +71,10 @@ typedef void (*hompack_nf_fjac_callback)(
 
 /**
  * @brief Evaluate a general homotopy function.
+ * @return 0 on success. Any nonzero value aborts the solve, which then returns
+ * `HOMPACK_NF_CALLBACK_ERROR`.
  */
-typedef void (*hompack_nf_rho_callback)(
+typedef int (*hompack_nf_rho_callback)(
     const double* a,
     double lambda,
     const double* x,
@@ -75,8 +83,10 @@ typedef void (*hompack_nf_rho_callback)(
 
 /**
  * @brief Evaluate one column of a general homotopy Jacobian.
+ * @return 0 on success. Any nonzero value aborts the solve, which then returns
+ * `HOMPACK_NF_CALLBACK_ERROR`.
  */
-typedef void (*hompack_nf_rhojac_callback)(
+typedef int (*hompack_nf_rhojac_callback)(
     const double* a,
     double lambda,
     const double* x,
