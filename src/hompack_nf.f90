@@ -287,8 +287,9 @@ contains
          return
       end if
 
-      ! Reset the state and allocate it in place, to avoid a second, unchecked allocation
-      self%state = nf_state()
+      ! Allocate the state in place, to avoid a second, unchecked allocation. A new solve
+      ! resets all other scalar fields, but not the restart flag.
+      self%state%last_iflag = HOMPACK_NF_NONE
       call self%state%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
          status%code = HOMPACK_NF_MEMORY_ERROR
