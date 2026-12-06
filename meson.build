@@ -115,6 +115,15 @@ else
   error('Invalid BLAS option: @0@'.format(blas_option))
 endif
 
+# The license of the vendored BLAS and LAPACK routines must accompany them
+if blas_source.length() > 0
+  install_data(
+    'external/LICENSE',
+    install_dir: get_option('datadir') / 'licenses' / 'hompack',
+    rename: 'LICENSE-BLAS-LAPACK',
+  )
+endif
+
 # Sources
 hompack_source = files(
   'src/blas_interfaces.f90',
