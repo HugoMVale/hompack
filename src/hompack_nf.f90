@@ -197,7 +197,6 @@ contains
 
       integer :: dima_, ierr
       type(nf_config) :: config_
-      type(nf_state) :: state_
 
       status%source = "nf_solver.initialize"
       self%initialized = .false.
@@ -282,9 +281,15 @@ contains
          status%text = "`config.ansae` must be greater or equal than zero."
          return
       end if
+      if (config_%cursw < zero) then
+         status%code = HOMPACK_NF_INPUT_ERROR
+         status%text = "`config.cursw` must be greater or equal than zero."
+         return
+      end if
 
-      ! Allocate state variables before updating the solver.
-      call state_%alloc(n, dima_, stat=ierr)
+      ! Reset the state and allocate it in place, to avoid a second, unchecked allocation
+      self%state = nf_state()
+      call self%state%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
          status%code = HOMPACK_NF_MEMORY_ERROR
          status%text = "Memory allocation failed."
@@ -295,7 +300,6 @@ contains
       self%problem_type = problem_type
       self%callbacks = callbacks ! copy is intentional
       self%config = config_
-      self%state = state_
       self%initialized = .true.
 
       ! Finalize
@@ -1362,6 +1366,7 @@ contains
          else
             error stop "Error, `nf_state.alloc`: Allocation failed."
          end if
+         return
       end if
 
       ! Set problem dimension now that allocation is successful

@@ -351,6 +351,18 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
       call assert_input_error(status, "nf_solver.initialize", "`config.ansae`", &
                               "Invalid absolute tolerance")
+
+      config = nf_config()
+      config%cursw = -1.0_dp
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      call assert_input_error(status, "nf_solver.initialize", "`config.cursw`", &
+                              "Invalid curvature switch")
+
+      config = nf_config()
+      config%cursw = zero
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                            "Zero curvature switch")
    end subroutine test_initialize_validation
 
    subroutine test_solve_validation()
@@ -555,6 +567,17 @@ contains
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart after success")
+
+      ! Reinitialization must discard the state of an unfinished solve
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
+                                 config=nf_config(max_steps=1))
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", &
+                            "Unfinished solve before reinitialization")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      result = solver%restart()
+      call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
+                              "Restart after reinitialization")
    end subroutine test_restart_rejection
 
    subroutine test_terminal_failures()
