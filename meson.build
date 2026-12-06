@@ -152,10 +152,27 @@ if blas_dep.found()
 endif
 
 if get_option('build_shared')
+  # Export only the public symbols, so that the vendored BLAS and LAPACK routines do not
+  # leak into the symbol namespace of a host process, where they could replace the routines
+  # of another BLAS. Windows DLLs and macOS two-level namespaces resolve symbols per library,
+  # but macOS gets the same list for a smaller public surface.
+  export_dir = meson.project_source_root() / 'export'
+  export_args = []
+  export_files = []
+  if os in ['linux', 'freebsd', 'netbsd', 'openbsd', 'dragonfly']
+    export_args = ['-Wl,--version-script=' + export_dir / 'hompack.map']
+    export_files = files('export/hompack.map')
+  elif os == 'darwin'
+    export_args = ['-Wl,-exported_symbols_list,' + export_dir / 'hompack.exports']
+    export_files = files('export/hompack.exports')
+  endif
+
   hompack_lib = shared_library(
     meson.project_name(),
     sources: all_sources,
     dependencies: alls_deps,
+    link_args: export_args,
+    link_depends: export_files,
     install: true
   )
 else
@@ -193,4 +210,16 @@ if get_option('build_tests')
     workdir: meson.project_source_root(),
   )
   subdir('test')
+
+  # The shared library must not export anything but HOMPACK's own symbols
+  python = find_program('python3', 'python', required: false)
+  nm = find_program('nm', required: false)
+  if get_option('build_shared') and python.found() and nm.found() and os in ['linux', 'darwin']
+    test(
+      'exports',
+      python,
+      args: [files('export/check_exports.py'), hompack_lib],
+      suite: 'unit',
+    )
+  endif
 endif
