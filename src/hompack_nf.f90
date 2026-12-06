@@ -310,7 +310,8 @@ contains
    end function nf_solver_initialize
 
    type(nf_result) function nf_solver_solve(self, x0, a) result(result)
-   !! Solve an initialized problem from the supplied initial point.
+   !! Solve an initialized problem from the supplied initial point. It can be called only once
+   !! after [[nf_solver_initialize]]; use [[nf_solver_restart]] to continue.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
@@ -335,6 +336,16 @@ contains
          if (.not. self%initialized) then
             status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Solver has not been initialized. Call `initialize` before `solve`."
+            return
+         end if
+
+         ! Validate that 'solve' has not been called since the last initialization. The
+         ! tolerances and step-size parameters in 'config' may have been modified by the
+         ! previous run, so they are only meant to be reused by 'restart'.
+         if (self%state%last_iflag /= HOMPACK_NF_NONE) then
+            status%code = HOMPACK_NF_INPUT_ERROR
+            status%text = "`solve` can only be called once after `initialize`. Use `restart`, &
+            &or call `initialize` again."
             return
          end if
 

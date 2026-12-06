@@ -274,7 +274,14 @@ static void test_logging(hompack_nf_solver *solver)
     remove(filename);
     assert(found);
 
+    /* A second solve requires a new initialization. */
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
+    assert(code == HOMPACK_NF_INPUT_ERROR);
+
     /* Solving after the unit has been closed must not terminate the process. */
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
+    assert(code == HOMPACK_NF_SUCCESS);
     code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
     assert(code == HOMPACK_NF_SUCCESS);
 }

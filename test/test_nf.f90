@@ -268,6 +268,7 @@ contains
                             "Default configuration initialize")
 
       first = solver%solve([zero, zero])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       second = solver%solve([zero, zero])
       call assert_nf_status(first%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "First reused solve")
       call assert_nf_status(second%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Second reused solve")
@@ -564,6 +565,9 @@ contains
       result = solver%solve([zero])
       call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
                             "Restart-validation solve")
+      result = solver%solve([zero])
+      call assert_input_error(result%status, "nf_solver.solve", "only be called once", &
+                              "Second solve after success")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart after success")
