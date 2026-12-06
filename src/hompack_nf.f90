@@ -25,6 +25,7 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_INPUT_ERROR = 7
    integer, parameter, public :: HOMPACK_NF_MEMORY_ERROR = 8
    integer, parameter, public :: HOMPACK_NF_CALLBACK_ERROR = 9
+   integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
 
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
@@ -537,6 +538,8 @@ contains
          !!    tolerances `ans?e` may be too stringent.
          !! * `NF_INPUT_ERROR` : illegal input parameters.
          !! * `NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
+         !! * `NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument; this
+         !!   indicates a bug in the library.
       type(nf_config), intent(inout) :: config
          !! Configuration parameters for the solver. Optional settings will be set to default
          !! values. Tolerances may be updated (increased) on output if `iflag` is
@@ -1155,6 +1158,7 @@ contains
          !! On output:
          !! * unchanged on normal return.
          !! * `NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
+         !! * `NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument.
          !! * `NF_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration not
          !!   completed.
       real(dp), intent(inout) :: qr(:, :)
@@ -1246,6 +1250,11 @@ contains
       ! Reduce the Jacobian matrix to upper triangular form
       pivot = 0
       call dgeqpf(n, np1, qr, n, pivot, yp, alpha, info)
+      if (info /= 0) then
+         ! Illegal argument; not possible with the dimensions used here
+         iflag = HOMPACK_NF_INTERNAL_ERROR
+         return
+      end if
 
       if (abs(qr(n, n)) <= abs(qr(1, 1))*eps64) then
          iflag = HOMPACK_NF_RANK_LOSS
@@ -1253,6 +1262,10 @@ contains
       end if
 
       call dormqr('L', 'T', n, 1, n, qr, n, yp, qr(:, np2), n, alpha, 3*n + 3, info)
+      if (info /= 0) then
+         iflag = HOMPACK_NF_INTERNAL_ERROR
+         return
+      end if
 
       do i = 1, n
          alpha(i) = qr(i, i)
@@ -1443,6 +1456,9 @@ contains
       case (HOMPACK_NF_MEMORY_ERROR)
          log_level = "ERROR"
          text = "Memory allocation failed."
+      case (HOMPACK_NF_INTERNAL_ERROR)
+         log_level = "ERROR"
+         text = "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in HOMPACK."
       case default
          log_level = "ERROR"
          text = "Unknown status."

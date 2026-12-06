@@ -27,6 +27,11 @@
 *>
 *> Installers may consider modifying the STOP statement in order to
 *> call system-specific exception-handling facilities.
+*>
+*> Modified for HOMPACK: the message is written to the standard error
+*> unit and the routine returns instead of executing STOP, so that a
+*> library built from these sources cannot terminate its host process.
+*> The calling routine returns with a negative INFO.
 *> \endverbatim
 *
 *  Arguments:
@@ -57,6 +62,7 @@
 *
 *  =====================================================================
       SUBROUTINE XERBLA( SRNAME, INFO )
+      USE, INTRINSIC :: ISO_FORTRAN_ENV, ONLY: ERROR_UNIT
 *
 *  -- Reference BLAS level1 routine --
 *  -- Reference BLAS is a software package provided by Univ. of Tennessee,    --
@@ -74,9 +80,8 @@
 *     ..
 *     .. Executable Statements ..
 *
-      WRITE( *, FMT = 9999 )SRNAME( 1:LEN_TRIM( SRNAME ) ), INFO
-*
-      STOP
+      WRITE( ERROR_UNIT, FMT = 9999 )SRNAME( 1:LEN_TRIM( SRNAME ) ),
+     $   INFO
 *
  9999 FORMAT( ' ** On entry to ', A, ' parameter number ', I2, ' had ',
      $      'an illegal value' )

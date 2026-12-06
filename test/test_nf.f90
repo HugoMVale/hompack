@@ -837,7 +837,8 @@ contains
                                         HOMPACK_NF_TOL_INCREASED, HOMPACK_NF_ITER_LIMIT, &
                                         HOMPACK_NF_RANK_LOSS, HOMPACK_NF_LOST_CURVE, &
                                         HOMPACK_NF_NEWTON_FAILED, HOMPACK_NF_INPUT_ERROR, &
-                                        HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, 999]
+                                        HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, &
+                                        HOMPACK_NF_INTERNAL_ERROR, 999]
       type(nf_status) :: status
       character(len=80) :: label
 

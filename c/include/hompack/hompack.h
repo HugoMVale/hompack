@@ -44,7 +44,9 @@ enum hompack_nf_status_code {
     /** Memory allocation failed. */
     HOMPACK_NF_MEMORY_ERROR = 8,
     /** A user callback returned a nonzero value. */
-    HOMPACK_NF_CALLBACK_ERROR = 9
+    HOMPACK_NF_CALLBACK_ERROR = 9,
+    /** A BLAS or LAPACK routine rejected an argument; this is a bug in the library. */
+    HOMPACK_NF_INTERNAL_ERROR = 10
 };
 
 /**
