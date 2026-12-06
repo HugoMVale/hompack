@@ -1,7 +1,6 @@
 #ifndef HOMPACK_H
 #define HOMPACK_H
 
-#include <stdbool.h>
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -135,8 +134,6 @@ typedef struct hompack_nf_config {
     int max_steps;
     /** Unit from `hompack_open_file()` for intermediate output, or 0 for none. */
     int lunit;
-    /** Polynomial-system driver option. */
-    bool polsys;
 } hompack_nf_config;
 
 /**

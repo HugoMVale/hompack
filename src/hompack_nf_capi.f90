@@ -1,7 +1,7 @@
 module hompack_nf_capi
 !! C bindings for the [[hompack_nf]] object interface.
 
-   use iso_c_binding, only: c_associated, c_bool, c_char, c_double, c_f_pointer, &
+   use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, &
                             c_f_procpointer, c_funptr, c_int, c_loc, c_null_char, &
                             c_null_funptr, c_null_ptr, c_ptr, c_size_t
    use hompack_kinds, only: dp
@@ -74,7 +74,6 @@ module hompack_nf_capi
       real(c_double) :: sspar(8) = zero_c
       integer(c_int) :: max_steps = 0
       integer(c_int) :: lunit = 0
-      logical(c_bool) :: polsys = .false._c_bool
    end type nf_config_c
 
    type, bind(C) :: nf_status_c
@@ -157,7 +156,6 @@ contains
       config_c%sspar = real(config%sspar, c_double)
       config_c%max_steps = int(config%max_steps, c_int)
       config_c%lunit = int(config%lunit, c_int)
-      config_c%polsys = logical(config%polsys, c_bool)
    end subroutine hompack_nf_config_defaults
 
    function hompack_nf_initialize(handle, problem_type, n, dima, callbacks_ptr, config_ptr) &
@@ -426,7 +424,6 @@ contains
       config%sspar = config_c%sspar
       config%max_steps = int(config_c%max_steps)
       config%lunit = int(config_c%lunit)
-      config%polsys = logical(config_c%polsys)
    end subroutine config_from_c
 
    subroutine set_status(context, code, source, text)

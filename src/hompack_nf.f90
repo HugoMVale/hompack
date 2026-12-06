@@ -135,8 +135,6 @@ module hompack_nf
          !! Logical I/O unit for intermediate output.
          !! * `0` : No output is printed (default).
          !! * otherwise : Output to the specified I/O unit (positive or negative).
-      logical :: polsys = .false.
-         !! Optional flag used only by the polynomial-system driver [[POLSYS1H]].
    end type
 
    type :: nf_solver
@@ -714,18 +712,6 @@ contains
 
             end associate
 
-         end if
-
-         ! For polynomial systems and the 'polsys1h' homotopy map, dlambda/ds>= 0
-         ! necessarily; this condition is enforced here
-         if (config%polsys) then
-            if (state%yp(1) < zero) then
-               ! Reverse tangent direction so D LAMBDA/DS = YP(1) > 0
-               state%yp = -state%yp
-               state%ypold = state%yp
-               ! Force 'stepnf' to use the linear predictor for the next step only
-               state%start = .true.
-            end if
          end if
 
       end do
