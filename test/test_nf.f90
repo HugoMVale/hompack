@@ -198,8 +198,9 @@ program test_nf
 !! Test suite for normal-flow object-interface [[hompack_nf]] functionality.
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
-   use iso_c_binding, only: c_loc
+   use iso_c_binding, only: c_loc, c_null_ptr
    use hompack_kinds, only: dp, eps64
+   use hompack_core, only: fdjac_f, fdjac_rho
    use hompack_nf
    use test_assertions
    use test_nf_fault_callbacks
@@ -209,6 +210,7 @@ program test_nf
    call test_zero_find()
    call test_fixed_point()
    call test_curve_tracking()
+   call test_finite_difference_jacobian()
    call test_solver_defaults_reuse_and_reinitialization()
    call test_initialize_validation()
    call test_solve_validation()
@@ -368,6 +370,79 @@ contains
       call assert_true(probe%jac_calls > 0, "Curve Jacobian received user data")
    end subroutine test_curve_tracking
 
+   subroutine test_finite_difference_jacobian()
+      !! Verify the finite-difference Jacobian routines and solves without Jacobian callbacks.
+      integer, parameter :: n = 5
+      real(dp), parameter :: x(n) = [0.5_dp, -1.0_dp, 0.0_dp, 3.0_dp, 100.0_dp]
+      real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
+      real(dp) :: f0(n), jac(n, n), jacr(n, n + 1), exact(n), image(1), residual(5)
+      integer :: i, k, ierr
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_result) :: result
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+
+      ! Core routine for f(x), against the analytic Jacobian
+      call brown_f(x, f0, ierr, c_null_ptr)
+      call fdjac_f(brown_f, x, f0, jac, ierr, c_null_ptr)
+      call assert_integer_equal(ierr, 0, "fdjac_f error flag")
+      do k = 1, n
+         call brown_fjac(x, exact, k, ierr, c_null_ptr)
+         call assert_vector_close(jac(:, k), exact, 1.0e-5_dp, 1.0e-6_dp, "fdjac_f column")
+      end do
+
+      ! Core routine for rho(a,lambda,x), including the reversed step at lambda = 1
+      do i = 1, 2
+         call curve_rho(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), f0(1:1), ierr, c_null_ptr)
+         call fdjac_rho(curve_rho, parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), f0(1:1), &
+                        jacr(1:1, 1:2), ierr, c_null_ptr)
+         call assert_integer_equal(ierr, 0, "fdjac_rho error flag")
+         call curve_rhojac(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), exact(1:1), 1, ierr, c_null_ptr)
+         call assert_real_close(jacr(1, 1), exact(1), 1.0e-6_dp, 1.0e-6_dp, "fdjac_rho d/dlambda")
+         call curve_rhojac(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), exact(1:1), 2, ierr, c_null_ptr)
+         call assert_real_close(jacr(1, 2), exact(1), 1.0e-6_dp, 1.0e-6_dp, "fdjac_rho d/dx")
+      end do
+
+      ! Error flags of the user routine are propagated
+      n_f = 0
+      fail_f_at = 1
+      call fdjac_f(failing_f, x(1:1), f0(1:1), jac(1:1, 1:1), ierr, c_null_ptr)
+      call assert_true(ierr /= 0, "fdjac_f propagates the error flag")
+      fail_f_at = 0
+
+      ! Zero finding without fjac
+      callbacks%f => brown_f
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5)
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Brown FD initialize")
+      result = solver%solve([(zero, i=1, 5)])
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Brown FD solve")
+      call assert_vector_close(result%x, [(1.0_dp, i=1, 5)], 1.0e-7_dp, 1.0e-7_dp, "Brown FD solution")
+      call brown_f(result%x, residual, ierr, c_null_ptr)
+      call assert_vector_norm_close(residual, zero, 1.0e-7_dp, zero, "Brown FD residual")
+
+      ! Fixed point without fjac
+      callbacks = hompack_f_callbacks()
+      callbacks%f => fixed_point_f
+      status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1)
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Fixed-point FD initialize")
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Fixed-point FD solve")
+      call assert_vector_close(result%x, [fixed_point_solution], 1.0e-8_dp, 1.0e-8_dp, &
+                               "Fixed-point FD solution")
+      call fixed_point_f(result%x, image, ierr, c_null_ptr)
+      call assert_vector_close(image, result%x, 1.0e-8_dp, 1.0e-8_dp, "Fixed-point FD residual")
+
+      ! Curve tracking without rhojac
+      callbacks = hompack_f_callbacks()
+      callbacks%rho => curve_rho
+      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=2)
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Curve FD initialize")
+      result = solver%solve([parameter(1)], a=parameter)
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Curve FD solve")
+      call assert_vector_close(result%x, [parameter(1) + parameter(2)], 1.0e-7_dp, 1.0e-7_dp, &
+                               "Curve FD endpoint")
+   end subroutine test_finite_difference_jacobian
+
    subroutine test_solver_defaults_reuse_and_reinitialization()
       !! Verify defaults, repeated solves, and object reinitialization.
       type(hompack_f_callbacks) :: callbacks
@@ -425,8 +500,8 @@ contains
       callbacks%f => linear_zero_f
       callbacks%fjac => null()
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_input_error(status, "nf_solver.initialize", "Callback `fjac`", &
-                              "Missing fjac")
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                            "Missing fjac is allowed")
 
       callbacks%f => null()
       callbacks%fjac => null()
@@ -439,8 +514,8 @@ contains
       callbacks%rho => curve_rho
       callbacks%rhojac => null()
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_input_error(status, "nf_solver.initialize", "Callback `rhojac`", &
-                              "Missing rhojac")
+      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+                            "Missing rhojac is allowed")
 
       callbacks%rho => curve_rho
       callbacks%rhojac => curve_rhojac
@@ -753,7 +828,7 @@ contains
       type(nf_status) :: status
       character(len=80) :: label
 
-      do i = 1, 5
+      do i = 1, 7
          do j = 1, 2
             callbacks = hompack_f_callbacks()
             n_f = 0
@@ -786,13 +861,21 @@ contains
                fail_jac_at = 2*j - 1
                callbacks%f => failing_fix_f
                callbacks%fjac => failing_fix_fjac
+            case (6)
+               label = "f in finite-difference Jacobian"
+               fail_f_at = 2*j
+               callbacks%f => failing_f
+            case (7)
+               label = "rho in finite-difference Jacobian"
+               fail_f_at = 2*j
+               callbacks%rho => failing_rho
             end select
             ptype = HOMPACK_PROBLEM_ZERO_FIND
-            if (i == 3 .or. i == 4) ptype = HOMPACK_PROBLEM_CURVE_TRACK
+            if (i == 3 .or. i == 4 .or. i == 7) ptype = HOMPACK_PROBLEM_CURVE_TRACK
             if (i == 5) ptype = HOMPACK_PROBLEM_FIX_POINT
             dima = 1
             if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) dima = 2
-            write (label, "(a,a,i0)") trim(label), " failing at call ", 2*j - 1
+            write (label, "(a,a,i0)") trim(label), " failing at call ", merge(2*j, 2*j - 1, i >= 6)
 
             status = solver%initialize(ptype, callbacks, 1, dima=dima)
             call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
@@ -806,7 +889,7 @@ contains
             call assert_nf_status(result%status, HOMPACK_NF_CALLBACK_ERROR, "nf_solver.solve", &
                                   trim(label))
             call assert_true(result%nfe > 0, trim(label)//" records evaluations")
-            if (i == 1 .or. i == 3) then
+            if (i == 1 .or. i == 3 .or. i >= 6) then
                call assert_integer_equal(n_f, fail_f_at, trim(label)//": no call after the failure")
             else
                call assert_integer_equal(n_jac, fail_jac_at, trim(label)//": no call after the failure")

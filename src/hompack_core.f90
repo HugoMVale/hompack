@@ -8,6 +8,7 @@ module hompack_core
 
    public :: hompack_f_callbacks
    public :: root_state, root, qofs
+   public :: fdjac_f, fdjac_rho
 
    ! Problem-type "enum"
    integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
@@ -318,6 +319,118 @@ contains
       end associate
 
    end subroutine root
+
+   elemental pure function fd_step(x, backward) result(h)
+   !! Forward-difference step for a variable with value `x`: `sqrt(eps)*max(|x|, 1)`,
+   !! adjusted so that `x + h` is exactly representable. If `backward` is true, the step
+   !! is negative.
+
+      use hompack_kinds, only: one, eps64
+
+      real(dp), intent(in) :: x
+         !! Value of the perturbed variable.
+      logical, intent(in), optional :: backward
+         !! Use a negative step.
+      real(dp) :: h
+
+      h = sqrt(eps64)*max(abs(x), one)
+      if (present(backward)) then
+         if (backward) h = -h
+      end if
+      h = (x + h) - x
+
+   end function fd_step
+
+   subroutine fdjac_f(f, x, f0, jac, ierr, data)
+   !! This subroutine approximates the Jacobian of \(f(x)\) by forward finite differences,
+   !! \( J_{:,k} \approx (f(x + h_k e_k) - f(x))/h_k \), at a cost of `n` evaluations of `f`.
+   !! The value `f0 = f(x)` must be supplied by the caller. The accuracy is of order
+   !! \( \sqrt{\epsilon} \) relative to the scale of the Jacobian.
+
+      procedure(f_t) :: f
+         !! User routine to evaluate the function \(f(x)\).
+      real(dp), intent(in) :: x(:)
+         !! Point at which the Jacobian is evaluated. `Shape: (n)`.
+      real(dp), intent(in) :: f0(:)
+         !! Function value `f(x)`. `Shape: (n)`.
+      real(dp), intent(out) :: jac(:, :)
+         !! Jacobian matrix, `jac(:, k) = df/dx(k)`. `Shape: (n, n)`.
+      integer, intent(out) :: ierr
+         !! Error flag. Zero on success, otherwise the nonzero flag returned by `f`.
+      type(c_ptr), value :: data
+         !! User-defined data passed to `f`.
+
+      integer :: k, n
+      real(dp) :: h
+      real(dp) :: xp(size(x))
+
+      n = size(x)
+      ierr = 0
+      xp = x
+      do k = 1, n
+         h = fd_step(x(k))
+         xp(k) = x(k) + h
+         call f(xp, jac(:, k), ierr, data)
+         if (ierr /= 0) return
+         jac(:, k) = (jac(:, k) - f0)/h
+         xp(k) = x(k)
+      end do
+
+   end subroutine fdjac_f
+
+   subroutine fdjac_rho(rho, a, lambda, x, f0, jac, ierr, data)
+   !! This subroutine approximates the Jacobian of \( \rho(a, \lambda, x) \) with respect
+   !! to \( (\lambda, x) \) by forward finite differences, at a cost of `n+1` evaluations
+   !! of `rho`. The value `f0 = rho(a, lambda, x)` must be supplied by the caller. The
+   !! step in \( \lambda \) is reversed if the forward step would take \( \lambda \) above 1,
+   !! so that `rho` is not evaluated beyond the end of the homotopy interval.
+
+      use hompack_kinds, only: one
+
+      procedure(rho_t) :: rho
+         !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).
+      real(dp), intent(in) :: a(:)
+         !! Parameter vector.
+      real(dp), intent(in) :: lambda
+         !! Homotopy parameter.
+      real(dp), intent(in) :: x(:)
+         !! Independent variable. `Shape: (n)`.
+      real(dp), intent(in) :: f0(:)
+         !! Homotopy function value `rho(a, lambda, x)`. `Shape: (n)`.
+      real(dp), intent(out) :: jac(:, :)
+         !! Jacobian matrix. Column 1 is `d rho/d lambda` and column `k+1` is
+         !! `d rho/d x(k)`. `Shape: (n, n+1)`.
+      integer, intent(out) :: ierr
+         !! Error flag. Zero on success, otherwise the nonzero flag returned by `rho`.
+      type(c_ptr), value :: data
+         !! User-defined data passed to `rho`.
+
+      integer :: k, n
+      real(dp) :: h
+      real(dp) :: xp(size(x))
+
+      n = size(x)
+      ierr = 0
+
+      ! Derivative with respect to lambda
+      h = fd_step(lambda)
+      if (lambda + h > one) h = fd_step(lambda, backward=.true.)
+      call rho(a, lambda + h, x, jac(:, 1), ierr, data)
+      if (ierr /= 0) return
+      jac(:, 1) = (jac(:, 1) - f0)/h
+
+      ! Derivatives with respect to x
+      xp = x
+      do k = 1, n
+         h = fd_step(x(k))
+         xp(k) = x(k) + h
+         call rho(a, lambda, xp, jac(:, k + 1), ierr, data)
+         if (ierr /= 0) return
+         jac(:, k + 1) = (jac(:, k + 1) - f0)/h
+         xp(k) = x(k)
+      end do
+
+   end subroutine fdjac_rho
 
    elemental pure function qofs(f0, fp0, f1, fp1, dels, s) result(result)
    !! This function computes the Hermite cubic interpolant at a point `s`.

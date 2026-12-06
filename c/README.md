@@ -6,7 +6,8 @@ solver.
 
 The API uses an opaque `hompack_nf_solver` handle, C callback functions, and
 caller-owned arrays. It can be used directly from C, C++, or through Python's
-`ctypes` module. Jacobian column indices passed to callbacks are zero-based.
+`ctypes` module. Jacobian column indices passed to callbacks are zero-based. The Jacobian
+callbacks `fjac` and `rhojac` are optional; if null, forward finite differences are used.
 
 ```c
 #include <hompack/hompack.h>

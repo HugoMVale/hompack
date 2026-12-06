@@ -4,7 +4,7 @@ module hompack_nf
    use ieee_arithmetic, only: ieee_is_finite
    use iso_c_binding, only: c_ptr, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: hompack_f_callbacks
+   use hompack_core, only: hompack_f_callbacks, fdjac_f, fdjac_rho
    use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    implicit none
@@ -89,6 +89,8 @@ module hompack_nf
          !! This counter is incremented once for each call to `tangnf`, where the
          !! homotopy map and its Jacobian are assembled and used to compute a tangent
          !! vector and Newton correction.
+         !! If the Jacobian is approximated by finite differences, each count also
+         !! involves `n` (or `n+1`) extra evaluations of `f` (or `rho`).
       logical :: start = .true.
          !! Flag to indicate the first call to [[stepnf]].
       logical :: crash = .false.
@@ -184,9 +186,16 @@ contains
       type(hompack_f_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines. Required callbacks
          !! depend on `problem_type` as follows:
-         !! * For `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`, callbacks `f`
-         !!   and `fjac` must be provided.
-         !! * For `HOMPACK_PROBLEM_CURVE_TRACK`, callbacks `rho` and `rhojac` must be provided.
+         !! * For `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`, callback `f`
+         !!   must be provided. Callback `fjac` is optional.
+         !! * For `HOMPACK_PROBLEM_CURVE_TRACK`, callback `rho` must be provided. Callback
+         !!   `rhojac` is optional.
+         !!
+         !! If the Jacobian callback is not provided, the Jacobian is approximated by forward
+         !! finite differences, which costs `n` (or `n+1`) additional evaluations of `f` (or
+         !! `rho`) per Jacobian and limits its relative accuracy to about `sqrt(epsilon)`.
+         !! In this case, rank loss of the Jacobian may not be detected, and may instead be
+         !! reported as a lost curve or a Newton failure.
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), optional :: dima
@@ -225,21 +234,11 @@ contains
             status%text = "Callback `f` must be provided for fixed-point and zero-finding problems."
             return
          end if
-         if (.not. associated(callbacks%fjac)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Callback `fjac` must be provided for fixed-point and zero-finding problems."
-            return
-         end if
          dima_ = n
       else if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
          if (.not. associated(callbacks%rho)) then
             status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Callback `rho` must be provided for curve-tracking problems."
-            return
-         end if
-         if (.not. associated(callbacks%rhojac)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Callback `rhojac` must be provided for curve-tracking problems."
             return
          end if
          if (.not. present(dima)) then
@@ -494,15 +493,17 @@ contains
    !!
    !! For the fixed point and zero finding problems, the user must supply a subroutine
    !! `f(x,v)` which evaluates \(F(x)\) at \(x\) and returns the vector \(F(x)\) in `v`,
-   !! and a subroutine `fjac(x,v,k)` which returns in `v` the `k`th column of the Jacobian
-   !! matrix of \(F(x)\) evaluated at \(x\).
+   !! and, optionally, a subroutine `fjac(x,v,k)` which returns in `v` the `k`th column of
+   !! the Jacobian matrix of \(F(x)\) evaluated at \(x\). If `fjac` is not supplied, the
+   !! Jacobian is approximated by forward finite differences.
    !!
    !! For the curve tracking problem, the user must supply a subroutine `rho(a,lambda,x,v)`
    !! which evaluates the homotopy map \(\rho\) at \( (a,\lambda,x) \) and returns the
-   !! corresponding vector in `v`, and a subroutine `rhojac(a,lambda,x,v,k)` which
+   !! corresponding vector in `v`, and, optionally, a subroutine `rhojac(a,lambda,x,v,k)` which
    !! returns in `v` the `k`th column of the \( N \times (N+1) \) Jacobian matrix
    !! \( [\partial \rho/\partial \lambda, \partial \rho/\partial x] \) evaluated
-   !! at \( (a,\lambda,x) \).
+   !! at \( (a,\lambda,x) \). If `rhojac` is not supplied, the Jacobian is approximated by
+   !! forward finite differences.
 
       implicit none
 
@@ -1175,29 +1176,39 @@ contains
          !! Pivot indices produced by the QR factorization. `Shape: (n+1)`.
 
       real(dp) :: lambda, sigma, ypnorm
-      integer :: i, j, k, kp1, np1, np2, info, ierr
+      integer :: i, j, k, np1, np2, info, ierr
 
       lambda = y(1)
       np1 = n + 1
       np2 = n + 2
       nfe = nfe + 1
 
-      ! Compute the jacobian matrix, store it and homotopy map in QR
+      ! Compute the jacobian matrix, store it and homotopy map in QR. If the user did not
+      ! supply the jacobian callback, it is approximated by forward finite differences.
       if (iflag == HOMPACK_PROBLEM_CURVE_TRACK) then
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
-         do k = 1, np1
-            call callbacks%rhojac(a, lambda, y(2:np1), qr(:, k), k, ierr, callbacks%data)
-            if (ierr /= 0) then
-               iflag = HOMPACK_NF_CALLBACK_ERROR
-               return
-            end if
-         end do
-
          call callbacks%rho(a, lambda, y(2:np1), qr(:, np2), ierr, callbacks%data)
          if (ierr /= 0) then
             iflag = HOMPACK_NF_CALLBACK_ERROR
             return
+         end if
+
+         if (associated(callbacks%rhojac)) then
+            do k = 1, np1
+               call callbacks%rhojac(a, lambda, y(2:np1), qr(:, k), k, ierr, callbacks%data)
+               if (ierr /= 0) then
+                  iflag = HOMPACK_NF_CALLBACK_ERROR
+                  return
+               end if
+            end do
+         else
+            call fdjac_rho(callbacks%rho, a, lambda, y(2:np1), qr(:, np2), qr(:, 1:np1), &
+                           ierr, callbacks%data)
+            if (ierr /= 0) then
+               iflag = HOMPACK_NF_CALLBACK_ERROR
+               return
+            end if
          end if
 
       else
@@ -1208,38 +1219,45 @@ contains
             return
          end if
 
+         ! First and last columns of QR
          if (iflag == HOMPACK_PROBLEM_FIX_POINT) then
-
-            ! QR = [ a - f(x), i - lambdadf(x), x - a + lambda(a - f(x)) ]
+            ! QR = [ a - f(x), ... , x - a + lambda(a - f(x)) ]
             qr(:, 1) = a - tz(1:n)
-            qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
-            do k = 1, n
-               call callbacks%fjac(y(2:np1), tz(1:n), k, ierr, callbacks%data)
-               if (ierr /= 0) then
-                  iflag = HOMPACK_NF_CALLBACK_ERROR
-                  return
-               end if
-               kp1 = k + 1
-               qr(:, kp1) = -lambda*tz(1:n)
-               qr(k, kp1) = one + qr(k, kp1)
-            end do
-
          else
-
-            ! QR = [ f(x) - x + a, lambda*df(x) + (1 - lambda)i , x - a + lambda(f(x) - x + a) ]
+            ! QR = [ f(x) - x + a, ... , x - a + lambda(f(x) - x + a) ]
             qr(:, 1) = tz(1:n) - y(2:np1) + a
-            qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
+         end if
+         qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
+
+         ! Columns 2 to n+1 of QR: first df(x)/dx, then the homotopy jacobian
+         if (associated(callbacks%fjac)) then
             do k = 1, n
-               call callbacks%fjac(y(2:np1), tz(1:n), k, ierr, callbacks%data)
+               call callbacks%fjac(y(2:np1), qr(:, k + 1), k, ierr, callbacks%data)
                if (ierr /= 0) then
                   iflag = HOMPACK_NF_CALLBACK_ERROR
                   return
                end if
-               kp1 = k + 1
-               qr(:, kp1) = lambda*tz(1:n)
-               qr(k, kp1) = one - lambda + qr(k, kp1)
             end do
+         else
+            call fdjac_f(callbacks%f, y(2:np1), tz(1:n), qr(:, 2:np1), ierr, callbacks%data)
+            if (ierr /= 0) then
+               iflag = HOMPACK_NF_CALLBACK_ERROR
+               return
+            end if
+         end if
 
+         if (iflag == HOMPACK_PROBLEM_FIX_POINT) then
+            ! i - lambda*df(x)
+            qr(:, 2:np1) = -lambda*qr(:, 2:np1)
+            do k = 1, n
+               qr(k, k + 1) = one + qr(k, k + 1)
+            end do
+         else
+            ! lambda*df(x) + (1 - lambda)*i
+            qr(:, 2:np1) = lambda*qr(:, 2:np1)
+            do k = 1, n
+               qr(k, k + 1) = one - lambda + qr(k, k + 1)
+            end do
          end if
 
       end if

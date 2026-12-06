@@ -165,6 +165,39 @@ static void test_zero_find_and_restart(hompack_nf_solver *solver)
     assert(!probe.bad_index);
 }
 
+static void test_finite_difference_jacobian(hompack_nf_solver *solver)
+{
+    /* A null Jacobian callback selects forward finite differences. */
+    callback_probe probe = {
+        .target = 3.0,
+        .scale = 0.0,
+        .f_calls = 0,
+        .jac_calls = 0,
+        .bad_index = 0
+    };
+    double initial[1] = {0.0};
+    double solution[1] = {-1.0};
+    hompack_nf_callbacks callbacks = {
+        .f = linear_f,
+        .fjac = NULL,
+        .rho = NULL,
+        .rhojac = NULL,
+        .data = &probe
+    };
+    hompack_nf_result result;
+
+    assert(hompack_nf_initialize(
+               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL) ==
+           HOMPACK_NF_SUCCESS);
+    assert(hompack_nf_solve(
+               solver, initial, 1, NULL, 0, solution, 1, &result) ==
+           HOMPACK_NF_SUCCESS);
+    assert(fabs(solution[0] - probe.target) < 1.0e-7);
+    assert(fabs(result.lambda - 1.0) < 1.0e-10);
+    assert(probe.f_calls > 0);
+    assert(probe.jac_calls == 0);
+}
+
 static void test_fixed_point_reinitialization(hompack_nf_solver *solver)
 {
     callback_probe probe = {
@@ -441,6 +474,7 @@ int main(void)
 
     test_null_and_failed_init(solver);
     test_zero_find_and_restart(solver);
+    test_finite_difference_jacobian(solver);
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
     test_logging(solver);

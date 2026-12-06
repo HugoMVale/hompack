@@ -194,9 +194,12 @@ HOMPACK_EXTERN void hompack_nf_config_defaults(
 /**
  * @brief Initialize or reinitialize a solver.
  *
- * Fixed-point and zero-finding problems require `f` and `fjac`. Curve tracking
- * requires `rho` and `rhojac` and a positive `dima`. Unused callback pointers may be
- * null. The callback data pointer is forwarded unchanged to every callback.
+ * Fixed-point and zero-finding problems require `f`. Curve tracking requires `rho` and
+ * a positive `dima`. The Jacobian callbacks `fjac` and `rhojac` are optional: if the
+ * one needed by the problem type is null, the Jacobian is approximated by forward finite
+ * differences (accuracy of about `sqrt(epsilon)`, at a cost of `n` or `n + 1` extra
+ * evaluations of `f` or `rho` per Jacobian). Unused callback pointers may be null.
+ * The callback data pointer is forwarded unchanged to every callback.
  *
  * Jacobian column `k` is zero-based. For `fjac`, `0 <= k < n`. For `rhojac, `k == 0` is
  * the derivative with respect to `lambda` and `1 <= k <= n` identifies the
