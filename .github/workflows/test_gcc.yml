@@ -74,7 +74,7 @@ jobs:
         run: |
           meson setup build_shared -Dbuild_shared=true -Dbuild_tests=true -Dbuild_examples=false
           meson compile -C build_shared
-          meson test -C build_shared
+          meson test -C build_shared --print-errorlogs
 
       # - name: Run Examples (Release)
       #   run: |

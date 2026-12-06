@@ -17,9 +17,20 @@ def main(library: str) -> int:
         command = ["nm", "-gU", library]
     else:
         command = ["nm", "-D", "--defined-only", library]
-    output = subprocess.run(command, capture_output=True, text=True, check=True).stdout
+    print("Running:", " ".join(command))
+    try:
+        run = subprocess.run(command, capture_output=True, text=True)
+    except OSError as error:
+        print(f"Cannot run nm: {error}")
+        return 1
+    if run.returncode != 0:
+        print(f"nm failed with exit status {run.returncode}:\n{run.stderr}{run.stdout}")
+        return 1
 
-    names = [line.split()[-1] for line in output.splitlines() if line.strip()]
+    names = [line.split()[-1] for line in run.stdout.splitlines() if line.strip()]
+    print(f"nm listed {len(names)} symbols; the first ones are:")
+    for line in run.stdout.splitlines()[:10]:
+        print("  " + line)
     leaked = [n for n in names if not n.startswith(PREFIXES) and n not in IGNORED]
     if not any(n.startswith(PREFIXES) for n in names):
         print(f"{library} exports no HOMPACK symbols at all")
