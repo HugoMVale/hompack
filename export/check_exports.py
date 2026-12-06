@@ -10,6 +10,9 @@ import sys
 PREFIXES = ("hompack_", "__hompack_", "_QMhompack", "_hompack_", "___hompack_", "__QMhompack")
 # Linker-generated symbols that are not part of the library's own code
 IGNORED = {"_init", "_fini", "_edata", "_end", "__bss_start", "_bss_start"}
+# Compiler runtime (libgcc) linked into the library on macOS: emulated TLS and nested-function
+# trampolines. They are not BLAS or LAPACK routines and cannot replace any.
+IGNORED_PREFIXES = ("___emutls_", "___gcc_")
 
 
 def main(library: str) -> int:
@@ -31,7 +34,7 @@ def main(library: str) -> int:
     print(f"nm listed {len(names)} symbols; the first ones are:")
     for line in run.stdout.splitlines()[:10]:
         print("  " + line)
-    leaked = [n for n in names if not n.startswith(PREFIXES) and n not in IGNORED]
+    leaked = [n for n in names if not n.startswith(PREFIXES + IGNORED_PREFIXES) and n not in IGNORED]
     if not any(n.startswith(PREFIXES) for n in names):
         print(f"{library} exports no HOMPACK symbols at all")
         return 1
@@ -40,7 +43,7 @@ def main(library: str) -> int:
         for n in sorted(leaked):
             print("  " + n)
         return 1
-    print(f"{library} exports {len(names)} symbols, all HOMPACK's")
+    print(f"{library} exports {len(names)} symbols, none of them from BLAS or LAPACK")
     return 0
 
 
