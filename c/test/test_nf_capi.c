@@ -10,7 +10,6 @@ typedef struct callback_probe {
     double scale;
     int f_calls;
     int jac_calls;
-    int bad_index;
     int fail_f_at;   /* number of the f or rho call that fails; 0 means never */
     int fail_jac_at; /* number of the fjac or rhojac call that fails; 0 means never */
 } callback_probe;
@@ -27,16 +26,13 @@ static int linear_f(const double *x, double *v, void *data)
     return 0;
 }
 
-static int linear_jac(const double *x, double *v, int k, void *data)
+static int linear_jac(const double *x, double *jac, void *data)
 {
     callback_probe *probe = data;
     (void)x;
 
     probe->jac_calls++;
-    if (k != 0) {
-        probe->bad_index = 1;
-    }
-    v[0] = 1.0;
+    jac[0] = 1.0;
     if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
         return 1;
     }
@@ -53,16 +49,13 @@ static int fixed_f(const double *x, double *v, void *data)
     return 0;
 }
 
-static int fixed_jac(const double *x, double *v, int k, void *data)
+static int fixed_jac(const double *x, double *jac, void *data)
 {
     callback_probe *probe = data;
     (void)x;
 
     probe->jac_calls++;
-    if (k != 0) {
-        probe->bad_index = 1;
-    }
-    v[0] = 0.0;
+    jac[0] = 0.0;
     return 0;
 }
 
@@ -80,21 +73,16 @@ static int curve_rho(const double *a, double lambda, const double *x,
 }
 
 static int curve_rhojac(const double *a, double lambda, const double *x,
-                         double *v, int k, void *data)
+                         double *jac, void *data)
 {
     callback_probe *probe = data;
     (void)lambda;
     (void)x;
 
+    /* Column-major n by (n + 1) matrix with n = 1: [drho/dlambda, drho/dx] */
     probe->jac_calls++;
-    if (k < 0 || k > 1) {
-        probe->bad_index = 1;
-    }
-    if (k == 0) {
-        v[0] = -probe->scale * a[1];
-    } else {
-        v[0] = 1.0;
-    }
+    jac[0] = -probe->scale * a[1];
+    jac[1] = 1.0;
     if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
         return 1;
     }
@@ -119,8 +107,7 @@ static void test_zero_find_and_restart(hompack_nf_solver *solver)
         .target = 3.0,
         .scale = 0.0,
         .f_calls = 0,
-        .jac_calls = 0,
-        .bad_index = 0
+        .jac_calls = 0
     };
     double initial[1] = {0.0};
     double solution[1] = {-1.0};
@@ -162,7 +149,6 @@ static void test_zero_find_and_restart(hompack_nf_solver *solver)
     assert(fabs(result.lambda - 1.0) < 1.0e-10);
     assert(probe.f_calls > 0);
     assert(probe.jac_calls > 0);
-    assert(!probe.bad_index);
 }
 
 static void test_finite_difference_jacobian(hompack_nf_solver *solver)
@@ -172,8 +158,7 @@ static void test_finite_difference_jacobian(hompack_nf_solver *solver)
         .target = 3.0,
         .scale = 0.0,
         .f_calls = 0,
-        .jac_calls = 0,
-        .bad_index = 0
+        .jac_calls = 0
     };
     double initial[1] = {0.0};
     double solution[1] = {-1.0};
@@ -204,8 +189,7 @@ static void test_fixed_point_reinitialization(hompack_nf_solver *solver)
         .target = 0.25,
         .scale = 0.0,
         .f_calls = 0,
-        .jac_calls = 0,
-        .bad_index = 0
+        .jac_calls = 0
     };
     double initial[1] = {0.0};
     double solution[1] = {0.0};
@@ -227,7 +211,6 @@ static void test_fixed_point_reinitialization(hompack_nf_solver *solver)
     assert(fabs(solution[0] - probe.target) < 1.0e-8);
     assert(probe.f_calls > 0);
     assert(probe.jac_calls > 0);
-    assert(!probe.bad_index);
 }
 
 static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
@@ -236,8 +219,7 @@ static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
         .target = 0.0,
         .scale = 2.0,
         .f_calls = 0,
-        .jac_calls = 0,
-        .bad_index = 0
+        .jac_calls = 0
     };
     double parameters[2] = {1.0, 3.0};
     double initial[1] = {parameters[0]};
@@ -262,7 +244,6 @@ static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
            1.0e-8);
     assert(probe.f_calls > 0);
     assert(probe.jac_calls > 0);
-    assert(!probe.bad_index);
 
     assert(hompack_nf_solve(
                solver, initial, 0, parameters, 2, solution, 1, &result) ==

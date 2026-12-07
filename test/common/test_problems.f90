@@ -50,28 +50,29 @@ contains
       ierr = 0
    end subroutine brown_f
 
-   subroutine brown_fjac(x, v, k, ierr, data)
-   !! Evaluate column `k` of Brown's function Jacobian.
+   subroutine brown_fjac(x, jac, ierr, data)
+   !! Evaluate the Jacobian of Brown's function.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      integer :: j, n
+      integer :: j, k, n
       real(dp) :: prod
 
       n = size(x)
-      prod = one
-      do j = 1, k - 1
-         prod = prod*x(j)
+      jac = one
+      do k = 1, n
+         prod = one
+         do j = 1, k - 1
+            prod = prod*x(j)
+         end do
+         do j = k + 1, n
+            prod = prod*x(j)
+         end do
+         jac(1, k) = prod
+         if (k > 1) jac(k, k) = jac(k, k) + one
       end do
-      do j = k + 1, n
-         prod = prod*x(j)
-      end do
-      v(1) = prod
-      v(2:n) = one
-      if (k > 1) v(k) = v(k) + one
       ierr = 0
    end subroutine brown_fjac
 
@@ -86,16 +87,19 @@ contains
       ierr = 0
    end subroutine fixed_point_f
 
-   subroutine fixed_point_fjac(x, v, k, ierr, data)
-   !! Evaluate column `k` of the fixed-point map Jacobian.
+   subroutine fixed_point_fjac(x, jac, ierr, data)
+   !! Evaluate the fixed-point map Jacobian.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      v = zero
-      v(k) = fixed_point_solution
+      integer :: k
+
+      jac = zero
+      do k = 1, size(x)
+         jac(k, k) = fixed_point_solution
+      end do
       ierr = 0
    end subroutine fixed_point_fjac
 
@@ -110,16 +114,19 @@ contains
       ierr = 0
    end subroutine linear_zero_f
 
-   subroutine linear_zero_fjac(x, v, k, ierr, data)
-   !! Evaluate column `k` of the linear zero-finding Jacobian.
+   subroutine linear_zero_fjac(x, jac, ierr, data)
+   !! Evaluate the linear zero-finding Jacobian.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      v = zero
-      v(k) = one
+      integer :: k
+
+      jac = zero
+      do k = 1, size(x)
+         jac(k, k) = one
+      end do
       ierr = 0
    end subroutine linear_zero_fjac
 
@@ -146,16 +153,16 @@ contains
       ierr = 0
    end subroutine curve_rho
 
-   subroutine curve_rhojac(a, lambda, x, v, k, ierr, data)
-   !! Evaluate a general homotopy Jacobian column and count callback use.
+   subroutine curve_rhojac(a, lambda, x, jac, ierr, data)
+   !! Evaluate the general homotopy Jacobian and count callback use.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
+      integer :: k
       real(dp) :: scale
       type(callback_probe), pointer :: probe
 
@@ -166,12 +173,11 @@ contains
          scale = probe%scale
       end if
 
-      if (k == 1) then
-         v = -scale*a(2)
-      else
-         v = zero
-         v(k - 1) = one
-      end if
+      jac = zero
+      jac(:, 1) = -scale*a(2)
+      do k = 1, size(x)
+         jac(k, k + 1) = one
+      end do
       ierr = 0
    end subroutine curve_rhojac
 

@@ -60,14 +60,16 @@ typedef int (*hompack_nf_f_callback)(
     void* data);
 
 /**
- * @brief Evaluate one column of the function Jacobian.
+ * @brief Evaluate the full function Jacobian.
+ *
+ * `jac` points to an `n` by `n` matrix stored in column-major (Fortran) order with leading
+ * dimension `n`: `jac[i + j*n]` is the derivative of `f[i]` with respect to `x[j]`.
  * @return 0 on success. Any nonzero value aborts the solve, which then returns
  * `HOMPACK_NF_CALLBACK_ERROR`.
  */
 typedef int (*hompack_nf_fjac_callback)(
     const double* x,
-    double* v,
-    int k,
+    double* jac,
     void* data);
 
 /**
@@ -83,7 +85,12 @@ typedef int (*hompack_nf_rho_callback)(
     void* data);
 
 /**
- * @brief Evaluate one column of a general homotopy Jacobian.
+ * @brief Evaluate the full general homotopy Jacobian.
+ *
+ * `jac` points to an `n` by `n + 1` matrix stored in column-major (Fortran) order with
+ * leading dimension `n`. Column 0 (`jac[i]`) is the derivative of `rho[i]` with respect to
+ * `lambda`, and column `j + 1` (`jac[i + (j + 1)*n]`) is the derivative with respect to
+ * `x[j]`.
  * @return 0 on success. Any nonzero value aborts the solve, which then returns
  * `HOMPACK_NF_CALLBACK_ERROR`.
  */
@@ -91,8 +98,7 @@ typedef int (*hompack_nf_rhojac_callback)(
     const double* a,
     double lambda,
     const double* x,
-    double* v,
-    int k,
+    double* jac,
     void* data);
 
 /**
@@ -201,9 +207,9 @@ HOMPACK_EXTERN void hompack_nf_config_defaults(
  * evaluations of `f` or `rho` per Jacobian). Unused callback pointers may be null.
  * The callback data pointer is forwarded unchanged to every callback.
  *
- * Jacobian column `k` is zero-based. For `fjac`, `0 <= k < n`. For `rhojac, `k == 0` is
- * the derivative with respect to `lambda` and `1 <= k <= n` identifies the
- * derivative with respect to `x[k - 1]`.
+ * The Jacobian callbacks fill the whole matrix in a single call, in column-major (Fortran)
+ * order with leading dimension `n`. See hompack_nf_fjac_callback and
+ * hompack_nf_rhojac_callback.
  *
  * The callback and user-data lifetimes must cover every call to solve or restart.
  * A null config selects the object interface defaults. A config must be populated with

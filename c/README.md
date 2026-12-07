@@ -6,8 +6,12 @@ solver.
 
 The API uses an opaque `hompack_nf_solver` handle, C callback functions, and
 caller-owned arrays. It can be used directly from C, C++, or through Python's
-`ctypes` module. Jacobian column indices passed to callbacks are zero-based. The Jacobian
-callbacks `fjac` and `rhojac` are optional; if null, forward finite differences are used.
+`ctypes` module. The Jacobian
+callbacks `fjac` and `rhojac` are optional; if null, forward finite differences are used. When
+provided, they fill the full Jacobian in one call, as a column-major (Fortran-order) matrix with
+leading dimension `n`, i.e. `jac[i + j*n]` is the derivative of component `i` with respect to
+variable `j`. For `rhojac`, the matrix has `n + 1` columns and column 0 is the derivative with
+respect to `lambda`.
 
 ```c
 #include <hompack/hompack.h>

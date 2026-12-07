@@ -26,11 +26,10 @@ module hompack_nf_capi
          integer(c_int) :: ierr
       end function nf_f_c_callback
 
-      function nf_fjac_c_callback(x, v, k, data) result(ierr) bind(C)
+      function nf_fjac_c_callback(x, jac, data) result(ierr) bind(C)
          import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(out) :: v(*)
-         integer(c_int), value :: k
+         real(c_double), intent(out) :: jac(*)
          type(c_ptr), value :: data
          integer(c_int) :: ierr
       end function nf_fjac_c_callback
@@ -45,13 +44,12 @@ module hompack_nf_capi
          integer(c_int) :: ierr
       end function nf_rho_c_callback
 
-      function nf_rhojac_c_callback(a, lambda, x, v, k, data) result(ierr) bind(C)
+      function nf_rhojac_c_callback(a, lambda, x, jac, data) result(ierr) bind(C)
          import :: c_double, c_int, c_ptr
          real(c_double), intent(in) :: a(*)
          real(c_double), value :: lambda
          real(c_double), intent(in) :: x(*)
-         real(c_double), intent(out) :: v(*)
-         integer(c_int), value :: k
+         real(c_double), intent(out) :: jac(*)
          type(c_ptr), value :: data
          integer(c_int) :: ierr
       end function nf_rhojac_c_callback
@@ -372,10 +370,11 @@ contains
       ierr = int(callback(x, v, context%user_data))
    end subroutine nf_f_adapter
 
-   subroutine nf_fjac_adapter(x, v, k, ierr, data)
+   subroutine nf_fjac_adapter(x, jac, ierr, data)
+   !! Pass the column-major `jac` (leading dimension `n`) to the C callback. The actual argument is a
+   !! full-height column slice of the solver workspace, hence contiguous: no copy is made.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -384,7 +383,7 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%fjac, callback)
-      ierr = int(callback(x, v, int(k - 1, c_int), context%user_data))
+      ierr = int(callback(x, jac, context%user_data))
    end subroutine nf_fjac_adapter
 
    subroutine nf_rho_adapter(a, lambda, x, v, ierr, data)
@@ -403,12 +402,13 @@ contains
       ierr = int(callback(a, lambda, x, v, context%user_data))
    end subroutine nf_rho_adapter
 
-   subroutine nf_rhojac_adapter(a, lambda, x, v, k, ierr, data)
+   subroutine nf_rhojac_adapter(a, lambda, x, jac, ierr, data)
+   !! Pass the column-major `jac` (leading dimension `n`) to the C callback. The actual argument is a
+   !! full-height column slice of the solver workspace, hence contiguous: no copy is made.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -417,7 +417,7 @@ contains
 
       call c_f_pointer(data, context)
       call c_f_procpointer(context%rhojac, callback)
-      ierr = int(callback(a, lambda, x, v, int(k - 1, c_int), context%user_data))
+      ierr = int(callback(a, lambda, x, jac, context%user_data))
    end subroutine nf_rhojac_adapter
 
    subroutine config_from_c(config_ptr, config)

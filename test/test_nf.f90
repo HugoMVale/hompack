@@ -24,17 +24,20 @@ contains
       if (n_f == fail_f_at) ierr = 1
    end subroutine failing_f
 
-   subroutine failing_fjac(x, v, k, ierr, data)
+   subroutine failing_fjac(x, jac, ierr, data)
    !! Evaluate the Jacobian of [[failing_f]] and fail at call number `fail_jac_at`.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
+      integer :: k
+
       n_jac = n_jac + 1
-      v = zero
-      v(k) = one
+      jac = zero
+      do k = 1, size(x)
+         jac(k, k) = one
+      end do
       ierr = 0
       if (n_jac == fail_jac_at) ierr = 1
    end subroutine failing_fjac
@@ -52,16 +55,15 @@ contains
       if (n_f == fail_f_at) ierr = 1
    end subroutine failing_fix_f
 
-   subroutine failing_fix_fjac(x, v, k, ierr, data)
+   subroutine failing_fix_fjac(x, jac, ierr, data)
    !! Evaluate the Jacobian of [[failing_fix_f]] and fail at call number `fail_jac_at`.
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       n_jac = n_jac + 1
-      v = zero
+      jac = zero
       ierr = 0
       if (n_jac == fail_jac_at) ierr = 1
    end subroutine failing_fix_fjac
@@ -81,23 +83,23 @@ contains
       if (n_f == fail_f_at) ierr = 1
    end subroutine failing_rho
 
-   subroutine failing_rhojac(a, lambda, x, v, k, ierr, data)
+   subroutine failing_rhojac(a, lambda, x, jac, ierr, data)
    !! Evaluate the Jacobian of [[failing_rho]] and fail at call number `fail_jac_at`.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
+      integer :: k
+
       n_jac = n_jac + 1
-      if (k == 1) then
-         v = -a(2)
-      else
-         v = zero
-         v(k - 1) = one
-      end if
+      jac = zero
+      jac(:, 1) = -a(2)
+      do k = 1, size(x)
+         jac(k, k + 1) = one
+      end do
       ierr = 0
       if (n_jac == fail_jac_at) ierr = 1
    end subroutine failing_rhojac
@@ -115,20 +117,19 @@ contains
       ierr = 0
    end subroutine rank_loss_rho
 
-   subroutine rank_loss_rhojac(a, lambda, x, v, k, ierr, data)
-   !! Return a rank-deficient general-homotopy Jacobian column.
+   subroutine rank_loss_rhojac(a, lambda, x, jac, ierr, data)
+   !! Return a rank-deficient general-homotopy Jacobian.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       if (lambda == zero) then
-         v = one
+         jac = one
       else
-         v = zero
+         jac = zero
       end if
       ierr = 0
    end subroutine rank_loss_rhojac
@@ -146,18 +147,17 @@ contains
       ierr = 0
    end subroutine newton_failure_rho
 
-   subroutine newton_failure_rhojac(a, lambda, x, v, k, ierr, data)
+   subroutine newton_failure_rhojac(a, lambda, x, jac, ierr, data)
    !! Return a Jacobian that forces normal-flow correction failure.
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      v = zero
-      if (k == 1) v = one
+      jac = zero
+      jac(:, 1) = one
       ierr = 0
    end subroutine newton_failure_rhojac
 
@@ -174,21 +174,17 @@ contains
       ierr = 0
    end subroutine lost_curve_rho
 
-   subroutine lost_curve_rhojac(a, lambda, x, v, k, ierr, data)
-   !! Return a Jacobian column for the lost-curve homotopy.
+   subroutine lost_curve_rhojac(a, lambda, x, jac, ierr, data)
+   !! Return the Jacobian for the lost-curve homotopy (scalar problem, `n = 1`).
       real(dp), intent(in) :: a(:)
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
-      integer, intent(in) :: k
+      real(dp), intent(out) :: jac(:, :)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      if (k == 1) then
-         v = one
-      else
-         v = -one + 4.0_dp*x
-      end if
+      jac(:, 1) = one
+      jac(:, 2) = -one + 4.0_dp*x
       ierr = 0
    end subroutine lost_curve_rhojac
 
@@ -375,32 +371,55 @@ contains
       integer, parameter :: n = 5
       real(dp), parameter :: x(n) = [0.5_dp, -1.0_dp, 0.0_dp, 3.0_dp, 100.0_dp]
       real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
-      real(dp) :: f0(n), jac(n, n), jacr(n, n + 1), exact(n), image(1), residual(5)
+      real(dp) :: f0(n), jac(n, n), jacr(n, n + 1), image(1), residual(5)
+      real(dp) :: jac_exact(n, n), jacr_exact(n, n + 1)
       integer :: i, k, ierr
       type(hompack_f_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
 
-      ! Core routine for f(x), against the analytic Jacobian
+      ! Core routine for f(x), against the analytic Jacobian. The remaining test problems
+      ! are cross-checked as well, which validates the layout of the full matrix.
       call brown_f(x, f0, ierr, c_null_ptr)
       call fdjac_f(brown_f, x, f0, jac, ierr, c_null_ptr)
       call assert_integer_equal(ierr, 0, "fdjac_f error flag")
+      call brown_fjac(x, jac_exact, ierr, c_null_ptr)
+      call assert_integer_equal(ierr, 0, "brown_fjac error flag")
       do k = 1, n
-         call brown_fjac(x, exact, k, ierr, c_null_ptr)
-         call assert_vector_close(jac(:, k), exact, 1.0e-5_dp, 1.0e-6_dp, "fdjac_f column")
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-5_dp, 1.0e-6_dp, "fdjac_f column")
+      end do
+
+      call linear_zero_f(x, f0, ierr, c_null_ptr)
+      call fdjac_f(linear_zero_f, x, f0, jac, ierr, c_null_ptr)
+      call linear_zero_fjac(x, jac_exact, ierr, c_null_ptr)
+      do k = 1, n
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_f column of linear problem")
+      end do
+
+      call fixed_point_f(x, f0, ierr, c_null_ptr)
+      call fdjac_f(fixed_point_f, x, f0, jac, ierr, c_null_ptr)
+      call fixed_point_fjac(x, jac_exact, ierr, c_null_ptr)
+      do k = 1, n
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_f column of fixed-point problem")
       end do
 
       ! Core routine for rho(a,lambda,x), including the reversed step at lambda = 1
       do i = 1, 2
-         call curve_rho(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), f0(1:1), ierr, c_null_ptr)
-         call fdjac_rho(curve_rho, parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), f0(1:1), &
-                        jacr(1:1, 1:2), ierr, c_null_ptr)
+         call curve_rho(parameter, merge(0.3_dp, 1.0_dp, i == 1), x, f0, ierr, c_null_ptr)
+         call fdjac_rho(curve_rho, parameter, merge(0.3_dp, 1.0_dp, i == 1), x, f0, &
+                        jacr, ierr, c_null_ptr)
          call assert_integer_equal(ierr, 0, "fdjac_rho error flag")
-         call curve_rhojac(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), exact(1:1), 1, ierr, c_null_ptr)
-         call assert_real_close(jacr(1, 1), exact(1), 1.0e-6_dp, 1.0e-6_dp, "fdjac_rho d/dlambda")
-         call curve_rhojac(parameter, merge(0.3_dp, 1.0_dp, i == 1), x(1:1), exact(1:1), 2, ierr, c_null_ptr)
-         call assert_real_close(jacr(1, 2), exact(1), 1.0e-6_dp, 1.0e-6_dp, "fdjac_rho d/dx")
+         call curve_rhojac(parameter, merge(0.3_dp, 1.0_dp, i == 1), x, jacr_exact, ierr, c_null_ptr)
+         call assert_integer_equal(ierr, 0, "curve_rhojac error flag")
+         call assert_vector_close(jacr(:, 1), jacr_exact(:, 1), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_rho d/dlambda")
+         do k = 2, n + 1
+            call assert_vector_close(jacr(:, k), jacr_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                     "fdjac_rho d/dx")
+         end do
       end do
 
       ! Error flags of the user routine are propagated
@@ -853,7 +872,7 @@ contains
                callbacks%rhojac => failing_rhojac
             case (4)
                label = "rhojac"
-               fail_jac_at = 2*j - 1
+               fail_jac_at = j
                callbacks%rho => failing_rho
                callbacks%rhojac => failing_rhojac
             case (5)
@@ -875,7 +894,7 @@ contains
             if (i == 5) ptype = HOMPACK_PROBLEM_FIX_POINT
             dima = 1
             if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) dima = 2
-            write (label, "(a,a,i0)") trim(label), " failing at call ", merge(2*j, 2*j - 1, i >= 6)
+            write (label, "(a,a,i0)") trim(label), " failing at call ", fail_f_at + fail_jac_at
 
             status = solver%initialize(ptype, callbacks, 1, dima=dima)
             call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &

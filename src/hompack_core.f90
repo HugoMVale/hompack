@@ -30,15 +30,13 @@ module hompack_core
             !! User-defined data passed to the function.
       end subroutine f_t
 
-      subroutine fjac_t(x, v, k, ierr, data)
+      subroutine fjac_t(x, jac, ierr, data)
       !! User routine to evaluate the Jacobian of \(f(x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: x(:)
-            !! Independent variable \(x\).
-         real(dp), intent(out) :: v(:)
-            !! Jacobian column vector `v = df/dx(:, k)`.
-         integer, intent(in) :: k
-            !! Jacobian column index.
+            !! Independent variable \(x\). `Shape: (n)`.
+         real(dp), intent(out) :: jac(:, :)
+            !! Full Jacobian matrix, `jac(i, j) = df_i/dx_j`. `Shape: (n, n)`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
@@ -57,14 +55,15 @@ module hompack_core
          type(c_ptr), value :: data
       end subroutine rho_t
 
-      subroutine rhojac_t(a, lambda, x, v, k, ierr, data)
+      subroutine rhojac_t(a, lambda, x, jac, ierr, data)
       !! User routine to evaluate the Jacobian of \(\rho(a, \lambda, x)\).
          import :: dp, c_ptr
          real(dp), intent(in) :: a(:)
          real(dp), intent(in) :: lambda
          real(dp), intent(in) :: x(:)
-         real(dp), intent(out) :: v(:)
-         integer, intent(in) :: k
+         real(dp), intent(out) :: jac(:, :)
+            !! Full Jacobian matrix with respect to \( (\lambda, x) \). Column 1 is
+            !! `d rho/d lambda` and column `j+1` is `d rho/d x_j`. `Shape: (n, n+1)`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
