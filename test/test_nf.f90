@@ -1,15 +1,59 @@
 module test_nf_fault_callbacks
 
-   use iso_c_binding, only: c_ptr
+   use iso_c_binding, only: c_associated, c_f_pointer, c_int, c_ptr
    use hompack_kinds, only: dp, zero, one
    implicit none
 
+   integer :: n_mon = 0, stop_mon_at = 0
+      !! Number of calls to the recording monitor, and the call that requests a stop.
+   logical :: bad_progress = .false.
+      !! Set if the progress data received by the monitor is inconsistent between calls.
+   integer :: last_nfe_seen = 0
+   real(dp) :: last_s_seen = 0.0_dp, last_lambda_seen = 0.0_dp, last_x_seen = 0.0_dp
    integer :: n_f = 0, n_jac = 0
       !! Number of calls to the failing function and Jacobian callbacks.
    integer :: fail_f_at = 0, fail_jac_at = 0
       !! Call number at which the function or Jacobian callback fails (`0`: never).
 
 contains
+
+   subroutine reset_monitor()
+   !! Reset the state of the recording monitor.
+      n_mon = 0
+      stop_mon_at = 0
+      bad_progress = .false.
+      last_nfe_seen = 0
+      last_s_seen = zero
+      last_lambda_seen = zero
+      last_x_seen = zero
+   end subroutine reset_monitor
+
+   subroutine recording_monitor(step, nfe, s, lambda, x, ierr, data)
+   !! Record the progress, check its consistency, and request a stop at call `stop_mon_at`.
+      integer, intent(in) :: step
+      integer, intent(in) :: nfe
+      real(dp), intent(in) :: s
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer(c_int), pointer :: counter
+
+      n_mon = n_mon + 1
+      if (step /= n_mon .or. nfe < last_nfe_seen .or. s < last_s_seen .or. lambda < zero &
+          .or. size(x) /= 1) bad_progress = .true.
+      last_nfe_seen = nfe
+      last_s_seen = s
+      last_lambda_seen = lambda
+      last_x_seen = x(1)
+      if (c_associated(data)) then
+         call c_f_pointer(data, counter)
+         counter = counter + 1
+      end if
+      ierr = 0
+      if (n_mon == stop_mon_at) ierr = 1
+   end subroutine recording_monitor
 
    subroutine failing_f(x, v, ierr, data)
    !! Evaluate a linear function and fail at call number `fail_f_at`.
@@ -194,7 +238,7 @@ program test_nf
 !! Test suite for normal-flow object-interface [[hompack_nf]] functionality.
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
-   use iso_c_binding, only: c_loc, c_null_ptr
+   use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, eps64
    use hompack_core, only: fdjac_f, fdjac_rho
    use hompack_nf
@@ -217,6 +261,7 @@ program test_nf
    call test_terminal_failures()
    call test_callback_errors()
    call test_status_reporting()
+   call test_monitor()
 
    write (*, "(a)") "All nf object-interface tests passed."
 
@@ -940,7 +985,7 @@ contains
                                         HOMPACK_NF_RANK_LOSS, HOMPACK_NF_LOST_CURVE, &
                                         HOMPACK_NF_NEWTON_FAILED, HOMPACK_NF_INPUT_ERROR, &
                                         HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, &
-                                        HOMPACK_NF_INTERNAL_ERROR, 999]
+                                        HOMPACK_NF_INTERNAL_ERROR, HOMPACK_NF_STOPPED, 999]
       type(nf_status) :: status
       character(len=80) :: label
 
@@ -958,5 +1003,66 @@ contains
                           trim(label)//" ok() agrees with success code")
       end do
    end subroutine test_status_reporting
+
+   subroutine test_monitor()
+      !! Verify the progress monitor callback.
+      integer(c_int), target :: counter
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_config) :: config
+      type(nf_result) :: result, partial
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+
+      ! Without a monitor, nothing is reported
+      call reset_monitor()
+      call set_standard_f_callbacks(callbacks)
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "No monitor")
+      call assert_integer_equal(n_mon, 0, "Monitor is optional")
+
+      ! The monitor sees every step, with consistent progress data and user data
+      call reset_monitor()
+      counter = 0
+      callbacks%monitor => recording_monitor
+      callbacks%data = c_loc(counter)
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Monitored solve")
+      call assert_true(n_mon > 0, "Monitor is called")
+      call assert_integer_equal(int(counter), n_mon, "Monitor receives the user data")
+      call assert_true(.not. bad_progress, "Monitor progress is consistent")
+      call assert_true(last_nfe_seen <= result%nfe, "Monitor evaluation count")
+      ! The last tracked step crosses lambda = 1, and the solution is then found by root-finding
+      call assert_true(last_lambda_seen >= one, "Last monitored step reaches lambda = 1")
+
+      ! A nonzero return stops the solve at the current point
+      call reset_monitor()
+      stop_mon_at = 2
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_STOPPED, "nf_solver.solve", "Stopped solve")
+      call assert_integer_equal(n_mon, 2, "No monitor call after the stop")
+      call assert_real_close(result%x(1), last_x_seen, zero, zero, "Stopped solve returns current x")
+      call assert_real_close(result%lambda, last_lambda_seen, zero, zero, &
+                             "Stopped solve returns current lambda")
+      call assert_true(.not. result%status%ok(), "Stopped solve is not ok")
+      result = solver%restart()
+      call assert_input_error(result%status, "nf_solver.restart", "only allowed", "Stopped restart")
+
+      ! Step numbering is cumulative across restarts
+      call reset_monitor()
+      config%max_steps = 1
+      callbacks%data = c_null_ptr
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      partial = solver%solve([zero])
+      call assert_nf_status(partial%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", "Limited solve")
+      call assert_integer_equal(n_mon, 1, "One step before the iteration limit")
+      solver%config%max_steps = 100
+      result = solver%restart()
+      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.restart", "Monitored restart")
+      call assert_true(n_mon > 1, "Monitor continues after restart")
+      call assert_true(.not. bad_progress, "Step numbers continue across restart")
+   end subroutine test_monitor
 
 end program test_nf

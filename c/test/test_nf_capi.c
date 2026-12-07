@@ -12,7 +12,34 @@ typedef struct callback_probe {
     int jac_calls;
     int fail_f_at;   /* number of the f or rho call that fails; 0 means never */
     int fail_jac_at; /* number of the fjac or rhojac call that fails; 0 means never */
+    int monitor_calls;
+    int stop_at;     /* number of the monitor call that requests a stop; 0 means never */
+    int bad_progress; /* set if the progress data is inconsistent between calls */
+    int last_nfe;
+    double last_s;
+    double last_lambda;
+    double last_x;
 } callback_probe;
+
+static int progress_monitor(int step, int nfe, double s, double lambda,
+                            const double *x, void *data)
+{
+    callback_probe *probe = data;
+
+    probe->monitor_calls++;
+    if (step != probe->monitor_calls || nfe < probe->last_nfe ||
+        s < probe->last_s || lambda < 0.0 || !isfinite(x[0])) {
+        probe->bad_progress = 1;
+    }
+    probe->last_nfe = nfe;
+    probe->last_s = s;
+    probe->last_lambda = lambda;
+    probe->last_x = x[0];
+    if (probe->stop_at != 0 && probe->monitor_calls == probe->stop_at) {
+        return 1;
+    }
+    return 0;
+}
 
 static int linear_f(const double *x, double *v, void *data)
 {
@@ -293,66 +320,51 @@ static void test_null_and_failed_init(hompack_nf_solver *solver)
     assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
 }
 
-static void test_logging(hompack_nf_solver *solver)
+static void test_monitor(hompack_nf_solver *solver)
 {
-    const char *filename = "test_nf_capi_trace.txt";
     callback_probe probe = {.target = 2.0};
     hompack_nf_callbacks callbacks = {
         .f = linear_f,
         .fjac = linear_jac,
+        .monitor = progress_monitor,
         .data = &probe
     };
-    hompack_nf_config config;
+    hompack_nf_result result;
     double x0[1] = {0.0};
-    double solution[1];
-    char text[256];
-    int lun = 6; /* the input value must be ignored */
-    int ierr = -1;
+    double solution[1] = {-1.0};
     int code;
-    int found = 0;
-    FILE *file;
 
-    hompack_open_file("no_such_directory/trace.txt", &lun, &ierr);
-    assert(ierr != 0);
-    assert(lun == 0);
-
-    lun = 6;
-    hompack_open_file(filename, &lun, &ierr);
-    assert(ierr == 0);
-    assert(lun != 0 && lun != 6);
-
-    hompack_nf_config_defaults(&config);
-    config.lunit = lun;
+    /* The monitor sees every step, with consistent and consecutive progress data. */
     code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
     assert(code == HOMPACK_NF_SUCCESS);
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
     assert(code == HOMPACK_NF_SUCCESS);
+    assert(probe.monitor_calls > 0);
+    assert(!probe.bad_progress);
+    assert(probe.last_nfe <= result.nfe);
+    /* The last tracked step crosses lambda = 1; the solution is then found by root-finding. */
+    assert(probe.last_lambda >= 1.0);
 
-    hompack_close_file(&lun, &ierr);
-    assert(ierr == 0);
+    /* A nonzero return stops the solve at the current point. */
+    memset(&probe, 0, sizeof probe);
+    probe.target = 2.0;
+    probe.stop_at = 1;
+    code = hompack_nf_initialize(
+        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
+    assert(code == HOMPACK_NF_SUCCESS);
+    solution[0] = -1.0;
+    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
+    assert_status(code, &result, solver);
+    assert(code == HOMPACK_NF_STOPPED);
+    assert(probe.monitor_calls == 1); /* not called after the stop */
+    assert(isfinite(solution[0]));
+    assert(solution[0] == probe.last_x);
+    assert(result.lambda == probe.last_lambda);
 
-    file = fopen(filename, "r");
-    assert(file != NULL);
-    while (fgets(text, sizeof text, file) != NULL) {
-        if (strstr(text, "STEP") != NULL) {
-            found = 1;
-        }
-    }
-    fclose(file);
-    remove(filename);
-    assert(found);
-
-    /* A second solve requires a new initialization. */
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
+    /* A stopped solve cannot be resumed. */
+    code = hompack_nf_restart(solver, solution, 1, &result);
     assert(code == HOMPACK_NF_INPUT_ERROR);
-
-    /* Solving after the unit has been closed must not terminate the process. */
-    code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
-    assert(code == HOMPACK_NF_SUCCESS);
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, NULL);
-    assert(code == HOMPACK_NF_SUCCESS);
 }
 
 static void test_callback_errors(hompack_nf_solver *solver)
@@ -458,7 +470,7 @@ int main(void)
     test_finite_difference_jacobian(solver);
     test_fixed_point_reinitialization(solver);
     test_curve_tracking_and_errors(solver);
-    test_logging(solver);
+    test_monitor(solver);
     test_non_finite_inputs(solver);
     test_callback_errors(solver);
 

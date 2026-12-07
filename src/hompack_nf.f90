@@ -26,6 +26,7 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_MEMORY_ERROR = 8
    integer, parameter, public :: HOMPACK_NF_CALLBACK_ERROR = 9
    integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
+   integer, parameter, public :: HOMPACK_NF_STOPPED = 11
 
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
@@ -84,6 +85,8 @@ module hompack_nf
          !! Limit on the number of steps allowed in the main loop of [[fixpnf]].
       integer :: n = 0
          !! Problem dimension.
+      integer :: steps = 0
+         !! Cumulative number of steps taken along the zero curve, across restarts.
       integer :: nfe = 0
          !! Number of homotopy/Jacobian evaluations performed.
          !! This counter is incremented once for each call to `tangnf`, where the
@@ -134,10 +137,6 @@ module hompack_nf
          !! Elements that are nonpositive on input are replaced by default values.
       integer :: max_steps = 1000
          !! Maximum number of steps allowed in the main loop.
-      integer :: lunit = 0
-         !! Logical I/O unit for intermediate output.
-         !! * `0` : No output is printed (default).
-         !! * otherwise : Output to the specified I/O unit (positive or negative).
    end type
 
    type :: nf_solver
@@ -539,6 +538,8 @@ contains
          !!    tolerances `ans?e` may be too stringent.
          !! * `NF_INPUT_ERROR` : illegal input parameters.
          !! * `NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
+         !! * `NF_STOPPED` : the `monitor` callback returned a nonzero flag; the solve was
+         !!   stopped at the current point, and cannot be restarted.
          !! * `NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument; this
          !!   indicates a bug in the library.
       type(nf_config), intent(inout) :: config
@@ -549,8 +550,8 @@ contains
          !! Parameter vector `a` for curve-tracking problems. Ignored for fixed-point and
          !! zero-finding problems.
 
-      integer :: ios
-      integer :: iter, np1, dima
+      integer :: iter, np1, dima, ierr
+      logical :: stop_requested
 
       np1 = n + 1
 
@@ -592,6 +593,7 @@ contains
       state%hold = zero
       state%s = zero
       state%nfe = 0
+      state%steps = 0
       state%start = .true.
       state%crash = .false.
 
@@ -667,18 +669,26 @@ contains
          ! Take a step along the curve
          call stepnf(state, callbacks, config%sspar)
 
-         ! Print latest point on curve if requested. Write errors, such as a unit that has
-         ! since been closed, are ignored: logging must not terminate the host process.
-         if (config%lunit /= 0) then
-            write (config%lunit, 217, iostat=ios) &
-               iter, state%nfe, state%s, state%y(1), state%y(2:np1)
-217         format(/' STEP', i5, 3x, 'NFE =', i5, 3x, 'ARC LENGTH =', f9.4, 3x, &
-                    'LAMBDA =', f7.4, 5x, 'X VECTOR:'/(1x, 6es12.4))
+         ! Report the latest point on the curve to the user, if requested. The monitor also
+         ! sees a step that failed.
+         state%steps = state%steps + 1
+         stop_requested = .false.
+         if (associated(callbacks%monitor)) then
+            call callbacks%monitor(state%steps, state%nfe, state%s, state%y(1), &
+                                   state%y(2:np1), ierr, callbacks%data)
+            stop_requested = (ierr /= 0)
          end if
 
-         ! Check if the step was successful
+         ! Check if the step was successful. A failed step takes precedence over a stop
+         ! request, because its status is more informative.
          if (state%iflag > 0) then
             iflag = state%iflag
+            return
+         end if
+
+         ! The user asked to stop; the current point is returned as is
+         if (stop_requested) then
+            iflag = HOMPACK_NF_STOPPED
             return
          end if
 
@@ -1467,6 +1477,9 @@ contains
       case (HOMPACK_NF_CALLBACK_ERROR)
          log_level = "ERROR"
          text = "A user callback returned a nonzero error flag."
+      case (HOMPACK_NF_STOPPED)
+         log_level = "WARNING"
+         text = "Stopped by the user: the `monitor` callback returned a nonzero flag."
       case (HOMPACK_NF_MEMORY_ERROR)
          log_level = "ERROR"
          text = "Memory allocation failed."

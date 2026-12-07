@@ -13,6 +13,12 @@ leading dimension `n`, i.e. `jac[i + j*n]` is the derivative of component `i` wi
 variable `j`. For `rhojac`, the matrix has `n + 1` columns and column 0 is the derivative with
 respect to `lambda`.
 
+An optional `monitor` callback in `hompack_nf_callbacks` is called after every step along the
+curve with the step count, the number of evaluations, the arc length, `lambda` and the current
+`x`. It replaces the former logical-unit output: log, plot or collect the progress in any way
+you like. If it returns a nonzero value, the solve stops at the current point and returns
+`HOMPACK_NF_STOPPED`; a stopped solve cannot be restarted.
+
 ```c
 #include <hompack/hompack.h>
 

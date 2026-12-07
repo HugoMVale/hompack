@@ -68,6 +68,28 @@ module hompack_core
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
       end subroutine rhojac_t
+
+      subroutine monitor_t(step, nfe, s, lambda, x, ierr, data)
+      !! User routine to monitor the progress of the homotopy curve tracking. It is called
+      !! after every step taken along the curve, including a step that failed. The last step
+      !! taken before convergence crosses \(\lambda = 1\); the solution at \(\lambda = 1\) is
+      !! then computed by root-finding and is not reported to the monitor.
+         import :: dp, c_ptr
+         integer, intent(in) :: step
+            !! Cumulative number of steps taken along the curve, starting at 1.
+         integer, intent(in) :: nfe
+            !! Number of homotopy/Jacobian evaluations performed so far.
+         real(dp), intent(in) :: s
+            !! Arc length of the curve followed so far.
+         real(dp), intent(in) :: lambda
+            !! Current value of the homotopy parameter \(\lambda\).
+         real(dp), intent(in) :: x(:)
+            !! Current value of the independent variable \(x\). `Shape: (n)`.
+         integer, intent(out) :: ierr
+            !! Stop flag. Set to zero to continue, or to any nonzero value to stop the solve.
+         type(c_ptr), value :: data
+            !! User-defined data passed to the function.
+      end subroutine monitor_t
    end interface
 
    type :: hompack_f_callbacks
@@ -76,6 +98,8 @@ module hompack_core
       procedure(fjac_t), nopass, pointer :: fjac => null()
       procedure(rho_t), nopass, pointer :: rho => null()
       procedure(rhojac_t), nopass, pointer :: rhojac => null()
+      procedure(monitor_t), nopass, pointer :: monitor => null()
+         !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr
    end type
 

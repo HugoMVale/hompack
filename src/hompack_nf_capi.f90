@@ -10,7 +10,7 @@ module hompack_nf_capi
    use hompack_core, only: hompack_f_callbacks
    use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS
    use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status
-   use hompack_io, only: hompack_open_file, hompack_close_file, copy_string_fortran_to_c
+   use hompack_io, only: copy_string_fortran_to_c
    implicit none
    private
 
@@ -53,6 +53,17 @@ module hompack_nf_capi
          type(c_ptr), value :: data
          integer(c_int) :: ierr
       end function nf_rhojac_c_callback
+
+      function nf_monitor_c_callback(step, nfe, s, lambda, x, data) result(ierr) bind(C)
+         import :: c_double, c_int, c_ptr
+         integer(c_int), value :: step
+         integer(c_int), value :: nfe
+         real(c_double), value :: s
+         real(c_double), value :: lambda
+         real(c_double), intent(in) :: x(*)
+         type(c_ptr), value :: data
+         integer(c_int) :: ierr
+      end function nf_monitor_c_callback
    end interface
 
    type, bind(C) :: nf_callbacks_c
@@ -60,6 +71,7 @@ module hompack_nf_capi
       type(c_funptr) :: fjac = c_null_funptr
       type(c_funptr) :: rho = c_null_funptr
       type(c_funptr) :: rhojac = c_null_funptr
+      type(c_funptr) :: monitor = c_null_funptr
       type(c_ptr) :: data = c_null_ptr
    end type nf_callbacks_c
 
@@ -71,7 +83,6 @@ module hompack_nf_capi
       real(c_double) :: cursw = zero_c
       real(c_double) :: sspar(8) = zero_c
       integer(c_int) :: max_steps = 0
-      integer(c_int) :: lunit = 0
    end type nf_config_c
 
    type, bind(C) :: nf_status_c
@@ -92,6 +103,7 @@ module hompack_nf_capi
       type(c_funptr) :: fjac = c_null_funptr
       type(c_funptr) :: rho = c_null_funptr
       type(c_funptr) :: rhojac = c_null_funptr
+      type(c_funptr) :: monitor = c_null_funptr
       type(c_ptr) :: user_data = c_null_ptr
       type(nf_status) :: last_status
       integer(c_int) :: n = 0
@@ -153,7 +165,6 @@ contains
       config_c%cursw = real(config%cursw, c_double)
       config_c%sspar = real(config%sspar, c_double)
       config_c%max_steps = int(config%max_steps, c_int)
-      config_c%lunit = int(config%lunit, c_int)
    end subroutine hompack_nf_config_defaults
 
    function hompack_nf_initialize(handle, problem_type, n, dima, callbacks_ptr, config_ptr) &
@@ -187,6 +198,8 @@ contains
       end if
       call c_f_pointer(callbacks_ptr, callbacks_c)
 
+      if (c_associated(callbacks_c%monitor)) callbacks%monitor => nf_monitor_adapter
+
       if (problem_type == HOMPACK_PROBLEM_FIX_POINT .or. problem_type == HOMPACK_PROBLEM_ZERO_FIND) then
          if (c_associated(callbacks_c%f)) callbacks%f => nf_f_adapter
          if (c_associated(callbacks_c%fjac)) callbacks%fjac => nf_fjac_adapter
@@ -199,6 +212,7 @@ contains
       context%fjac = callbacks_c%fjac
       context%rho = callbacks_c%rho
       context%rhojac = callbacks_c%rhojac
+      context%monitor = callbacks_c%monitor
       context%user_data = callbacks_c%data
       context%n = n
       context%dima = dima
@@ -420,6 +434,23 @@ contains
       ierr = int(callback(a, lambda, x, jac, context%user_data))
    end subroutine nf_rhojac_adapter
 
+   subroutine nf_monitor_adapter(step, nfe, s, lambda, x, ierr, data)
+      integer, intent(in) :: step
+      integer, intent(in) :: nfe
+      real(dp), intent(in) :: s
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(:)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      procedure(nf_monitor_c_callback), pointer :: callback
+      type(nf_solver_c), pointer :: context
+
+      call c_f_pointer(data, context)
+      call c_f_procpointer(context%monitor, callback)
+      ierr = int(callback(int(step, c_int), int(nfe, c_int), s, lambda, x, context%user_data))
+   end subroutine nf_monitor_adapter
+
    subroutine config_from_c(config_ptr, config)
       type(c_ptr), intent(in) :: config_ptr
       type(nf_config), intent(out) :: config
@@ -434,7 +465,6 @@ contains
       config%cursw = config_c%cursw
       config%sspar = config_c%sspar
       config%max_steps = int(config_c%max_steps)
-      config%lunit = int(config_c%lunit)
    end subroutine config_from_c
 
    subroutine set_status(context, code, source, text)

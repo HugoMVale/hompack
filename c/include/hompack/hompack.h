@@ -46,7 +46,9 @@ enum hompack_nf_status_code {
     /** A user callback returned a nonzero value. */
     HOMPACK_NF_CALLBACK_ERROR = 9,
     /** A BLAS or LAPACK routine rejected an argument; this is a bug in the library. */
-    HOMPACK_NF_INTERNAL_ERROR = 10
+    HOMPACK_NF_INTERNAL_ERROR = 10,
+    /** The monitor callback returned a nonzero value; the solve was stopped at the current point. */
+    HOMPACK_NF_STOPPED = 11
 };
 
 /**
@@ -102,6 +104,33 @@ typedef int (*hompack_nf_rhojac_callback)(
     void* data);
 
 /**
+ * @brief Monitor the progress of the curve tracking.
+ *
+ * Called after every step taken along the curve, including a step that failed. The last
+ * step taken before convergence crosses `lambda = 1`, so the last reported `lambda` can
+ * exceed 1; the solution at `lambda = 1` is then computed by root-finding and is not
+ * reported. It is returned by the solve.
+ *
+ * @param step   `==>` Cumulative number of steps taken along the curve, starting at 1.
+ *                     The count continues across restarts.
+ * @param nfe    `==>` Number of homotopy/Jacobian evaluations performed so far.
+ * @param s      `==>` Arc length of the curve followed so far.
+ * @param lambda `==>` Current value of the homotopy parameter.
+ * @param x      `==>` Current value of the independent variable, `n` values.
+ * @param data   `==>` User data pointer from `hompack_nf_callbacks`.
+ * @return 0 to continue. Any nonzero value stops the solve, which then returns
+ * `HOMPACK_NF_STOPPED` with the current point as the result. A stopped solve cannot be
+ * resumed with `hompack_nf_restart()`.
+ */
+typedef int (*hompack_nf_monitor_callback)(
+    int step,
+    int nfe,
+    double s,
+    double lambda,
+    const double* x,
+    void* data);
+
+/**
  * @brief Opaque normal-flow solver handle.
  */
 typedef struct hompack_nf_solver hompack_nf_solver;
@@ -118,6 +147,8 @@ typedef struct hompack_nf_callbacks {
     hompack_nf_rho_callback rho;
     /** Homotopy Jacobian callback for curve-tracking problems. */
     hompack_nf_rhojac_callback rhojac;
+    /** Optional progress monitor, called after every step. May be null. */
+    hompack_nf_monitor_callback monitor;
     /** User data forwarded unchanged to every callback. */
     void* data;
 } hompack_nf_callbacks;
@@ -140,8 +171,6 @@ typedef struct hompack_nf_config {
     double sspar[8];
     /** Maximum number of tracking steps. */
     int max_steps;
-    /** Unit from `hompack_open_file()` for intermediate output, or 0 for none. */
-    int lunit;
 } hompack_nf_config;
 
 /**
@@ -296,27 +325,5 @@ HOMPACK_EXTERN int hompack_nf_restart(
 HOMPACK_EXTERN int hompack_nf_get_status(
     const hompack_nf_solver* solver,
     hompack_nf_status* status);
-
-/**
- * @brief Create or replace a file and connect it to a new Fortran logical unit.
- *
- * @param filename `==>` NUL-terminated file name.
- * @param lun      `<==` Logical unit number, or 0 if the file could not be opened.
- * @param ierr     `<==` Zero on success, otherwise the Fortran `iostat` code.
- */
-HOMPACK_EXTERN void hompack_open_file(
-    const char* filename,
-    int* lun,
-    int* ierr);
-
-/**
- * @brief Close a unit opened with `hompack_open_file()`.
- *
- * @param lun  `==>` Logical unit number.
- * @param ierr `<==` Zero on success, otherwise the Fortran `iostat` code.
- */
-HOMPACK_EXTERN void hompack_close_file(
-    const int* lun,
-    int* ierr);
 
 #endif
