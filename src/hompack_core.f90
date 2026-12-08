@@ -118,9 +118,13 @@ module hompack_core
    type :: hompack_f_callbacks
    !! Container to hold user routines for f-suffix (dense Jacobian) methods.
       procedure(f_t), nopass, pointer :: f => null()
+         !! Vector function \(f(x)\).
       procedure(fjac_t), nopass, pointer :: fjac => null()
+         !! Optional routine to compute the Jacobian of \(f(x)\).
       procedure(rho_t), nopass, pointer :: rho => null()
+         !! Homotopy function \(\rho(x, \lambda)\).
       procedure(rhojac_t), nopass, pointer :: rhojac => null()
+         !! Optional routine to compute the Jacobian of \(\rho(x, \lambda)\).
       procedure(monitor_t), nopass, pointer :: monitor => null()
          !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr
