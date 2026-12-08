@@ -17,12 +17,14 @@ module hompack_core
    integer, parameter, public :: HOMPACK_PROBLEM_CURVE_TRACK = -2
 
    abstract interface
-      subroutine f_t(x, v, ierr, data)
+      subroutine f_t(n, x, v, ierr, data)
       !! User routine to evaluate the function \(f(x)\).
          import :: dp, c_ptr
-         real(dp), intent(in) :: x(:)
+         integer, intent(in) :: n
+            !! Problem dimension.
+         real(dp), intent(in) :: x(n)
             !! Independent variable \(x\).
-         real(dp), intent(out) :: v(:)
+         real(dp), intent(out) :: v(n)
             !! Function value vector `v = f(x)`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
@@ -30,51 +32,72 @@ module hompack_core
             !! User-defined data passed to the function.
       end subroutine f_t
 
-      subroutine fjac_t(x, jac, ierr, data)
+      subroutine fjac_t(n, x, jac, ierr, data)
       !! User routine to evaluate the Jacobian of \(f(x)\).
          import :: dp, c_ptr
-         real(dp), intent(in) :: x(:)
-            !! Independent variable \(x\). `Shape: (n)`.
-         real(dp), intent(out) :: jac(:, :)
-            !! Full Jacobian matrix, `jac(i, j) = df_i/dx_j`. `Shape: (n, n)`.
+         integer, intent(in) :: n
+            !! Problem dimension.
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         real(dp), intent(out) :: jac(n, n)
+            !! Full Jacobian matrix, `jac(i, j) = df_i/dx_j`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
             !! User-defined data passed to the function.
       end subroutine fjac_t
 
-      subroutine rho_t(a, lambda, x, v, ierr, data)
+      subroutine rho_t(n, dima, a, lambda, x, v, ierr, data)
       !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).
          import :: dp, c_ptr
-         real(dp), intent(in) :: a(:)
+         integer, intent(in) :: n
+            !! Problem dimension.
+         integer, intent(in) :: dima
+            !! Dimension of the parameter vector \(a\).
+         real(dp), intent(in) :: a(dima)
+            !! Parameter vector \(a\).
          real(dp), intent(in) :: lambda
-         real(dp), intent(in) :: x(:)
-         real(dp), intent(out) :: v(:)
+            !! Homotopy parameter \(\lambda\).
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         real(dp), intent(out) :: v(n)
+            !! Homotopy function value vector `v = rho(a, lambda, x)`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
+            !! User-defined data passed to the function.
       end subroutine rho_t
 
-      subroutine rhojac_t(a, lambda, x, jac, ierr, data)
+      subroutine rhojac_t(n, dima, a, lambda, x, jac, ierr, data)
       !! User routine to evaluate the Jacobian of \(\rho(a, \lambda, x)\).
          import :: dp, c_ptr
-         real(dp), intent(in) :: a(:)
+         integer, intent(in) :: n
+            !! Problem dimension.
+         integer, intent(in) :: dima
+            !! Dimension of the parameter vector \(a\).
+         real(dp), intent(in) :: a(dima)
+            !! Parameter vector \(a\).
          real(dp), intent(in) :: lambda
-         real(dp), intent(in) :: x(:)
-         real(dp), intent(out) :: jac(:, :)
+            !! Homotopy parameter \(\lambda\).
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         real(dp), intent(out) :: jac(n, n + 1)
             !! Full Jacobian matrix with respect to \( (\lambda, x) \). Column 1 is
-            !! `d rho/d lambda` and column `j+1` is `d rho/d x_j`. `Shape: (n, n+1)`.
+            !! `d rho/d lambda` and column `j+1` is `d rho/d x_j`.
          integer, intent(out) :: ierr
             !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
          type(c_ptr), value :: data
+            !! User-defined data passed to the function.
       end subroutine rhojac_t
 
-      subroutine monitor_t(step, nfe, s, lambda, x, ierr, data)
+      subroutine monitor_t(n, step, nfe, s, lambda, x, ierr, data)
       !! User routine to monitor the progress of the homotopy curve tracking. It is called
       !! after every step taken along the curve, including a step that failed. The last step
       !! taken before convergence crosses \(\lambda = 1\); the solution at \(\lambda = 1\) is
       !! then computed by root-finding and is not reported to the monitor.
          import :: dp, c_ptr
+         integer, intent(in) :: n
+            !! Problem dimension.
          integer, intent(in) :: step
             !! Cumulative number of steps taken along the curve, starting at 1.
          integer, intent(in) :: nfe
@@ -83,8 +106,8 @@ module hompack_core
             !! Arc length of the curve followed so far.
          real(dp), intent(in) :: lambda
             !! Current value of the homotopy parameter \(\lambda\).
-         real(dp), intent(in) :: x(:)
-            !! Current value of the independent variable \(x\). `Shape: (n)`.
+         real(dp), intent(in) :: x(n)
+            !! Current value of the independent variable \(x\).
          integer, intent(out) :: ierr
             !! Stop flag. Set to zero to continue, or to any nonzero value to stop the solve.
          type(c_ptr), value :: data
@@ -364,7 +387,7 @@ contains
 
    end function fd_step
 
-   subroutine fdjac_f(f, x, f0, jac, ierr, data)
+   subroutine fdjac_f(f, n, x, f0, jac, ierr, data)
    !! This subroutine approximates the Jacobian of \(f(x)\) by forward finite differences,
    !! \( J_{:,k} \approx (f(x + h_k e_k) - f(x))/h_k \), at a cost of `n` evaluations of `f`.
    !! The value `f0 = f(x)` must be supplied by the caller. The accuracy is of order
@@ -372,28 +395,29 @@ contains
 
       procedure(f_t) :: f
          !! User routine to evaluate the function \(f(x)\).
-      real(dp), intent(in) :: x(:)
-         !! Point at which the Jacobian is evaluated. `Shape: (n)`.
-      real(dp), intent(in) :: f0(:)
-         !! Function value `f(x)`. `Shape: (n)`.
-      real(dp), intent(out) :: jac(:, :)
-         !! Jacobian matrix, `jac(:, k) = df/dx(k)`. `Shape: (n, n)`.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      real(dp), intent(in) :: x(n)
+         !! Point at which the Jacobian is evaluated.
+      real(dp), intent(in) :: f0(n)
+         !! Function value `f(x)`.
+      real(dp), intent(out) :: jac(n, n)
+         !! Jacobian matrix, `jac(:, k) = df/dx(k)`.
       integer, intent(out) :: ierr
          !! Error flag. Zero on success, otherwise the nonzero flag returned by `f`.
       type(c_ptr), value :: data
          !! User-defined data passed to `f`.
 
-      integer :: k, n
+      integer :: k
       real(dp) :: h
-      real(dp) :: xp(size(x))
+      real(dp) :: xp(n)
 
-      n = size(x)
       ierr = 0
       xp = x
       do k = 1, n
          h = fd_step(x(k))
          xp(k) = x(k) + h
-         call f(xp, jac(:, k), ierr, data)
+         call f(n, xp, jac(:, k), ierr, data)
          if (ierr /= 0) return
          jac(:, k) = (jac(:, k) - f0)/h
          xp(k) = x(k)
@@ -401,7 +425,7 @@ contains
 
    end subroutine fdjac_f
 
-   subroutine fdjac_rho(rho, a, lambda, x, f0, jac, ierr, data)
+   subroutine fdjac_rho(rho, n, dima, a, lambda, x, f0, jac, ierr, data)
    !! This subroutine approximates the Jacobian of \( \rho(a, \lambda, x) \) with respect
    !! to \( (\lambda, x) \) by forward finite differences, at a cost of `n+1` evaluations
    !! of `rho`. The value `f0 = rho(a, lambda, x)` must be supplied by the caller. The
@@ -412,33 +436,36 @@ contains
 
       procedure(rho_t) :: rho
          !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).
-      real(dp), intent(in) :: a(:)
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: dima
+         !! Dimension of the parameter vector.
+      real(dp), intent(in) :: a(dima)
          !! Parameter vector.
       real(dp), intent(in) :: lambda
          !! Homotopy parameter.
-      real(dp), intent(in) :: x(:)
-         !! Independent variable. `Shape: (n)`.
-      real(dp), intent(in) :: f0(:)
-         !! Homotopy function value `rho(a, lambda, x)`. `Shape: (n)`.
-      real(dp), intent(out) :: jac(:, :)
+      real(dp), intent(in) :: x(n)
+         !! Independent variable.
+      real(dp), intent(in) :: f0(n)
+         !! Homotopy function value `rho(a, lambda, x)`.
+      real(dp), intent(out) :: jac(n, n + 1)
          !! Jacobian matrix. Column 1 is `d rho/d lambda` and column `k+1` is
-         !! `d rho/d x(k)`. `Shape: (n, n+1)`.
+         !! `d rho/d x(k)`.
       integer, intent(out) :: ierr
          !! Error flag. Zero on success, otherwise the nonzero flag returned by `rho`.
       type(c_ptr), value :: data
          !! User-defined data passed to `rho`.
 
-      integer :: k, n
+      integer :: k
       real(dp) :: h
-      real(dp) :: xp(size(x))
+      real(dp) :: xp(n)
 
-      n = size(x)
       ierr = 0
 
       ! Derivative with respect to lambda
       h = fd_step(lambda)
       if (lambda + h > one) h = fd_step(lambda, backward=.true.)
-      call rho(a, lambda + h, x, jac(:, 1), ierr, data)
+      call rho(n, dima, a, lambda + h, x, jac(:, 1), ierr, data)
       if (ierr /= 0) return
       jac(:, 1) = (jac(:, 1) - f0)/h
 
@@ -447,7 +474,7 @@ contains
       do k = 1, n
          h = fd_step(x(k))
          xp(k) = x(k) + h
-         call rho(a, lambda, xp, jac(:, k + 1), ierr, data)
+         call rho(n, dima, a, lambda, xp, jac(:, k + 1), ierr, data)
          if (ierr /= 0) return
          jac(:, k + 1) = (jac(:, k + 1) - f0)/h
          xp(k) = x(k)

@@ -1,370 +1,482 @@
 #include <hompack/hompack.h>
 
-#include <assert.h>
+#include <float.h>
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
-typedef struct callback_probe {
+/* Unlike assert(), active in every build type. */
+#define CHECK(cond)                                                          \
+    do {                                                                     \
+        if (!(cond)) {                                                       \
+            fprintf(stderr, "%s:%d: check failed: %s\n", __FILE__, __LINE__, \
+                    #cond);                                                  \
+            exit(EXIT_FAILURE);                                              \
+        }                                                                    \
+    } while (0)
+
+#define CHECK_CODE(code, expected, solver)                                    \
+    do {                                                                      \
+        int code_ = (code);                                                   \
+        if (code_ != (expected)) {                                            \
+            fprintf(stderr, "%s:%d: got status %d, expected %d (%s): %s\n",  \
+                    __FILE__, __LINE__, code_, (expected), #code,             \
+                    hompack_nf_message(solver));                              \
+            exit(EXIT_FAILURE);                                               \
+        }                                                                     \
+    } while (0)
+
+typedef struct probe {
+    int n;            /* dimension the callbacks expect */
+    int dima;         /* parameter dimension the callbacks expect (rho only) */
     double target;
     double scale;
     int f_calls;
     int jac_calls;
-    int fail_f_at;   /* number of the f or rho call that fails; 0 means never */
-    int fail_jac_at; /* number of the fjac or rhojac call that fails; 0 means never */
+    int fail_f_at;    /* number of the f or rho call that fails; 0 means never */
+    int fail_jac_at;  /* number of the fjac or rhojac call that fails; 0 means never */
+    int bad_size;     /* set if a callback received unexpected dimensions */
     int monitor_calls;
-    int stop_at;     /* number of the monitor call that requests a stop; 0 means never */
+    int stop_at;      /* number of the monitor call that requests a stop; 0 means never */
     int bad_progress; /* set if the progress data is inconsistent between calls */
     int last_nfe;
     double last_s;
     double last_lambda;
     double last_x;
-} callback_probe;
+} probe;
 
-static int progress_monitor(int step, int nfe, double s, double lambda,
-                            const double *x, void *data)
+static void check_size(probe *p, int n, int dima)
 {
-    callback_probe *probe = data;
-
-    probe->monitor_calls++;
-    if (step != probe->monitor_calls || nfe < probe->last_nfe ||
-        s < probe->last_s || lambda < 0.0 || !isfinite(x[0])) {
-        probe->bad_progress = 1;
+    if (n != p->n || dima != p->dima) {
+        p->bad_size = 1;
     }
-    probe->last_nfe = nfe;
-    probe->last_s = s;
-    probe->last_lambda = lambda;
-    probe->last_x = x[0];
-    if (probe->stop_at != 0 && probe->monitor_calls == probe->stop_at) {
-        return 1;
-    }
-    return 0;
 }
 
-static int linear_f(const double *x, double *v, void *data)
-{
-    callback_probe *probe = data;
+/* ---- Scalar problems (n = 1) ----------------------------------------------------------- */
 
-    probe->f_calls++;
-    v[0] = x[0] - probe->target;
-    if (probe->fail_f_at != 0 && probe->f_calls == probe->fail_f_at) {
-        return 1;
-    }
-    return 0;
+static int linear_f(int n, const double *x, double *v, void *data)
+{
+    probe *p = data;
+
+    check_size(p, n, p->dima);
+    p->f_calls++;
+    v[0] = x[0] - p->target;
+    return (p->fail_f_at != 0 && p->f_calls == p->fail_f_at) ? 1 : 0;
 }
 
-static int linear_jac(const double *x, double *jac, void *data)
+static int linear_jac(int n, const double *x, double *jac, void *data)
 {
-    callback_probe *probe = data;
+    probe *p = data;
     (void)x;
 
-    probe->jac_calls++;
+    check_size(p, n, p->dima);
+    p->jac_calls++;
     jac[0] = 1.0;
-    if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
-        return 1;
-    }
+    return (p->fail_jac_at != 0 && p->jac_calls == p->fail_jac_at) ? 1 : 0;
+}
+
+static int fixed_f(int n, const double *x, double *v, void *data)
+{
+    probe *p = data;
+    (void)x;
+
+    check_size(p, n, p->dima);
+    p->f_calls++;
+    v[0] = p->target;
     return 0;
 }
 
-static int fixed_f(const double *x, double *v, void *data)
+static int fixed_jac(int n, const double *x, double *jac, void *data)
 {
-    callback_probe *probe = data;
+    probe *p = data;
     (void)x;
 
-    probe->f_calls++;
-    v[0] = probe->target;
-    return 0;
-}
-
-static int fixed_jac(const double *x, double *jac, void *data)
-{
-    callback_probe *probe = data;
-    (void)x;
-
-    probe->jac_calls++;
+    check_size(p, n, p->dima);
+    p->jac_calls++;
     jac[0] = 0.0;
     return 0;
 }
 
-static int curve_rho(const double *a, double lambda, const double *x,
-                      double *v, void *data)
+static int curve_rho(int n, int dima, const double *a, double lambda,
+                     const double *x, double *v, void *data)
 {
-    callback_probe *probe = data;
+    probe *p = data;
 
-    probe->f_calls++;
-    v[0] = x[0] - a[0] - lambda * probe->scale * a[1];
-    if (probe->fail_f_at != 0 && probe->f_calls == probe->fail_f_at) {
-        return 1;
-    }
-    return 0;
+    check_size(p, n, dima);
+    p->f_calls++;
+    v[0] = x[0] - a[0] - lambda * p->scale * a[1];
+    return (p->fail_f_at != 0 && p->f_calls == p->fail_f_at) ? 1 : 0;
 }
 
-static int curve_rhojac(const double *a, double lambda, const double *x,
-                         double *jac, void *data)
+static int curve_rhojac(int n, int dima, const double *a, double lambda,
+                        const double *x, double *jac, void *data)
 {
-    callback_probe *probe = data;
+    probe *p = data;
     (void)lambda;
     (void)x;
 
     /* Column-major n by (n + 1) matrix with n = 1: [drho/dlambda, drho/dx] */
-    probe->jac_calls++;
-    jac[0] = -probe->scale * a[1];
+    check_size(p, n, dima);
+    p->jac_calls++;
+    jac[0] = -p->scale * a[1];
     jac[1] = 1.0;
-    if (probe->fail_jac_at != 0 && probe->jac_calls == probe->fail_jac_at) {
-        return 1;
+    return (p->fail_jac_at != 0 && p->jac_calls == p->fail_jac_at) ? 1 : 0;
+}
+
+static int progress_monitor(int n, int step, int nfe, double s, double lambda,
+                            const double *x, void *data)
+{
+    probe *p = data;
+
+    p->monitor_calls++;
+    if (n != p->n || step != p->monitor_calls || nfe < p->last_nfe ||
+        s < p->last_s || lambda < 0.0 || !isfinite(x[0])) {
+        p->bad_progress = 1;
+    }
+    p->last_nfe = nfe;
+    p->last_s = s;
+    p->last_lambda = lambda;
+    p->last_x = x[0];
+    return (p->stop_at != 0 && p->monitor_calls == p->stop_at) ? 1 : 0;
+}
+
+/* ---- A 2-variable problem with a non-symmetric Jacobian -------------------------------- */
+/* f(x) = M x - b, M = [[2, 1], [0, 3]] (row-major notation), solution x = (1, 2). */
+
+static const double M[2][2] = {{2.0, 1.0}, {0.0, 3.0}};
+static const double B[2] = {4.0, 6.0};
+
+static int affine_f(int n, const double *x, double *v, void *data)
+{
+    probe *p = data;
+
+    check_size(p, n, p->dima);
+    p->f_calls++;
+    for (int i = 0; i < n; i++) {
+        v[i] = M[i][0] * x[0] + M[i][1] * x[1] - B[i];
     }
     return 0;
 }
 
-static void assert_status(int code, const hompack_nf_result *result,
-                          const hompack_nf_solver *solver)
+static int affine_jac(int n, const double *x, double *jac, void *data)
 {
-    hompack_nf_status status;
+    probe *p = data;
+    (void)x;
 
-    assert(result->status.code == code);
-    assert(result->status.message[0] != '\0');
-    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
-    assert(status.code == code);
-    assert(strcmp(status.message, result->status.message) == 0);
+    check_size(p, n, p->dima);
+    p->jac_calls++;
+    for (int j = 0; j < n; j++) {
+        for (int i = 0; i < n; i++) {
+            jac[i + j * n] = M[i][j]; /* column-major */
+        }
+    }
+    return 0;
+}
+
+/* ---- Tests ----------------------------------------------------------------------------- */
+
+static void test_library_info(void)
+{
+    CHECK(hompack_abi_version() == HOMPACK_ABI_VERSION);
+
+    for (int code = HOMPACK_NF_NONE; code <= HOMPACK_NF_STOPPED; code++) {
+        const char *text = hompack_nf_status_string(code);
+        CHECK(text != NULL && text[0] != '\0');
+        CHECK(strstr(text, "Unknown") == NULL);
+    }
+    CHECK(strstr(hompack_nf_status_string(HOMPACK_NF_SUCCESS), "Successful") != NULL);
+    CHECK(strstr(hompack_nf_status_string(-5), "Unknown") != NULL);
+    CHECK(strstr(hompack_nf_status_string(999), "Unknown") != NULL);
+
+    /* Null arguments are tolerated where documented. */
+    CHECK(hompack_nf_message(NULL) != NULL);
+    CHECK(strstr(hompack_nf_message(NULL), "null") != NULL);
+    hompack_nf_destroy(NULL);
+    hompack_nf_config_defaults(NULL);
+}
+
+static void test_null_handle(void)
+{
+    hompack_nf_result result = {1.0, 1.0, 1, 1};
+    hompack_nf_config config;
+    double x[1] = {0.0};
+    probe p = {.n = 1};
+
+    CHECK_CODE(hompack_nf_init_f(NULL, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, NULL);
+    CHECK_CODE(hompack_nf_init_rho(NULL, 1, 2, curve_rho, NULL, NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, NULL);
+    CHECK_CODE(hompack_nf_solve(NULL, x, NULL, x, &result), HOMPACK_NF_INPUT_ERROR, NULL);
+    /* The result is zeroed, not left with stale values. */
+    CHECK(result.arc_length == 0.0 && result.lambda == 0.0);
+    CHECK(result.nfe == 0 && result.steps == 0);
+    CHECK_CODE(hompack_nf_restart(NULL, x, NULL), HOMPACK_NF_INPUT_ERROR, NULL);
+    CHECK_CODE(hompack_nf_get_config(NULL, &config), HOMPACK_NF_INPUT_ERROR, NULL);
+}
+
+static void test_init_errors(hompack_nf_solver *solver)
+{
+    probe p = {.n = 1, .target = 3.0};
+    double x[1] = {0.0};
+    double a[2] = {0.0, 1.0};
+    hompack_nf_config config;
+
+    /* A new solver has a message and is not initialized. */
+    CHECK(hompack_nf_message(solver)[0] != '\0');
+    CHECK_CODE(hompack_nf_get_config(solver, &config), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x, NULL, x, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "not been initialized") != NULL);
+
+    /* Curve tracking goes through init_rho. */
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_CURVE_TRACK, 1, linear_f, NULL,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "hompack_nf_init_rho") != NULL);
+    CHECK_CODE(hompack_nf_init_f(solver, 42, 1, linear_f, NULL, NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+
+    /* Required callbacks and dimensions. */
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, linear_jac,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`f`") != NULL);
+    CHECK_CODE(hompack_nf_init_rho(solver, 1, 2, NULL, curve_rhojac, NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`rho`") != NULL);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 0, linear_f, NULL,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK_CODE(hompack_nf_init_rho(solver, 1, 0, curve_rho, NULL, NULL, &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+
+    /* A zero-initialized config is rejected; the defaults are not. */
+    memset(&config, 0, sizeof config);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+                                 NULL, &p, &config),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    hompack_nf_config_defaults(&config);
+    CHECK(config.max_steps > 0 && config.ansre > 0.0);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+                                 NULL, &p, &config),
+               HOMPACK_NF_SUCCESS, solver);
+
+    /* A failed reinitialization leaves the solver uninitialized. */
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, NULL, NULL,
+                                 &p, NULL),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x, NULL, x, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "not been initialized") != NULL);
+
+    /* `a` must match the problem type. */
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x, a, x, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`a` must be null") != NULL);
+    CHECK_CODE(hompack_nf_init_rho(solver, 1, 2, curve_rho, NULL, NULL, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x, NULL, x, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`a` must not be null") != NULL);
+
+    /* Null arrays. */
+    CHECK_CODE(hompack_nf_solve(solver, NULL, a, x, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`x0`") != NULL);
+    CHECK_CODE(hompack_nf_solve(solver, x, a, NULL, NULL), HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "`x`") != NULL);
+
+    CHECK(p.f_calls == 0); /* no input error reached a callback */
 }
 
 static void test_zero_find_and_restart(hompack_nf_solver *solver)
 {
-    callback_probe probe = {
-        .target = 3.0,
-        .scale = 0.0,
-        .f_calls = 0,
-        .jac_calls = 0
-    };
+    probe p = {.n = 1, .target = 3.0};
     double initial[1] = {0.0};
     double solution[1] = {-1.0};
-    hompack_nf_callbacks callbacks = {
-        .f = linear_f,
-        .fjac = linear_jac,
-        .rho = NULL,
-        .rhojac = NULL,
-        .data = &probe
-    };
     hompack_nf_config config;
     hompack_nf_result result;
     int code;
-    int restart_count = 0;
+    int restarts = 0;
+    int last_steps;
 
     hompack_nf_config_defaults(&config);
-    assert(config.max_steps > 0);
     config.max_steps = 1;
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
+                                 linear_jac, NULL, &p, &config),
+               HOMPACK_NF_SUCCESS, solver);
 
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config) ==
-           HOMPACK_NF_SUCCESS);
+    code = hompack_nf_solve(solver, initial, NULL, solution, &result);
+    CHECK_CODE(code, HOMPACK_NF_ITER_LIMIT, solver);
+    CHECK(strstr(hompack_nf_message(solver), "Iteration limit") != NULL);
+    CHECK(result.nfe > 0 && result.arc_length > 0.0 && result.steps == 1);
+    last_steps = result.steps;
 
-    code = hompack_nf_solve(
-        solver, initial, 1, NULL, 0, solution, 1, &result);
-    assert(code == HOMPACK_NF_ITER_LIMIT);
-    assert_status(code, &result, solver);
-    assert(result.nfe > 0);
-    assert(result.arc_length > 0.0);
-
-    while (code == HOMPACK_NF_ITER_LIMIT && restart_count < 100) {
-        code = hompack_nf_restart(solver, solution, 1, &result);
-        restart_count++;
+    while (code == HOMPACK_NF_ITER_LIMIT && restarts < 100) {
+        code = hompack_nf_restart(solver, solution, &result);
+        restarts++;
+        CHECK(result.steps > last_steps); /* the count continues across restarts */
+        last_steps = result.steps;
     }
 
-    assert(code == HOMPACK_NF_SUCCESS);
-    assert_status(code, &result, solver);
-    assert(fabs(solution[0] - probe.target) < 1.0e-8);
-    assert(fabs(result.lambda - 1.0) < 1.0e-10);
-    assert(probe.f_calls > 0);
-    assert(probe.jac_calls > 0);
+    CHECK_CODE(code, HOMPACK_NF_SUCCESS, solver);
+    CHECK(fabs(solution[0] - p.target) < 1.0e-8);
+    CHECK(fabs(result.lambda - 1.0) < 1.0e-10);
+    CHECK(p.f_calls > 0 && p.jac_calls > 0 && !p.bad_size);
+
+    /* solve can be called only once per initialization. */
+    CHECK_CODE(hompack_nf_solve(solver, initial, NULL, solution, &result),
+               HOMPACK_NF_INPUT_ERROR, solver);
+}
+
+static void test_tolerance_increase(hompack_nf_solver *solver)
+{
+    probe p = {.n = 1, .target = 1.0};
+    double x[1] = {0.0};
+    hompack_nf_config config;
+    hompack_nf_config in_effect;
+    char message[512];
+
+    hompack_nf_config_defaults(&config);
+    config.arcre = config.arcae = config.ansre = config.ansae = 0.5 * DBL_EPSILON;
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
+                                 linear_jac, NULL, &p, &config),
+               HOMPACK_NF_SUCCESS, solver);
+
+    /* x aliases x0. */
+    CHECK_CODE(hompack_nf_solve(solver, x, NULL, x, NULL), HOMPACK_NF_TOL_INCREASED, solver);
+
+    /* get_config reports the increased tolerances, and does not change the message. */
+    snprintf(message, sizeof message, "%s", hompack_nf_message(solver));
+    CHECK_CODE(hompack_nf_get_config(solver, &in_effect), HOMPACK_NF_SUCCESS, solver);
+    CHECK(strcmp(message, hompack_nf_message(solver)) == 0);
+    CHECK(in_effect.ansre > config.ansre);
+    CHECK(in_effect.arcre > config.arcre);
+    CHECK(in_effect.max_steps == config.max_steps);
+    /* Defaults substituted for the nonpositive step-size parameters are visible too. */
+    CHECK(in_effect.hmax > 0.0 && in_effect.p > 0.0);
+
+    /* The solve can be restarted. Whether it then converges with the increased tolerances
+       depends on the problem, so only check that the restart was accepted and ran. */
+    p.f_calls = 0;
+    CHECK(hompack_nf_restart(solver, x, NULL) != HOMPACK_NF_INPUT_ERROR);
+    CHECK(p.f_calls > 0);
 }
 
 static void test_finite_difference_jacobian(hompack_nf_solver *solver)
 {
-    /* A null Jacobian callback selects forward finite differences. */
-    callback_probe probe = {
-        .target = 3.0,
-        .scale = 0.0,
-        .f_calls = 0,
-        .jac_calls = 0
-    };
+    probe p = {.n = 1, .target = 3.0};
     double initial[1] = {0.0};
     double solution[1] = {-1.0};
-    hompack_nf_callbacks callbacks = {
-        .f = linear_f,
-        .fjac = NULL,
-        .rho = NULL,
-        .rhojac = NULL,
-        .data = &probe
-    };
     hompack_nf_result result;
 
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL) ==
-           HOMPACK_NF_SUCCESS);
-    assert(hompack_nf_solve(
-               solver, initial, 1, NULL, 0, solution, 1, &result) ==
-           HOMPACK_NF_SUCCESS);
-    assert(fabs(solution[0] - probe.target) < 1.0e-7);
-    assert(fabs(result.lambda - 1.0) < 1.0e-10);
-    assert(probe.f_calls > 0);
-    assert(probe.jac_calls == 0);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, initial, NULL, solution, &result),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK(fabs(solution[0] - p.target) < 1.0e-7);
+    CHECK(fabs(result.lambda - 1.0) < 1.0e-10);
+    CHECK(p.f_calls > 0 && p.jac_calls == 0 && !p.bad_size);
 }
 
-static void test_fixed_point_reinitialization(hompack_nf_solver *solver)
+static void test_fixed_point(hompack_nf_solver *solver)
 {
-    callback_probe probe = {
-        .target = 0.25,
-        .scale = 0.0,
-        .f_calls = 0,
-        .jac_calls = 0
-    };
+    probe p = {.n = 1, .target = 0.25};
     double initial[1] = {0.0};
     double solution[1] = {0.0};
-    hompack_nf_callbacks callbacks = {
-        .f = fixed_f,
-        .fjac = fixed_jac,
-        .rho = NULL,
-        .rhojac = NULL,
-        .data = &probe
-    };
-    hompack_nf_result result;
 
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_FIX_POINT, 1, 0, &callbacks, NULL) ==
-           HOMPACK_NF_SUCCESS);
-    assert(hompack_nf_solve(
-               solver, initial, 1, NULL, 0, solution, 1, &result) ==
-           HOMPACK_NF_SUCCESS);
-    assert(fabs(solution[0] - probe.target) < 1.0e-8);
-    assert(probe.f_calls > 0);
-    assert(probe.jac_calls > 0);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_FIX_POINT, 1, fixed_f, fixed_jac,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, initial, NULL, solution, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK(fabs(solution[0] - p.target) < 1.0e-8);
+    CHECK(p.f_calls > 0 && p.jac_calls > 0 && !p.bad_size);
 }
 
-static void test_curve_tracking_and_errors(hompack_nf_solver *solver)
+static void test_column_major_jacobian(hompack_nf_solver *solver)
 {
-    callback_probe probe = {
-        .target = 0.0,
-        .scale = 2.0,
-        .f_calls = 0,
-        .jac_calls = 0
-    };
-    double parameters[2] = {1.0, 3.0};
-    double initial[1] = {parameters[0]};
-    double solution[1] = {-1.0};
-    hompack_nf_callbacks callbacks = {
-        .f = NULL,
-        .fjac = NULL,
-        .rho = curve_rho,
-        .rhojac = curve_rhojac,
-        .data = &probe
-    };
-    hompack_nf_result result;
-    hompack_nf_status status;
+    /* A transposed Jacobian would make the tracking fail or converge elsewhere. */
+    for (int analytic = 0; analytic <= 1; analytic++) {
+        probe p = {.n = 2};
+        double initial[2] = {0.0, 0.0};
+        double solution[2] = {-1.0, -1.0};
 
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_CURVE_TRACK, 1, 2, &callbacks, NULL) ==
-           HOMPACK_NF_SUCCESS);
-    assert(hompack_nf_solve(
-               solver, initial, 1, parameters, 2, solution, 1, &result) ==
-           HOMPACK_NF_SUCCESS);
-    assert(fabs(solution[0] - (parameters[0] + probe.scale * parameters[1])) <
-           1.0e-8);
-    assert(probe.f_calls > 0);
-    assert(probe.jac_calls > 0);
-
-    assert(hompack_nf_solve(
-               solver, initial, 0, parameters, 2, solution, 1, &result) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
-    assert(strstr(result.status.message, "x0") != NULL);
-    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
-    assert(status.code == HOMPACK_NF_INPUT_ERROR);
-
-    assert(hompack_nf_restart(solver, solution, 1, &result) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+        CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, affine_f,
+                                     analytic ? affine_jac : NULL, NULL, &p, NULL),
+                   HOMPACK_NF_SUCCESS, solver);
+        CHECK_CODE(hompack_nf_solve(solver, initial, NULL, solution, NULL),
+                   HOMPACK_NF_SUCCESS, solver);
+        CHECK(fabs(solution[0] - 1.0) < 1.0e-7);
+        CHECK(fabs(solution[1] - 2.0) < 1.0e-7);
+        CHECK(!p.bad_size);
+        CHECK(analytic ? p.jac_calls > 0 : p.jac_calls == 0);
+    }
 }
 
-static void test_null_and_failed_init(hompack_nf_solver *solver)
+static void test_curve_tracking(hompack_nf_solver *solver)
 {
-    hompack_nf_result result;
-    hompack_nf_status status;
-    hompack_nf_callbacks callbacks = {0};
-    callback_probe probe = {.target = 3.0};
-    double x[1] = {0.0};
+    for (int analytic = 0; analytic <= 1; analytic++) {
+        probe p = {.n = 1, .dima = 2, .scale = 2.0};
+        double a[2] = {1.0, 3.0};
+        double initial[1] = {a[0]};
+        double solution[1] = {-1.0};
+        hompack_nf_result result;
 
-    /* A null handle is reported through the result, which must not stay untouched. */
-    result.status.code = HOMPACK_NF_NONE;
-    assert(hompack_nf_solve(NULL, x, 1, NULL, 0, x, 1, &result) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
-    result.status.code = HOMPACK_NF_NONE;
-    assert(hompack_nf_restart(NULL, x, 1, &result) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
+        CHECK_CODE(hompack_nf_init_rho(solver, 1, 2, curve_rho,
+                                       analytic ? curve_rhojac : NULL, NULL, &p, NULL),
+                   HOMPACK_NF_SUCCESS, solver);
+        CHECK_CODE(hompack_nf_solve(solver, initial, a, solution, &result),
+                   HOMPACK_NF_SUCCESS, solver);
+        CHECK(fabs(solution[0] - (a[0] + p.scale * a[1])) < 1.0e-7);
+        CHECK(fabs(result.lambda - 1.0) < 1.0e-10);
+        CHECK(p.f_calls > 0 && !p.bad_size);
+        CHECK(analytic ? p.jac_calls > 0 : p.jac_calls == 0);
 
-    /* A failed initialize leaves the solver uninitialized, also when the failure
-       is detected before the Fortran layer is reached (null callbacks). */
-    callbacks.f = linear_f;
-    callbacks.fjac = linear_jac;
-    callbacks.data = &probe;
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL) ==
-           HOMPACK_NF_SUCCESS);
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, NULL, NULL) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(hompack_nf_solve(solver, x, 1, NULL, 0, x, 1, &result) ==
-           HOMPACK_NF_INPUT_ERROR);
-    assert(strstr(result.status.message, "not been initialized") != NULL);
-    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
+        /* The solve ended successfully, so it cannot be restarted. */
+        CHECK_CODE(hompack_nf_restart(solver, solution, &result), HOMPACK_NF_INPUT_ERROR,
+                   solver);
+        CHECK(result.nfe == 0);
+    }
 }
 
 static void test_monitor(hompack_nf_solver *solver)
 {
-    callback_probe probe = {.target = 2.0};
-    hompack_nf_callbacks callbacks = {
-        .f = linear_f,
-        .fjac = linear_jac,
-        .monitor = progress_monitor,
-        .data = &probe
-    };
+    probe p = {.n = 1, .target = 2.0};
     hompack_nf_result result;
     double x0[1] = {0.0};
     double solution[1] = {-1.0};
-    int code;
 
     /* The monitor sees every step, with consistent and consecutive progress data. */
-    code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
-    assert(code == HOMPACK_NF_SUCCESS);
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
-    assert(code == HOMPACK_NF_SUCCESS);
-    assert(probe.monitor_calls > 0);
-    assert(!probe.bad_progress);
-    assert(probe.last_nfe <= result.nfe);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 progress_monitor, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x0, NULL, solution, &result), HOMPACK_NF_SUCCESS,
+               solver);
+    CHECK(p.monitor_calls > 0 && p.monitor_calls == result.steps);
+    CHECK(!p.bad_progress);
+    CHECK(p.last_nfe <= result.nfe);
     /* The last tracked step crosses lambda = 1; the solution is then found by root-finding. */
-    assert(probe.last_lambda >= 1.0);
+    CHECK(p.last_lambda >= 1.0);
 
     /* A nonzero return stops the solve at the current point. */
-    memset(&probe, 0, sizeof probe);
-    probe.target = 2.0;
-    probe.stop_at = 1;
-    code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
-    assert(code == HOMPACK_NF_SUCCESS);
-    solution[0] = -1.0;
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
-    assert_status(code, &result, solver);
-    assert(code == HOMPACK_NF_STOPPED);
-    assert(probe.monitor_calls == 1); /* not called after the stop */
-    assert(isfinite(solution[0]));
-    assert(solution[0] == probe.last_x);
-    assert(result.lambda == probe.last_lambda);
+    memset(&p, 0, sizeof p);
+    p.n = 1;
+    p.target = 2.0;
+    p.stop_at = 1;
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 progress_monitor, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x0, NULL, solution, &result), HOMPACK_NF_STOPPED,
+               solver);
+    CHECK(strstr(hompack_nf_message(solver), "Stopped") != NULL);
+    CHECK(p.monitor_calls == 1); /* not called after the stop */
+    CHECK(solution[0] == p.last_x);
+    CHECK(result.lambda == p.last_lambda);
 
-    /* A stopped solve cannot be resumed. */
-    code = hompack_nf_restart(solver, solution, 1, &result);
-    assert(code == HOMPACK_NF_INPUT_ERROR);
+    /* A stopped solve cannot be restarted. */
+    CHECK_CODE(hompack_nf_restart(solver, solution, &result), HOMPACK_NF_INPUT_ERROR, solver);
 }
 
 static void test_callback_errors(hompack_nf_solver *solver)
@@ -372,111 +484,112 @@ static void test_callback_errors(hompack_nf_solver *solver)
     /* kind: 0 = f, 1 = fjac, 2 = rho, 3 = rhojac */
     for (int kind = 0; kind < 4; kind++) {
         for (int fail_at = 1; fail_at <= 3; fail_at += 2) {
-            callback_probe probe = {.target = 2.0, .scale = 1.0};
-            hompack_nf_callbacks callbacks = {.data = &probe};
-            hompack_nf_result result;
+            int curve = kind >= 2;
+            probe p = {.n = 1, .dima = curve ? 2 : 0, .target = 2.0, .scale = 1.0};
             double a[2] = {0.0, 1.0};
             double x0[1] = {0.0};
             double solution[1] = {-1.0};
-            int curve = kind >= 2;
-            int problem = curve ? HOMPACK_PROBLEM_CURVE_TRACK
-                                : HOMPACK_PROBLEM_ZERO_FIND;
-            int code;
 
-            if (curve) {
-                callbacks.rho = curve_rho;
-                callbacks.rhojac = curve_rhojac;
-            } else {
-                callbacks.f = linear_f;
-                callbacks.fjac = linear_jac;
-            }
             if (kind % 2 == 0) {
-                probe.fail_f_at = fail_at;
+                p.fail_f_at = fail_at;
             } else {
-                probe.fail_jac_at = fail_at;
+                p.fail_jac_at = fail_at;
             }
-
-            code = hompack_nf_initialize(
-                solver, problem, 1, curve ? 2 : 0, &callbacks, NULL);
-            assert(code == HOMPACK_NF_SUCCESS);
-            code = hompack_nf_solve(
-                solver, x0, 1, curve ? a : NULL, curve ? 2 : 0, solution, 1,
-                &result);
-            assert_status(code, &result, solver);
-            assert(code == HOMPACK_NF_CALLBACK_ERROR);
-            assert(result.status.code == HOMPACK_NF_CALLBACK_ERROR);
+            if (curve) {
+                CHECK_CODE(hompack_nf_init_rho(solver, 1, 2, curve_rho, curve_rhojac, NULL,
+                                               &p, NULL),
+                           HOMPACK_NF_SUCCESS, solver);
+            } else {
+                CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
+                                             linear_jac, NULL, &p, NULL),
+                           HOMPACK_NF_SUCCESS, solver);
+            }
+            CHECK_CODE(hompack_nf_solve(solver, x0, curve ? a : NULL, solution, NULL),
+                       HOMPACK_NF_CALLBACK_ERROR, solver);
+            CHECK(strstr(hompack_nf_message(solver), "callback") != NULL);
 
             /* No callback is called after the one that failed. */
-            if (kind % 2 == 0) {
-                assert(probe.f_calls == fail_at);
-            } else {
-                assert(probe.jac_calls == fail_at);
-            }
+            CHECK(kind % 2 == 0 ? p.f_calls == fail_at : p.jac_calls == fail_at);
 
-            /* The solve cannot be resumed. */
-            code = hompack_nf_restart(solver, solution, 1, &result);
-            assert(code == HOMPACK_NF_INPUT_ERROR);
+            /* The solve cannot be restarted. */
+            CHECK_CODE(hompack_nf_restart(solver, solution, NULL), HOMPACK_NF_INPUT_ERROR,
+                       solver);
         }
     }
 }
 
 static void test_non_finite_inputs(hompack_nf_solver *solver)
 {
-    callback_probe probe = {.target = 2.0};
-    hompack_nf_callbacks callbacks = {
-        .f = linear_f,
-        .fjac = linear_jac,
-        .data = &probe
-    };
+    probe p = {.n = 1, .target = 2.0};
     hompack_nf_config config;
     double x0[1] = {NAN};
     double solution[1] = {-1.0};
     hompack_nf_result result;
-    int code;
 
     hompack_nf_config_defaults(&config);
     config.ansre = NAN;
-    code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, &config);
-    assert(code == HOMPACK_NF_INPUT_ERROR);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 NULL, &p, &config),
+               HOMPACK_NF_INPUT_ERROR, solver);
 
-    code = hompack_nf_initialize(
-        solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &callbacks, NULL);
-    assert(code == HOMPACK_NF_SUCCESS);
-    code = hompack_nf_solve(solver, x0, 1, NULL, 0, solution, 1, &result);
-    assert(code == HOMPACK_NF_INPUT_ERROR);
-    assert(result.status.code == HOMPACK_NF_INPUT_ERROR);
-    assert(strstr(result.status.message, "finite") != NULL);
-    assert(solution[0] == -1.0);
-    assert(probe.f_calls == 0);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 NULL, &p, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, x0, NULL, solution, &result), HOMPACK_NF_INPUT_ERROR,
+               solver);
+    CHECK(strstr(hompack_nf_message(solver), "finite") != NULL);
+    CHECK(solution[0] == -1.0); /* untouched on an input error */
+    CHECK(p.f_calls == 0);
+}
+
+static void test_independent_solvers(void)
+{
+    /* Two handles keep separate callbacks, data and state. */
+    hompack_nf_solver *s1 = hompack_nf_create();
+    hompack_nf_solver *s2 = hompack_nf_create();
+    probe p1 = {.n = 1, .target = 5.0};
+    probe p2 = {.n = 1, .target = -7.0};
+    double x0[1] = {0.0};
+    double x1[1], x2[1];
+
+    CHECK(s1 != NULL && s2 != NULL);
+    CHECK_CODE(hompack_nf_init_f(s1, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 NULL, &p1, NULL),
+               HOMPACK_NF_SUCCESS, s1);
+    CHECK_CODE(hompack_nf_init_f(s2, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
+                                 &p2, NULL),
+               HOMPACK_NF_SUCCESS, s2);
+    CHECK_CODE(hompack_nf_solve(s2, x0, NULL, x2, NULL), HOMPACK_NF_SUCCESS, s2);
+    CHECK_CODE(hompack_nf_solve(s1, x0, NULL, x1, NULL), HOMPACK_NF_SUCCESS, s1);
+    CHECK(fabs(x1[0] - p1.target) < 1.0e-8);
+    CHECK(fabs(x2[0] - p2.target) < 1.0e-7);
+    CHECK(p1.jac_calls > 0 && p2.jac_calls == 0);
+    hompack_nf_destroy(s1);
+    hompack_nf_destroy(s2);
 }
 
 int main(void)
 {
-    hompack_nf_solver *solver = hompack_nf_create();
-    hompack_nf_callbacks missing_callbacks = {0};
-    hompack_nf_status status;
+    hompack_nf_solver *solver;
 
-    assert(solver != NULL);
-    assert(hompack_nf_initialize(
-               solver, HOMPACK_PROBLEM_ZERO_FIND, 1, 0, &missing_callbacks,
-               NULL) == HOMPACK_NF_INPUT_ERROR);
-    assert(hompack_nf_get_status(solver, &status) == HOMPACK_NF_SUCCESS);
-    assert(status.code == HOMPACK_NF_INPUT_ERROR);
-    assert(status.message[0] != '\0');
+    test_library_info();
+    test_null_handle();
 
-    test_null_and_failed_init(solver);
+    solver = hompack_nf_create();
+    CHECK(solver != NULL);
+    test_init_errors(solver);
     test_zero_find_and_restart(solver);
+    test_tolerance_increase(solver);
     test_finite_difference_jacobian(solver);
-    test_fixed_point_reinitialization(solver);
-    test_curve_tracking_and_errors(solver);
+    test_fixed_point(solver);
+    test_column_major_jacobian(solver);
+    test_curve_tracking(solver);
     test_monitor(solver);
-    test_non_finite_inputs(solver);
     test_callback_errors(solver);
-
+    test_non_finite_inputs(solver);
     hompack_nf_destroy(solver);
-    hompack_nf_destroy(NULL);
-    hompack_nf_config_defaults(NULL);
+
+    test_independent_solvers();
 
     puts("All nf C API tests passed.");
     return 0;

@@ -35,32 +35,30 @@ contains
       probe%scale = one
    end subroutine reset_callback_probe
 
-   subroutine brown_f(x, v, ierr, data)
+   subroutine brown_f(n, x, v, ierr, data)
    !! Evaluate Brown's almost-linear zero-finding function.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      integer :: n
-
-      n = size(x)
       v(1) = product(x) - one
       v(2:n) = sum(x) - real(n + 1, kind=dp) + x(2:n)
       ierr = 0
    end subroutine brown_f
 
-   subroutine brown_fjac(x, jac, ierr, data)
+   subroutine brown_fjac(n, x, jac, ierr, data)
    !! Evaluate the Jacobian of Brown's function.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: jac(:, :)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
-      integer :: j, k, n
+      integer :: j, k
       real(dp) :: prod
 
-      n = size(x)
       jac = one
       do k = 1, n
          prod = one
@@ -76,10 +74,11 @@ contains
       ierr = 0
    end subroutine brown_fjac
 
-   subroutine fixed_point_f(x, v, ierr, data)
+   subroutine fixed_point_f(n, x, v, ierr, data)
    !! Evaluate the reusable fixed-point test map.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -87,26 +86,28 @@ contains
       ierr = 0
    end subroutine fixed_point_f
 
-   subroutine fixed_point_fjac(x, jac, ierr, data)
+   subroutine fixed_point_fjac(n, x, jac, ierr, data)
    !! Evaluate the fixed-point map Jacobian.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: jac(:, :)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       integer :: k
 
       jac = zero
-      do k = 1, size(x)
+      do k = 1, n
          jac(k, k) = fixed_point_solution
       end do
       ierr = 0
    end subroutine fixed_point_fjac
 
-   subroutine linear_zero_f(x, v, ierr, data)
+   subroutine linear_zero_f(n, x, v, ierr, data)
    !! Evaluate a scaled simple linear zero-finding function.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -114,28 +115,31 @@ contains
       ierr = 0
    end subroutine linear_zero_f
 
-   subroutine linear_zero_fjac(x, jac, ierr, data)
+   subroutine linear_zero_fjac(n, x, jac, ierr, data)
    !! Evaluate the linear zero-finding Jacobian.
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: jac(:, :)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
       integer :: k
 
       jac = zero
-      do k = 1, size(x)
+      do k = 1, n
          jac(k, k) = one
       end do
       ierr = 0
    end subroutine linear_zero_fjac
 
-   subroutine curve_rho(a, lambda, x, v, ierr, data)
+   subroutine curve_rho(n, dima, a, lambda, x, v, ierr, data)
    !! Evaluate a linear general homotopy and count callback use.
-      real(dp), intent(in) :: a(:)
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
       real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: v(:)
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -153,12 +157,14 @@ contains
       ierr = 0
    end subroutine curve_rho
 
-   subroutine curve_rhojac(a, lambda, x, jac, ierr, data)
+   subroutine curve_rhojac(n, dima, a, lambda, x, jac, ierr, data)
    !! Evaluate the general homotopy Jacobian and count callback use.
-      real(dp), intent(in) :: a(:)
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
       real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(:)
-      real(dp), intent(out) :: jac(:, :)
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
       integer, intent(out) :: ierr
       type(c_ptr), value :: data
 
@@ -175,7 +181,7 @@ contains
 
       jac = zero
       jac(:, 1) = -scale*a(2)
-      do k = 1, size(x)
+      do k = 1, n
          jac(k, k + 1) = one
       end do
       ierr = 0

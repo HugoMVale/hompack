@@ -28,6 +28,40 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
    integer, parameter, public :: HOMPACK_NF_STOPPED = 11
 
+   integer, parameter :: NF_STATUS_UNKNOWN = 12
+      !! Row of [[NF_STATUS_TEXT]] and [[NF_STATUS_LEVEL]] used for unknown status codes.
+   integer, parameter, public :: NF_STATUS_TEXT_LEN = 160
+      !! Length of the entries of [[NF_STATUS_TEXT]].
+   integer, parameter, public :: NF_MESSAGE_LEN = 512
+      !! Length of the message returned by `nf_status%message()`.
+
+   character(len=NF_STATUS_TEXT_LEN), parameter, public :: &
+      NF_STATUS_TEXT(HOMPACK_NF_NONE:NF_STATUS_UNKNOWN) = [character(len=NF_STATUS_TEXT_LEN) :: &
+      "No operation has been performed.", &
+      "Successful completion.", &
+      "Requested tolerances cannot be achieved; tolerances have been increased and the &
+      &routine may be called again.", &
+      "Iteration limit reached; call again to continue.", &
+      "Jacobian matrix lost full rank.", &
+      "Tracking algorithm lost the zero curve and is not making progress; the tolerances &
+      &`arc?e` and `ans?e` were too lenient. Retry with smaller tolerances.", &
+      "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too stringent.", &
+      "Invalid input parameters.", &
+      "Memory allocation failed.", &
+      "A user callback returned a nonzero error flag.", &
+      "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in HOMPACK.", &
+      "Stopped by the user: the `monitor` callback returned a nonzero flag.", &
+      "Unknown status."]
+      !! Generic description of each status code, indexed by code. The last entry is used for
+      !! unknown codes.
+
+   character(len=7), parameter :: NF_STATUS_LEVEL(HOMPACK_NF_NONE:NF_STATUS_UNKNOWN) = &
+                                  [character(len=7) :: "INFO", "INFO", "WARNING", "WARNING", &
+                                                        "ERROR", "ERROR", "ERROR", "ERROR", &
+                                                        "ERROR", "ERROR", "ERROR", "WARNING", &
+                                                        "ERROR"]
+      !! Log level of each status code, indexed by code.
+
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
       integer :: code = HOMPACK_NF_NONE
@@ -162,6 +196,8 @@ module hompack_nf
          !! Final value of the independent variable \(x\) at the solution.
       integer :: nfe = 0
          !! Number of homotopy/Jacobian evaluations.
+      integer :: steps = 0
+         !! Cumulative number of steps taken along the zero curve, across restarts.
       type(nf_status) :: status
          !! Status.
    end type
@@ -395,6 +431,7 @@ contains
       result%lambda = self%state%y(1)
       result%x = self%state%y(2:n + 1)
       result%nfe = self%state%nfe
+      result%steps = self%state%steps
       result%status%code = iflag
 
    end function nf_solver_solve
@@ -443,6 +480,7 @@ contains
       result%lambda = self%state%y(1)
       result%x = self%state%y(2:n + 1)
       result%nfe = self%state%nfe
+      result%steps = self%state%steps
       result%status%code = iflag
 
    end function nf_solver_restart
@@ -674,7 +712,7 @@ contains
          state%steps = state%steps + 1
          stop_requested = .false.
          if (associated(callbacks%monitor)) then
-            call callbacks%monitor(state%steps, state%nfe, state%s, state%y(1), &
+            call callbacks%monitor(n, state%steps, state%nfe, state%s, state%y(1), &
                                    state%y(2:np1), ierr, callbacks%data)
             stop_requested = (ierr /= 0)
          end if
@@ -1143,17 +1181,17 @@ contains
          !! `rholen = ||rho(a, lambda, x)||`. Otherwise the value is unchanged.
       integer, intent(in) :: n
          !! Problem dimension.
-      real(dp), intent(in) :: y(:)
+      real(dp), intent(in), contiguous :: y(:)
          !! Current point on the homotopy zero curve. `Shape: (n+1)`.
          !! Contains `(lambda, x)`.
-      real(dp), intent(out) :: yp(:)
+      real(dp), intent(out), contiguous :: yp(:)
          !! Unit tangent vector to the zero curve at `y`. `Shape: (n+1)`.
          !! Represents `dy/ds`, where `s` is arc length along the zero curve.
-      real(dp), intent(in) :: ypold(:)
+      real(dp), intent(in), contiguous :: ypold(:)
          !! Unit tangent vector at the previous point on the zero curve. `Shape: (n+1)`.
          !! Used to determine a consistent orientation for the newly computed tangent
          !! vector.
-      real(dp), intent(in) :: a(:)
+      real(dp), intent(in), contiguous :: a(:)
          !! Parameter vector used in the homotopy map.
       integer, intent(inout) :: nfe
          !! Number of homotopy/Jacobian evaluations performed.
@@ -1172,17 +1210,17 @@ contains
          !! * `NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument.
          !! * `NF_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration not
          !!   completed.
-      real(dp), intent(inout) :: qr(:, :)
+      real(dp), intent(inout), contiguous :: qr(:, :)
          !! Workspace containing the Jacobian matrix and its QR factorization.
          !! `Shape: (n, n+2)`.
-      real(dp), intent(inout) :: alpha(:)
+      real(dp), intent(inout), contiguous :: alpha(:)
          !! Workspace array used during QR factorization and related linear algebra
          !! operations. `Shape: (3*n+3)`.
-      real(dp), intent(out) :: tz(:)
+      real(dp), intent(out), contiguous :: tz(:)
          !! Newton correction vector. `Shape: (n+1)`.
          !! Equal to the negative pseudoinverse of the homotopy Jacobian applied to the
          !! homotopy residual.
-      integer, intent(inout) :: pivot(:)
+      integer, intent(inout), contiguous :: pivot(:)
          !! Pivot indices produced by the QR factorization. `Shape: (n+1)`.
 
       real(dp) :: lambda, sigma, ypnorm
@@ -1198,21 +1236,22 @@ contains
       if (iflag == HOMPACK_PROBLEM_CURVE_TRACK) then
 
          ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
-         call callbacks%rho(a, lambda, y(2:np1), qr(:, np2), ierr, callbacks%data)
+         call callbacks%rho(n, size(a), a, lambda, y(2:np1), qr(:, np2), ierr, callbacks%data)
          if (ierr /= 0) then
             iflag = HOMPACK_NF_CALLBACK_ERROR
             return
          end if
 
          if (associated(callbacks%rhojac)) then
-            call callbacks%rhojac(a, lambda, y(2:np1), qr(:, 1:np1), ierr, callbacks%data)
+            call callbacks%rhojac(n, size(a), a, lambda, y(2:np1), qr(:, 1:np1), ierr, &
+                                  callbacks%data)
             if (ierr /= 0) then
                iflag = HOMPACK_NF_CALLBACK_ERROR
                return
             end if
          else
-            call fdjac_rho(callbacks%rho, a, lambda, y(2:np1), qr(:, np2), qr(:, 1:np1), &
-                           ierr, callbacks%data)
+            call fdjac_rho(callbacks%rho, n, size(a), a, lambda, y(2:np1), qr(:, np2), &
+                           qr(:, 1:np1), ierr, callbacks%data)
             if (ierr /= 0) then
                iflag = HOMPACK_NF_CALLBACK_ERROR
                return
@@ -1221,7 +1260,7 @@ contains
 
       else
 
-         call callbacks%f(y(2:np1), tz(1:n), ierr, callbacks%data)
+         call callbacks%f(n, y(2:np1), tz(1:n), ierr, callbacks%data)
          if (ierr /= 0) then
             iflag = HOMPACK_NF_CALLBACK_ERROR
             return
@@ -1239,13 +1278,13 @@ contains
 
          ! Columns 2 to n+1 of QR: first df(x)/dx, then the homotopy jacobian
          if (associated(callbacks%fjac)) then
-            call callbacks%fjac(y(2:np1), qr(:, 2:np1), ierr, callbacks%data)
+            call callbacks%fjac(n, y(2:np1), qr(:, 2:np1), ierr, callbacks%data)
             if (ierr /= 0) then
                iflag = HOMPACK_NF_CALLBACK_ERROR
                return
             end if
          else
-            call fdjac_f(callbacks%f, y(2:np1), tz(1:n), qr(:, 2:np1), ierr, callbacks%data)
+            call fdjac_f(callbacks%f, n, y(2:np1), tz(1:n), qr(:, 2:np1), ierr, callbacks%data)
             if (ierr /= 0) then
                iflag = HOMPACK_NF_CALLBACK_ERROR
                return
@@ -1442,61 +1481,38 @@ contains
 
    end function nf_status_ok
 
-   character(len=256) pure function nf_status_message(self) result(result)
+   pure function nf_status_message(self) result(result)
    !! This function returns the message associated with the status object.
 
       class(nf_status), intent(in) :: self
          !! Status object.
+      character(len=NF_MESSAGE_LEN) :: result
 
-      character(len=16) :: log_level
-      character(len=256) :: text
+      character(len=:), allocatable :: text
 
-      select case (self%code)
-      case (HOMPACK_NF_SUCCESS)
-         log_level = "INFO"
-         text = "Successful completion."
-      case (HOMPACK_NF_TOL_INCREASED)
-         log_level = "WARNING"
-         text = "Requested tolerances cannot be achieved; tolerances have been increased and the routine may be called again."
-      case (HOMPACK_NF_ITER_LIMIT)
-         log_level = "WARNING"
-         text = "Iteration limit reached; call again to continue."
-      case (HOMPACK_NF_RANK_LOSS)
-         log_level = "ERROR"
-         text = "Jacobian matrix lost full rank."
-      case (HOMPACK_NF_LOST_CURVE)
-         log_level = "ERROR"
-         text = "Tracking algorithm lost the zero curve and is not making progress; the &
-         &tolerances `arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."
-      case (HOMPACK_NF_NEWTON_FAILED)
-         log_level = "ERROR"
-         text = "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too stringent."
-      case (HOMPACK_NF_INPUT_ERROR)
-         log_level = "ERROR"
-         text = "Invalid input parameters."
-      case (HOMPACK_NF_CALLBACK_ERROR)
-         log_level = "ERROR"
-         text = "A user callback returned a nonzero error flag."
-      case (HOMPACK_NF_STOPPED)
-         log_level = "WARNING"
-         text = "Stopped by the user: the `monitor` callback returned a nonzero flag."
-      case (HOMPACK_NF_MEMORY_ERROR)
-         log_level = "ERROR"
-         text = "Memory allocation failed."
-      case (HOMPACK_NF_INTERNAL_ERROR)
-         log_level = "ERROR"
-         text = "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in HOMPACK."
-      case default
-         log_level = "ERROR"
-         text = "Unknown status."
-      end select
-
+      text = trim(NF_STATUS_TEXT(nf_status_index(self%code)))
       if (len_trim(self%text) > 0) then
-         text = trim(text)//" "//trim(self%text)
+         text = text//" "//trim(self%text)
       end if
 
-      result = "["//trim(log_level)//", `"//trim(self%source)//"`] "//trim(text)
+      result = "["//trim(NF_STATUS_LEVEL(nf_status_index(self%code)))//", `"// &
+               trim(self%source)//"`] "//text
 
    end function nf_status_message
+
+   elemental integer function nf_status_index(code) result(index)
+   !! This function maps a status code to its row in [[NF_STATUS_TEXT]] and
+   !! [[NF_STATUS_LEVEL]]. Unknown codes map to the last row.
+
+      integer, intent(in) :: code
+         !! Status code.
+
+      if (code >= HOMPACK_NF_NONE .and. code < NF_STATUS_UNKNOWN) then
+         index = code
+      else
+         index = NF_STATUS_UNKNOWN
+      end if
+
+   end function nf_status_index
 
 end module hompack_nf

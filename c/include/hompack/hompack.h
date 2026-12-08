@@ -1,8 +1,6 @@
 #ifndef HOMPACK_H
 #define HOMPACK_H
 
-#include <stddef.h>
-
 #ifdef __cplusplus
 #define HOMPACK_EXTERN extern "C"
 #else
@@ -10,14 +8,23 @@
 #endif
 
 /**
- * @brief Problem types supported by the normal-flow solver.
+ * @brief Version of the C ABI declared in this header.
+ *
+ * It changes whenever a function signature, a struct layout or an enumeration value changes.
+ * Bindings that mirror the declarations (for example, Python's `ctypes`) should compare it
+ * with hompack_abi_version() before calling anything else.
+ */
+#define HOMPACK_ABI_VERSION 1
+
+/**
+ * @brief Problem types supported by the solvers.
  */
 enum hompack_problem_type {
-    /** Solve a fixed-point equation. */
+    /** Solve a fixed-point equation `f(x) = x`. */
     HOMPACK_PROBLEM_FIX_POINT = 0,
-    /** Solve a zero-finding equation. */
+    /** Solve a zero-finding equation `f(x) = 0`. */
     HOMPACK_PROBLEM_ZERO_FIND = -1,
-    /** Track a general homotopy curve. */
+    /** Track a zero curve of a general homotopy `rho(a, lambda, x) = 0`. */
     HOMPACK_PROBLEM_CURVE_TRACK = -2
 };
 
@@ -29,9 +36,9 @@ enum hompack_nf_status_code {
     HOMPACK_NF_NONE = 0,
     /** The operation completed successfully. */
     HOMPACK_NF_SUCCESS = 1,
-    /** Requested tolerances were increased before returning. */
+    /** Requested tolerances were increased before returning; the solve can be restarted. */
     HOMPACK_NF_TOL_INCREASED = 2,
-    /** The configured iteration limit was reached. */
+    /** The configured iteration limit was reached; the solve can be restarted. */
     HOMPACK_NF_ITER_LIMIT = 3,
     /** The Jacobian lost full rank. */
     HOMPACK_NF_RANK_LOSS = 4,
@@ -51,35 +58,63 @@ enum hompack_nf_status_code {
     HOMPACK_NF_STOPPED = 11
 };
 
-/**
- * @brief Evaluate the function for a fixed-point or zero-finding problem.
- * @return 0 on success. Any nonzero value aborts the solve, which then returns
- * `HOMPACK_NF_CALLBACK_ERROR`.
+/*
+ * Callbacks
+ * ---------
+ * All arrays are caller-allocated by the library and contiguous. Matrices are stored in
+ * column-major (Fortran) order with leading dimension `n`. Each callback returns 0 on
+ * success, or any nonzero value to abort the solve, which then returns
+ * `HOMPACK_NF_CALLBACK_ERROR` (or `HOMPACK_NF_STOPPED` for the monitor). A callback must not
+ * let an exception, `longjmp` or other non-local exit propagate through the library, and
+ * must not call any `hompack_nf_*` function on the solver that is calling it.
  */
-typedef int (*hompack_nf_f_callback)(
+
+/**
+ * @brief Evaluate the function of a fixed-point or zero-finding problem.
+ *
+ * @param n    `==>` Problem dimension.
+ * @param x    `==>` Independent variable, `n` values.
+ * @param v    `<==` Function value `f(x)`, `n` values.
+ * @param data `==>` User data pointer given at initialization.
+ * @return 0 on success, nonzero to abort the solve.
+ */
+typedef int (*hompack_nf_f_fn)(
+    int n,
     const double* x,
     double* v,
     void* data);
 
 /**
- * @brief Evaluate the full function Jacobian.
+ * @brief Evaluate the Jacobian of `f`.
  *
- * `jac` points to an `n` by `n` matrix stored in column-major (Fortran) order with leading
- * dimension `n`: `jac[i + j*n]` is the derivative of `f[i]` with respect to `x[j]`.
- * @return 0 on success. Any nonzero value aborts the solve, which then returns
- * `HOMPACK_NF_CALLBACK_ERROR`.
+ * @param n    `==>` Problem dimension.
+ * @param x    `==>` Independent variable, `n` values.
+ * @param jac  `<==` `n` by `n` matrix: `jac[i + j*n]` is the derivative of `f[i]` with
+ *                   respect to `x[j]`.
+ * @param data `==>` User data pointer given at initialization.
+ * @return 0 on success, nonzero to abort the solve.
  */
-typedef int (*hompack_nf_fjac_callback)(
+typedef int (*hompack_nf_fjac_fn)(
+    int n,
     const double* x,
     double* jac,
     void* data);
 
 /**
- * @brief Evaluate a general homotopy function.
- * @return 0 on success. Any nonzero value aborts the solve, which then returns
- * `HOMPACK_NF_CALLBACK_ERROR`.
+ * @brief Evaluate a general homotopy function `rho(a, lambda, x)`.
+ *
+ * @param n      `==>` Problem dimension.
+ * @param dima   `==>` Dimension of the parameter vector `a`.
+ * @param a      `==>` Parameter vector, `dima` values.
+ * @param lambda `==>` Homotopy parameter.
+ * @param x      `==>` Independent variable, `n` values.
+ * @param v      `<==` Homotopy function value, `n` values.
+ * @param data   `==>` User data pointer given at initialization.
+ * @return 0 on success, nonzero to abort the solve.
  */
-typedef int (*hompack_nf_rho_callback)(
+typedef int (*hompack_nf_rho_fn)(
+    int n,
+    int dima,
     const double* a,
     double lambda,
     const double* x,
@@ -87,16 +122,22 @@ typedef int (*hompack_nf_rho_callback)(
     void* data);
 
 /**
- * @brief Evaluate the full general homotopy Jacobian.
+ * @brief Evaluate the Jacobian of `rho` with respect to `(lambda, x)`.
  *
- * `jac` points to an `n` by `n + 1` matrix stored in column-major (Fortran) order with
- * leading dimension `n`. Column 0 (`jac[i]`) is the derivative of `rho[i]` with respect to
- * `lambda`, and column `j + 1` (`jac[i + (j + 1)*n]`) is the derivative with respect to
- * `x[j]`.
- * @return 0 on success. Any nonzero value aborts the solve, which then returns
- * `HOMPACK_NF_CALLBACK_ERROR`.
+ * @param n      `==>` Problem dimension.
+ * @param dima   `==>` Dimension of the parameter vector `a`.
+ * @param a      `==>` Parameter vector, `dima` values.
+ * @param lambda `==>` Homotopy parameter.
+ * @param x      `==>` Independent variable, `n` values.
+ * @param jac    `<==` `n` by `n + 1` matrix. Column 0 (`jac[i]`) is the derivative of
+ *                     `rho[i]` with respect to `lambda`, and column `j + 1`
+ *                     (`jac[i + (j + 1)*n]`) is the derivative with respect to `x[j]`.
+ * @param data   `==>` User data pointer given at initialization.
+ * @return 0 on success, nonzero to abort the solve.
  */
-typedef int (*hompack_nf_rhojac_callback)(
+typedef int (*hompack_nf_rhojac_fn)(
+    int n,
+    int dima,
     const double* a,
     double lambda,
     const double* x,
@@ -109,20 +150,22 @@ typedef int (*hompack_nf_rhojac_callback)(
  * Called after every step taken along the curve, including a step that failed. The last
  * step taken before convergence crosses `lambda = 1`, so the last reported `lambda` can
  * exceed 1; the solution at `lambda = 1` is then computed by root-finding and is not
- * reported. It is returned by the solve.
+ * reported here.
  *
- * @param step   `==>` Cumulative number of steps taken along the curve, starting at 1.
- *                     The count continues across restarts.
+ * @param n      `==>` Problem dimension.
+ * @param step   `==>` Cumulative number of steps taken along the curve, starting at 1. The
+ *                     count continues across restarts.
  * @param nfe    `==>` Number of homotopy/Jacobian evaluations performed so far.
  * @param s      `==>` Arc length of the curve followed so far.
  * @param lambda `==>` Current value of the homotopy parameter.
  * @param x      `==>` Current value of the independent variable, `n` values.
- * @param data   `==>` User data pointer from `hompack_nf_callbacks`.
+ * @param data   `==>` User data pointer given at initialization.
  * @return 0 to continue. Any nonzero value stops the solve, which then returns
  * `HOMPACK_NF_STOPPED` with the current point as the result. A stopped solve cannot be
- * resumed with `hompack_nf_restart()`.
+ * restarted.
  */
-typedef int (*hompack_nf_monitor_callback)(
+typedef int (*hompack_nf_monitor_fn)(
+    int n,
     int step,
     int nfe,
     double s,
@@ -132,56 +175,48 @@ typedef int (*hompack_nf_monitor_callback)(
 
 /**
  * @brief Opaque normal-flow solver handle.
+ *
+ * Distinct handles are independent and can be used concurrently from different threads. A
+ * single handle must not be used by two threads at the same time.
  */
 typedef struct hompack_nf_solver hompack_nf_solver;
 
 /**
- * @brief User callbacks and callback data for a normal-flow solver.
- */
-typedef struct hompack_nf_callbacks {
-    /** Function callback for fixed-point and zero-finding problems. */
-    hompack_nf_f_callback f;
-    /** Function Jacobian callback for fixed-point and zero-finding problems. */
-    hompack_nf_fjac_callback fjac;
-    /** Homotopy callback for curve-tracking problems. */
-    hompack_nf_rho_callback rho;
-    /** Homotopy Jacobian callback for curve-tracking problems. */
-    hompack_nf_rhojac_callback rhojac;
-    /** Optional progress monitor, called after every step. May be null. */
-    hompack_nf_monitor_callback monitor;
-    /** User data forwarded unchanged to every callback. */
-    void* data;
-} hompack_nf_callbacks;
-
-/**
  * @brief Configuration for the normal-flow solver.
+ *
+ * Populate it with hompack_nf_config_defaults() and change only the fields of interest. The
+ * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive.
  */
 typedef struct hompack_nf_config {
-    /** Relative error tolerance for normal-flow curve tracking. */
+    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansre)`. */
     double arcre;
-    /** Absolute error tolerance for normal-flow curve tracking. */
+    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansae)`. */
     double arcae;
-    /** Relative error tolerance for the final solution. */
+    /** Relative error tolerance for the final solution; must be positive. */
     double ansre;
-    /** Absolute error tolerance for the final solution. */
+    /** Absolute error tolerance for the final solution; must be nonnegative. */
     double ansae;
-    /** Curvature threshold used to switch tolerances. */
+    /** Curvature above which the tolerances are switched to `ansre` and `ansae`. */
     double cursw;
-    /** Step-size control parameters. */
-    double sspar[8];
-    /** Maximum number of tracking steps. */
+    /** Ideal contraction factor of the Newton iteration; nonpositive: 0.5. */
+    double lideal;
+    /** Ideal residual reduction factor of the Newton iteration; nonpositive: 0.01. */
+    double rideal;
+    /** Ideal distance factor of the Newton iteration; nonpositive: 0.5. */
+    double dideal;
+    /** Minimum step size; nonpositive: `(sqrt(n + 1) + 4)*epsilon`. */
+    double hmin;
+    /** Maximum step size; nonpositive: 1. */
+    double hmax;
+    /** Minimum step-size reduction factor; nonpositive: 0.1. */
+    double bmin;
+    /** Maximum step-size expansion factor; nonpositive: 3. */
+    double bmax;
+    /** Assumed operating order of the step-size estimate; nonpositive: 2. */
+    double p;
+    /** Maximum number of tracking steps per solve or restart. */
     int max_steps;
 } hompack_nf_config;
-
-/**
- * @brief Status information for the most recent operation.
- */
-typedef struct hompack_nf_status {
-    /** One of the `hompack_nf_status_code` values. */
-    int code;
-    /** NUL-terminated diagnostic message. */
-    char message[512];
-} hompack_nf_status;
 
 /**
  * @brief Result metadata returned by solve and restart operations.
@@ -193,25 +228,36 @@ typedef struct hompack_nf_result {
     double lambda;
     /** Number of homotopy/Jacobian evaluations. */
     int nfe;
-    /** Operation status and diagnostic message. */
-    hompack_nf_status status;
+    /** Cumulative number of steps taken along the curve, across restarts. */
+    int steps;
 } hompack_nf_result;
+
+/**
+ * @brief Return the ABI version of the library; compare with `HOMPACK_ABI_VERSION`.
+ */
+HOMPACK_EXTERN int hompack_abi_version(
+    void);
+
+/**
+ * @brief Return a static description of a status code.
+ *
+ * @param code `==>` One of the `hompack_nf_status_code` values. Unknown codes are allowed.
+ * @return NUL-terminated string with static storage duration; never null.
+ */
+HOMPACK_EXTERN const char* hompack_nf_status_string(
+    int code);
 
 /**
  * @brief Create an uninitialized solver object.
  *
- * The returned object must be released with hompack_nf_destroy().
- * A null pointer is returned when allocation fails.
- *
- * @return Opaque solver handle, or `NULL` when allocation fails.
+ * @return Opaque solver handle, or `NULL` when allocation fails. Release it with
+ * hompack_nf_destroy().
  */
 HOMPACK_EXTERN hompack_nf_solver* hompack_nf_create(
     void);
 
 /**
- * @brief Release a solver object and all its Fortran-owned state.
- *
- * A null pointer is allowed.
+ * @brief Release a solver object and all its state. A null pointer is allowed.
  *
  * @param solver `==>` Opaque solver handle.
  */
@@ -219,7 +265,7 @@ HOMPACK_EXTERN void hompack_nf_destroy(
     hompack_nf_solver* solver);
 
 /**
- * @brief Populate a configuration with the Fortran object-interface defaults.
+ * @brief Populate a configuration with the default values. A null pointer is allowed.
  *
  * @param config `<==` Configuration populated with default values.
  */
@@ -227,103 +273,131 @@ HOMPACK_EXTERN void hompack_nf_config_defaults(
     hompack_nf_config* config);
 
 /**
- * @brief Initialize or reinitialize a solver.
+ * @brief Initialize or reinitialize a solver for a fixed-point or zero-finding problem.
  *
- * Fixed-point and zero-finding problems require `f`. Curve tracking requires `rho` and
- * a positive `dima`. The Jacobian callbacks `fjac` and `rhojac` are optional: if the
- * one needed by the problem type is null, the Jacobian is approximated by forward finite
- * differences (accuracy of about `sqrt(epsilon)`, at a cost of `n` or `n + 1` extra
- * evaluations of `f` or `rho` per Jacobian). Unused callback pointers may be null.
- * The callback data pointer is forwarded unchanged to every callback.
+ * `f` is required. `fjac` is optional: if null, the Jacobian is approximated by forward
+ * finite differences (accuracy of about `sqrt(epsilon)`, at a cost of `n` extra evaluations
+ * of `f` per Jacobian). `monitor` is optional.
  *
- * The Jacobian callbacks fill the whole matrix in a single call, in column-major (Fortran)
- * order with leading dimension `n`. See hompack_nf_fjac_callback and
- * hompack_nf_rhojac_callback.
- *
- * The callback and user-data lifetimes must cover every call to solve or restart.
- * A null config selects the object interface defaults. A config must be populated with
- * hompack_nf_config_defaults() first: a zero-initialized config is rejected, because its
- * tolerances and `max_steps` are zero. A failed call leaves the solver uninitialized.
- *
- * The solver must not be used from inside its own callbacks: calling any `hompack_nf_*`
- * function on the same handle, including hompack_nf_destroy(), is undefined behavior.
+ * The callbacks and `data` must stay valid until the solver is destroyed or reinitialized.
+ * A failed call leaves the solver uninitialized.
  *
  * @param solver       `<=>` Opaque solver handle.
- * @param problem_type `==>` One of the `hompack_problem_type` values.
- * @param n            `==>` Problem dimension.
- * @param dima         `==>` Parameter-vector dimension for curve tracking.
- * @param callbacks    `==>` User callbacks and callback data.
- * @param config       `==>` Optional solver configuration, or `NULL` for defaults.
+ * @param problem_type `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+ * @param n            `==>` Problem dimension, at least 1.
+ * @param f            `==>` Function callback.
+ * @param fjac         `==>` Optional Jacobian callback, or `NULL`.
+ * @param monitor      `==>` Optional progress monitor, or `NULL`.
+ * @param data         `==>` User data forwarded unchanged to every callback.
+ * @param config       `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_nf_status_code` values.
  */
-HOMPACK_EXTERN int hompack_nf_initialize(
+HOMPACK_EXTERN int hompack_nf_init_f(
     hompack_nf_solver* solver,
     int problem_type,
     int n,
-    int dima,
-    const hompack_nf_callbacks* callbacks,
+    hompack_nf_f_fn f,
+    hompack_nf_fjac_fn fjac,
+    hompack_nf_monitor_fn monitor,
+    void* data,
     const hompack_nf_config* config);
 
 /**
- * @brief Solve an initialized problem.
+ * @brief Initialize or reinitialize a solver for tracking the zero curve of a homotopy.
  *
- * `x0` and `x` must contain exactly `n` elements. For curve tracking, `a` must contain
- * exactly `dima` elements. For the other problem types, `a` must be null and have
- * length zero. On completion, `x` receives result.x and result is optional.
+ * `rho` is required. `rhojac` is optional: if null, the Jacobian is approximated by forward
+ * finite differences (`n + 1` extra evaluations of `rho` per Jacobian). `monitor` is
+ * optional.
  *
- * @param solver     `<=>` Opaque solver handle.
- * @param x0         `==>` Initial point containing `x0_length` values.
- * @param x0_length  `==>` Number of values in `x0`; must equal `n`.
- * @param a          `==>` Optional parameter vector containing `a_length` values.
- * @param a_length   `==>` Number of values in `a`.
- * @param x          `<==` Solution buffer containing `x_length` values.
- * @param x_length   `==>` Number of values in `x`; must equal `n`.
- * @param result     `<==` Optional result metadata, or `NULL`.
+ * The callbacks and `data` must stay valid until the solver is destroyed or reinitialized.
+ * A failed call leaves the solver uninitialized.
+ *
+ * @param solver  `<=>` Opaque solver handle.
+ * @param n       `==>` Problem dimension, at least 1.
+ * @param dima    `==>` Dimension of the parameter vector `a`, at least 1.
+ * @param rho     `==>` Homotopy callback.
+ * @param rhojac  `==>` Optional homotopy Jacobian callback, or `NULL`.
+ * @param monitor `==>` Optional progress monitor, or `NULL`.
+ * @param data    `==>` User data forwarded unchanged to every callback.
+ * @param config  `==>` Optional configuration, or `NULL` for the defaults.
+ *
+ * @return One of the `hompack_nf_status_code` values.
+ */
+HOMPACK_EXTERN int hompack_nf_init_rho(
+    hompack_nf_solver* solver,
+    int n,
+    int dima,
+    hompack_nf_rho_fn rho,
+    hompack_nf_rhojac_fn rhojac,
+    hompack_nf_monitor_fn monitor,
+    void* data,
+    const hompack_nf_config* config);
+
+/**
+ * @brief Solve an initialized problem. Can be called once after each initialization.
+ *
+ * Array sizes are not checked: `x0` and `x` must hold `n` values and, for curve tracking,
+ * `a` must hold `dima` values. `x` may alias `x0`. On an input error, `x` is left untouched.
+ *
+ * @param solver `<=>` Opaque solver handle.
+ * @param x0     `==>` Initial point: the starting point for fixed-point and zero-finding
+ *                     problems, or the solution at `lambda = 0` for curve tracking.
+ * @param a      `==>` Parameter vector for curve tracking; must be `NULL` otherwise.
+ * @param x      `<==` Final value of the independent variable.
+ * @param result `<==` Optional result metadata, or `NULL`. Zeroed on an input error.
  *
  * @return One of the `hompack_nf_status_code` values.
  */
 HOMPACK_EXTERN int hompack_nf_solve(
     hompack_nf_solver* solver,
     const double* x0,
-    size_t x0_length,
     const double* a,
-    size_t a_length,
     double* x,
-    size_t x_length,
     hompack_nf_result* result);
 
 /**
  * @brief Continue a solve that ended with `HOMPACK_NF_TOL_INCREASED` or
  * `HOMPACK_NF_ITER_LIMIT`.
  *
- * `x` must contain exactly `n` elements and is replaced with the updated result.
- * `result` is optional.
- *
- * @param solver    `<=>` Opaque solver handle.
- * @param x         `<==` Solution buffer containing `x_length` values.
- * @param x_length  `==>` Number of values in `x`; must equal `n`.
- * @param result    `<==` Optional result metadata, or `NULL`.
+ * @param solver `<=>` Opaque solver handle.
+ * @param x      `<==` Final value of the independent variable, `n` values.
+ * @param result `<==` Optional result metadata, or `NULL`. Zeroed on an input error.
  *
  * @return One of the `hompack_nf_status_code` values.
  */
 HOMPACK_EXTERN int hompack_nf_restart(
     hompack_nf_solver* solver,
     double* x,
-    size_t x_length,
     hompack_nf_result* result);
 
 /**
- * @brief Copy the most recent operation status into a C status object.
+ * @brief Copy the configuration currently in effect.
  *
- * @param solver  `==>` Opaque solver handle.
- * @param status  `<==` Status information.
+ * After a solve or restart, it reflects the values used internally, including tolerances
+ * increased by the solver (`HOMPACK_NF_TOL_INCREASED`) and defaults substituted for
+ * nonpositive inputs. Does not change the status message.
  *
- * @return `HOMPACK_NF_SUCCESS` if the status was copied. The status of the most recent
- * operation is in `status->code`. `HOMPACK_NF_INPUT_ERROR` if `solver` or `status` is null.
+ * @param solver `==>` Opaque solver handle.
+ * @param config `<==` Configuration in effect.
+ *
+ * @return `HOMPACK_NF_SUCCESS`, or `HOMPACK_NF_INPUT_ERROR` if `solver` or `config` is null
+ * or the solver is not initialized.
  */
-HOMPACK_EXTERN int hompack_nf_get_status(
+HOMPACK_EXTERN int hompack_nf_get_config(
     const hompack_nf_solver* solver,
-    hompack_nf_status* status);
+    hompack_nf_config* config);
+
+/**
+ * @brief Return the message of the most recent operation on a solver.
+ *
+ * The string is owned by the solver and is overwritten by the next create, init, solve or
+ * restart call on it; copy it to keep it. Queries do not change it.
+ *
+ * @param solver `==>` Opaque solver handle. A null handle returns a static message.
+ * @return NUL-terminated string; never null.
+ */
+HOMPACK_EXTERN const char* hompack_nf_message(
+    const hompack_nf_solver* solver);
 
 #endif
