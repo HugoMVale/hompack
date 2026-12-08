@@ -27,16 +27,13 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_CALLBACK_ERROR = 9
    integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
    integer, parameter, public :: HOMPACK_NF_STOPPED = 11
+   integer, parameter         :: HOMPACK_NF_STATUS_UNKNOWN = 12
 
-   integer, parameter :: NF_STATUS_UNKNOWN = 12
-      !! Row of [[NF_STATUS_TEXT]] and [[NF_STATUS_LEVEL]] used for unknown status codes.
    integer, parameter, public :: NF_STATUS_TEXT_LEN = 160
-      !! Length of the entries of [[NF_STATUS_TEXT]].
    integer, parameter, public :: NF_MESSAGE_LEN = 512
-      !! Length of the message returned by `nf_status%message()`.
 
    character(len=NF_STATUS_TEXT_LEN), parameter, public :: &
-      NF_STATUS_TEXT(HOMPACK_NF_NONE:NF_STATUS_UNKNOWN) = [character(len=NF_STATUS_TEXT_LEN) :: &
+      NF_STATUS_TEXT(HOMPACK_NF_NONE:HOMPACK_NF_STATUS_UNKNOWN) = [character(len=NF_STATUS_TEXT_LEN) :: &
       "No operation has been performed.", &
       "Successful completion.", &
       "Requested tolerances cannot be achieved; tolerances have been increased and the &
@@ -55,11 +52,12 @@ module hompack_nf
       !! Generic description of each status code, indexed by code. The last entry is used for
       !! unknown codes.
 
-   character(len=7), parameter :: NF_STATUS_LEVEL(HOMPACK_NF_NONE:NF_STATUS_UNKNOWN) = &
-                                  [character(len=7) :: "INFO", "INFO", "WARNING", "WARNING", &
-                                                        "ERROR", "ERROR", "ERROR", "ERROR", &
-                                                        "ERROR", "ERROR", "ERROR", "WARNING", &
-                                                        "ERROR"]
+   character(len=7), &
+      parameter :: NF_STATUS_LEVEL(HOMPACK_NF_NONE:HOMPACK_NF_STATUS_UNKNOWN) = &
+                   [character(len=7) :: "INFO", "INFO", "WARNING", "WARNING", &
+                                         "ERROR", "ERROR", "ERROR", "ERROR", &
+                                         "ERROR", "ERROR", "ERROR", "WARNING", &
+                                         "ERROR"]
       !! Log level of each status code, indexed by code.
 
    type :: nf_status
@@ -1507,10 +1505,10 @@ contains
       integer, intent(in) :: code
          !! Status code.
 
-      if (code >= HOMPACK_NF_NONE .and. code < NF_STATUS_UNKNOWN) then
+      if (code >= HOMPACK_NF_NONE .and. code < HOMPACK_NF_STATUS_UNKNOWN) then
          index = code
       else
-         index = NF_STATUS_UNKNOWN
+         index = HOMPACK_NF_STATUS_UNKNOWN
       end if
 
    end function nf_status_index
