@@ -10,7 +10,7 @@ module hompack_nf
    implicit none
    private
 
-   public :: nf_status, nf_state, nf_config, nf_result, nf_solver
+   public :: nf_status, nf_state, sspar_t, nf_config, nf_result, nf_solver
    public :: hompack_f_callbacks
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
@@ -147,6 +147,26 @@ module hompack_nf
       procedure :: alloc => alloc_state
    end type
 
+   type :: sspar_t
+   !! Step-size control parameters for [[nf_solver]].
+      real(dp) :: lideal = zero
+         !! Ideal contraction factor of the Newton iteration.
+      real(dp) :: rideal = zero
+         !! Ideal residual reduction factor.
+      real(dp) :: dideal = zero
+         !! Ideal distance factor.
+      real(dp) :: hmin = zero
+         !! Minimum step size.
+      real(dp) :: hmax = zero
+         !! Maximum step size.
+      real(dp) :: bmin = zero
+         !! Minimum step-size reduction factor.
+      real(dp) :: bmax = zero
+         !! Maximum step-size expansion factor.
+      real(dp) :: p = zero
+         !! Assumed operating order of the step-size estimate.
+   end type
+
    type :: nf_config
    !! Container to hold the configuration for a call to [[nf_solver]].
       real(dp) :: arcre = zero
@@ -163,10 +183,8 @@ module hompack_nf
          !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
          !! tolerances for the normal-flow iteration are switched from `arcre` and `arcae` to
          !! the finer tolerances `ansre` and `ansae`, respectively.
-      real(dp), dimension(8) :: sspar = zero
-         !! Step-size control parameters:
-         !! `(lideal, rideal, dideal, hmin, hmax, bmin, bmax, p)`.
-         !! Elements that are nonpositive on input are replaced by default values.
+      type(sspar_t) :: sspar
+         !! Step-size control parameters. Nonpositive components are replaced by defaults.
       integer :: max_steps = 1000
          !! Maximum number of steps allowed in the main loop.
    end type
@@ -297,8 +315,11 @@ contains
       end if
 
       ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite([config_%arcre, config_%arcae, config_%ansre, &
-                                    config_%ansae, config_%cursw, config_%sspar]))) then
+      if (.not. all(ieee_is_finite( &
+                    [config_%arcre, config_%arcae, config_%ansre, config_%ansae, &
+                     config_%cursw, config_%sspar%lideal, config_%sspar%rideal, &
+                     config_%sspar%dideal, config_%sspar%hmin, config_%sspar%hmax, &
+                     config_%sspar%bmin, config_%sspar%bmax, config_%sspar%p]))) then
          status%code = HOMPACK_NF_INPUT_ERROR
          status%text = "`config.arcre`, `arcae`, `ansre`, `ansae`, `cursw` and `sspar` must be finite."
          return
@@ -661,21 +682,21 @@ contains
 
       associate (sspar => config%sspar)
          ! Ideal contraction factor: ||z[2] - z[1]|| / ||z[1] - z[0]||
-         if (sspar(1) <= zero) sspar(1) = 0.5_dp
+         if (sspar%lideal <= zero) sspar%lideal = 0.5_dp
          ! Ideal residual factor: ||rho(A, z[1])|| / ||rho(a, z[0])||
-         if (sspar(2) <= zero) sspar(2) = 0.01_dp
+         if (sspar%rideal <= zero) sspar%rideal = 0.01_dp
          ! Ideal distance factor: ||z[1] - y|| / ||z[0] - y||
-         if (sspar(3) <= zero) sspar(3) = 0.5_dp
+         if (sspar%dideal <= zero) sspar%dideal = 0.5_dp
          ! Minimum step size 'hmin'
-         if (sspar(4) <= zero) sspar(4) = (sqrt(real(n + 1, dp)) + 4.0_dp)*eps64
+         if (sspar%hmin <= zero) sspar%hmin = (sqrt(real(n + 1, dp)) + 4.0_dp)*eps64
          ! Maximum step size 'hmax'
-         if (sspar(5) <= zero) sspar(5) = one
+         if (sspar%hmax <= zero) sspar%hmax = one
          ! Minimum step size reduction factor 'bmin'
-         if (sspar(6) <= zero) sspar(6) = 0.1_dp
+         if (sspar%bmin <= zero) sspar%bmin = 0.1_dp
          ! Maximum step size expansion factor 'bmax'
-         if (sspar(7) <= zero) sspar(7) = 3.0_dp
+         if (sspar%bmax <= zero) sspar%bmax = 3.0_dp
          ! Assumed operating order 'p'
-         if (sspar(8) <= zero) sspar(8) = 2.0_dp
+         if (sspar%p <= zero) sspar%p = 2.0_dp
       end associate
 
       ! COMMON PART FOR FIRST CALL AND RESTARTS
@@ -929,9 +950,8 @@ contains
          !! State variables for [[fixpnf]].
       type(hompack_f_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
-      real(dp), intent(in) :: sspar(:)
-         !! Step-size control parameters:
-         !! `(lideal, rideal, dideal, hmin, hmax, bmin, bmax, p)`.
+      type(sspar_t), intent(in) :: sspar
+         !! Step-size control parameters.
 
       real(dp), parameter :: twou = 2*eps64, fouru = 4*eps64
       real(dp) :: dcalc, hfail, ht, lcalc, rcalc, rholen, temp
@@ -1129,17 +1149,17 @@ contains
 
          ! Formula for optimal step size
          if (lcalc + rcalc + dcalc == zero) then
-            ht = sspar(7)*state%hold
+            ht = sspar%bmax*state%hold
          else
-            ht = (one/max(lcalc/sspar(1), rcalc/sspar(2), &
-                          dcalc/sspar(3)))**(one/sspar(8))*state%hold
+            ht = (one/max(lcalc/sspar%lideal, rcalc/sspar%rideal, &
+                          dcalc/sspar%dideal))**(one/sspar%p)*state%hold
          end if
 
          ! 'ht' contains the estimated optimal step size. Put it within reasonable bounds
          state%h = min( &
-                   max(ht, sspar(6)*state%hold, sspar(4)), &
-                   sspar(7)*state%hold, &
-                   sspar(5) &
+                   max(ht, sspar%bmin*state%hold, sspar%hmin), &
+                   sspar%bmax*state%hold, &
+                   sspar%hmax &
                    )
 
          if (itnum == 1) then

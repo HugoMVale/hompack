@@ -346,7 +346,7 @@ contains
       config%arcae = 0.5e-4_dp
       config%ansre = 1.0e-10_dp
       config%ansae = 1.0e-10_dp
-      config%sspar(1) = 0.4_dp
+      config%sspar%lideal = 0.4_dp
 
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5, config=config)
       call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Brown initialize")
@@ -365,7 +365,7 @@ contains
                                     "Brown residual")
       call assert_true(result%nfe > 0, "Brown evaluation count is positive")
       call assert_true(result%arc_length > zero, "Brown arc length is positive")
-      call assert_real_close(solver%config%sspar(1), 0.4_dp, zero, zero, &
+      call assert_real_close(solver%config%sspar%lideal, 0.4_dp, zero, zero, &
                              "Custom step parameter preserved")
    end subroutine test_zero_find
 
@@ -554,7 +554,14 @@ contains
                                "Repeated solve endpoint")
       call assert_true(solver%config%arcre > zero, "Default arcre is set")
       call assert_true(solver%config%arcae >= zero, "Default arcae is valid")
-      call assert_true(all(solver%config%sspar > zero), "Default sspar values are set")
+      call assert_true(solver%config%sspar%lideal > zero, "Default lideal is set")
+      call assert_true(solver%config%sspar%rideal > zero, "Default rideal is set")
+      call assert_true(solver%config%sspar%dideal > zero, "Default dideal is set")
+      call assert_true(solver%config%sspar%hmin > zero, "Default hmin is set")
+      call assert_true(solver%config%sspar%hmax > zero, "Default hmax is set")
+      call assert_true(solver%config%sspar%bmin > zero, "Default bmin is set")
+      call assert_true(solver%config%sspar%bmax > zero, "Default bmax is set")
+      call assert_true(solver%config%sspar%p > zero, "Default p is set")
 
       curve_callbacks%rho => curve_rho
       curve_callbacks%rhojac => curve_rhojac
@@ -723,7 +730,7 @@ contains
             case (5)
                config%cursw = bad(i)
             case (6)
-               config%sspar(8) = bad(i)
+               config%sspar%p = bad(i)
             end select
             status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2, &
                                        config=config)

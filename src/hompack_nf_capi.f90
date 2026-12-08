@@ -635,7 +635,14 @@ contains
       config%ansre = c%ansre
       config%ansae = c%ansae
       config%cursw = c%cursw
-      config%sspar = [c%lideal, c%rideal, c%dideal, c%hmin, c%hmax, c%bmin, c%bmax, c%p]
+      config%sspar%lideal = c%lideal
+      config%sspar%rideal = c%rideal
+      config%sspar%dideal = c%dideal
+      config%sspar%hmin = c%hmin
+      config%sspar%hmax = c%hmax
+      config%sspar%bmin = c%bmin
+      config%sspar%bmax = c%bmax
+      config%sspar%p = c%p
       config%max_steps = int(c%max_steps)
    end subroutine config_from_c
 
@@ -648,9 +655,10 @@ contains
       call c_f_pointer(config_ptr, c)
       c = nf_config_c(arcre=config%arcre, arcae=config%arcae, ansre=config%ansre, &
                       ansae=config%ansae, cursw=config%cursw, &
-                      lideal=config%sspar(1), rideal=config%sspar(2), dideal=config%sspar(3), &
-                      hmin=config%sspar(4), hmax=config%sspar(5), bmin=config%sspar(6), &
-                      bmax=config%sspar(7), p=config%sspar(8), &
+                      lideal=config%sspar%lideal, rideal=config%sspar%rideal, &
+                      dideal=config%sspar%dideal, hmin=config%sspar%hmin, &
+                      hmax=config%sspar%hmax, bmin=config%sspar%bmin, &
+                      bmax=config%sspar%bmax, p=config%sspar%p, &
                       max_steps=int(config%max_steps, c_int))
    end subroutine config_to_c
 

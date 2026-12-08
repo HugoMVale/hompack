@@ -339,6 +339,7 @@ static void test_tolerance_increase(hompack_nf_solver *solver)
 
     hompack_nf_config_defaults(&config);
     config.arcre = config.arcae = config.ansre = config.ansae = 0.5 * DBL_EPSILON;
+    config.lideal = 0.4;
     CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
                                  linear_jac, NULL, &p, &config),
                HOMPACK_NF_SUCCESS, solver);
@@ -353,6 +354,7 @@ static void test_tolerance_increase(hompack_nf_solver *solver)
     CHECK(in_effect.ansre > config.ansre);
     CHECK(in_effect.arcre > config.arcre);
     CHECK(in_effect.max_steps == config.max_steps);
+    CHECK(in_effect.lideal == config.lideal);
     /* Defaults substituted for the nonpositive step-size parameters are visible too. */
     CHECK(in_effect.hmax > 0.0 && in_effect.p > 0.0);
 
