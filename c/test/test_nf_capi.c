@@ -147,6 +147,16 @@ static int progress_monitor(int n, int step, int nfe, double s, double lambda,
 static const double M[2][2] = {{2.0, 1.0}, {0.0, 3.0}};
 static const double B[2] = {4.0, 6.0};
 
+static int nan_f(int n, const double *x, double *v, void *data)
+{
+    (void)x;
+    (void)data;
+    for (int i = 0; i < n; i++) {
+        v[i] = NAN;
+    }
+    return 0;
+}
+
 static int affine_f(int n, const double *x, double *v, void *data)
 {
     probe *p = data;
@@ -180,7 +190,7 @@ static void test_library_info(void)
 {
     CHECK(hompack_abi_version() == HOMPACK_ABI_VERSION);
 
-    for (int code = HOMPACK_NF_NONE; code <= HOMPACK_NF_STOPPED; code++) {
+    for (int code = HOMPACK_NF_NONE; code <= HOMPACK_NF_NONFINITE; code++) {
         const char *text = hompack_nf_status_string(code);
         CHECK(text != NULL && text[0] != '\0');
         CHECK(strstr(text, "Unknown") == NULL);
@@ -542,6 +552,37 @@ static void test_non_finite_inputs(hompack_nf_solver *solver)
     CHECK(strstr(hompack_nf_message(solver), "finite") != NULL);
     CHECK(solution[0] == -1.0); /* untouched on an input error */
     CHECK(p.f_calls == 0);
+
+    /* A NaN returned by a callback at the initial point is reported at once. */
+    double start[1] = {0.0};
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, nan_f, NULL, NULL,
+                                 NULL, NULL),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK_CODE(hompack_nf_solve(solver, start, NULL, solution, &result), HOMPACK_NF_NONFINITE,
+               solver);
+    CHECK(result.nfe == 1 && result.steps == 0);
+}
+
+static void test_config_resolution(hompack_nf_solver *solver)
+{
+    hompack_nf_config config;
+    hompack_nf_config effective;
+
+    /* Defaults are substituted at initialization. */
+    hompack_nf_config_defaults(&config);
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 NULL, NULL, &config),
+               HOMPACK_NF_SUCCESS, solver);
+    CHECK(hompack_nf_get_config(solver, &effective) == HOMPACK_NF_SUCCESS);
+    CHECK(effective.arcre > 0.0 && effective.hmax == 1.0 && effective.bmax == 3.0);
+
+    /* Inconsistent step-size parameters are rejected. */
+    config.hmin = 1.0;
+    config.hmax = 1e-3;
+    CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+                                 NULL, NULL, &config),
+               HOMPACK_NF_INPUT_ERROR, solver);
+    CHECK(strstr(hompack_nf_message(solver), "hmin") != NULL);
 }
 
 static void test_independent_solvers(void)
@@ -589,6 +630,7 @@ int main(void)
     test_monitor(solver);
     test_callback_errors(solver);
     test_non_finite_inputs(solver);
+    test_config_resolution(solver);
     hompack_nf_destroy(solver);
 
     test_independent_solvers();

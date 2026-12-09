@@ -51,8 +51,12 @@ one has failed or requested a stop.
   fills `n` by `n + 1`, where column 0 is the derivative with respect to `lambda`.
 - `fjac` and `rhojac` are optional. If null, the Jacobian is approximated by forward finite
   differences, at the cost of `n` (or `n + 1`) extra evaluations of `f` (or `rho`).
-- The `monitor` is called after every step along the curve with the step count, the number
-  of evaluations, the arc length, `lambda` and the current `x`.
+- The `monitor` is called after every accepted step along the curve with the step count, the
+  number of evaluations, the arc length, `lambda` and the current `x`.
+- The arrays passed to a callback are valid only for the duration of the call. Copy what you
+  need to keep; do not write to `x` or `a`.
+- A NaN or Inf in the output of `f`, `rho` or a Jacobian is not an error: the solver reduces
+  the step size to avoid it, and returns `HOMPACK_NF_NONFINITE` if it cannot.
 
 Rules for callback code:
 
@@ -63,6 +67,17 @@ Rules for callback code:
 - The callback functions and `data` must stay valid until the solver is destroyed or
   reinitialized. Bindings that create callback objects dynamically must keep a reference to
   them for that long.
+
+Notes for Python `ctypes` bindings:
+
+- `ctypes` does not propagate an exception raised inside a `CFUNCTYPE` callback: it prints
+  it and returns 0, which the solver reads as success. Wrap every callback body in
+  `try`/`except`, store the exception, return a nonzero value, and re-raise it after
+  `hompack_nf_solve` or `hompack_nf_restart` returns.
+- Arrays received by a callback can be wrapped without copying with
+  `numpy.ctypeslib.as_array(ptr, shape=(n,))`; for a Jacobian with `ncols` columns,
+  `numpy.ctypeslib.as_array(jac, shape=(ncols, n)).T` is a writable `n` by `ncols` view in
+  the expected column-major layout. Such views are subject to the lifetime rule above.
 
 ## Arrays and sizes
 
@@ -78,8 +93,9 @@ of the most recent operation, including the reason for an input error, is return
 next operation on it. `hompack_nf_status_string(code)` returns a static description of any
 status code.
 
-`hompack_nf_get_config` returns the configuration in effect, including tolerances increased by
-the solver and defaults substituted for nonpositive inputs.
+`hompack_nf_get_config` returns the configuration in effect: after initialization, with the
+defaults substituted for nonpositive inputs; after a solve or restart, also with the
+tolerances increased by the solver.
 
 ## Configuration
 

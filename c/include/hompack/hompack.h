@@ -55,18 +55,26 @@ enum hompack_nf_status_code {
     /** A BLAS or LAPACK routine rejected an argument; this is a bug in the library. */
     HOMPACK_NF_INTERNAL_ERROR = 10,
     /** The monitor callback returned a nonzero value; the solve was stopped at the current point. */
-    HOMPACK_NF_STOPPED = 11
+    HOMPACK_NF_STOPPED = 11,
+    /** A callback returned NaN or Inf at the initial point, or at points that could not be
+     *  avoided by reducing the step size. */
+    HOMPACK_NF_NONFINITE = 12
 };
 
 /*
  * Callbacks
  * ---------
- * All arrays are caller-allocated by the library and contiguous. Matrices are stored in
- * column-major (Fortran) order with leading dimension `n`. Each callback returns 0 on
- * success, or any nonzero value to abort the solve, which then returns
- * `HOMPACK_NF_CALLBACK_ERROR` (or `HOMPACK_NF_STOPPED` for the monitor). A callback must not
- * let an exception, `longjmp` or other non-local exit propagate through the library, and
- * must not call any `hompack_nf_*` function on the solver that is calling it.
+ * All arrays are allocated by the library and contiguous. They are valid only for the
+ * duration of the call: a callback must not keep a pointer to them (bindings that wrap them
+ * in views, such as NumPy arrays, must copy what they keep). Input arrays must not be
+ * modified. Matrices are stored in column-major (Fortran) order with leading dimension `n`.
+ *
+ * Each callback returns 0 on success, or any nonzero value to abort the solve, which then
+ * returns `HOMPACK_NF_CALLBACK_ERROR` (or `HOMPACK_NF_STOPPED` for the monitor). Non-finite
+ * outputs (NaN, Inf) are not errors: the solver reduces the step size to avoid them, and
+ * returns `HOMPACK_NF_NONFINITE` if it cannot. A callback must not let an exception,
+ * `longjmp` or other non-local exit propagate through the library, and must not call any
+ * `hompack_nf_*` function on the solver that is calling it.
  */
 
 /**
@@ -147,7 +155,7 @@ typedef int (*hompack_nf_rhojac_fn)(
 /**
  * @brief Monitor the progress of the curve tracking.
  *
- * Called after every step taken along the curve, including a step that failed. The last
+ * Called after every accepted step along the curve; a failed step is not reported. The last
  * step taken before convergence crosses `lambda = 1`, so the last reported `lambda` can
  * exceed 1; the solution at `lambda = 1` is then computed by root-finding and is not
  * reported here.
@@ -185,7 +193,9 @@ typedef struct hompack_nf_solver hompack_nf_solver;
  * @brief Configuration for the normal-flow solver.
  *
  * Populate it with hompack_nf_config_defaults() and change only the fields of interest. The
- * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive.
+ * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive; the
+ * values in effect can be read with hompack_nf_get_config() after initialization. The
+ * step-size parameters must satisfy `hmin <= hmax`, `bmin <= 1` and `bmax >= 1`.
  */
 typedef struct hompack_nf_config {
     /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansre)`. */
@@ -214,7 +224,9 @@ typedef struct hompack_nf_config {
     double bmax;
     /** Assumed operating order of the step-size estimate; nonpositive: 2. */
     double p;
-    /** Maximum number of tracking steps per solve or restart. */
+    /** Maximum number of tracking steps per solve, or per restart after
+     *  `HOMPACK_NF_ITER_LIMIT`. A restart after `HOMPACK_NF_TOL_INCREASED` continues with the
+     *  steps left by the interrupted call. */
     int max_steps;
 } hompack_nf_config;
 
@@ -374,9 +386,9 @@ HOMPACK_EXTERN int hompack_nf_restart(
 /**
  * @brief Copy the configuration currently in effect.
  *
- * After a solve or restart, it reflects the values used internally, including tolerances
- * increased by the solver (`HOMPACK_NF_TOL_INCREASED`) and defaults substituted for
- * nonpositive inputs. Does not change the status message.
+ * After initialization, it reflects the defaults substituted for nonpositive inputs. After a
+ * solve or restart, it also reflects the tolerances increased by the solver
+ * (`HOMPACK_NF_TOL_INCREASED`). Does not change the status message.
  *
  * @param solver `==>` Opaque solver handle.
  * @param config `<==` Configuration in effect.

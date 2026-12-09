@@ -45,7 +45,7 @@ module hompack_nf_capi
       !! NUL-terminated copies of [[NF_STATUS_TEXT]]. Never modified, hence thread-safe.
 
    character(kind=c_char, len=*), parameter :: NULL_HANDLE_TEXT = &
-      "[ERROR, `hompack_nf_message`] Argument `solver` is null."//c_null_char
+                                               "[ERROR, `hompack_nf_message`] Argument `solver` is null."//c_null_char
    character(kind=c_char, len=len(NULL_HANDLE_TEXT)), target :: &
       null_handle_message = NULL_HANDLE_TEXT
       !! Message returned for a null handle. Never modified, hence thread-safe.
