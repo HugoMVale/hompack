@@ -56,6 +56,36 @@ contains
       if (n_mon == stop_mon_at) ierr = 1
    end subroutine recording_monitor
 
+   subroutine nan_f(n, x, v, ierr, data)
+   !! Return NaN everywhere.
+      use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v = ieee_value(one, ieee_quiet_nan)
+      ierr = 0
+   end subroutine nan_f
+
+   subroutine cubic_nan_f(n, x, v, ierr, data)
+   !! Evaluate `x**3 - 1`, which is undefined (NaN) for `x > 0.3`.
+      use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      where (x > 0.3_dp)
+         v = ieee_value(one, ieee_quiet_nan)
+      elsewhere
+         v = x**3 - one
+      end where
+      ierr = 0
+   end subroutine cubic_nan_f
+
    subroutine failing_f(n, x, v, ierr, data)
    !! Evaluate a linear function and fail at call number `fail_f_at`.
       integer, intent(in) :: n
@@ -283,6 +313,7 @@ program test_nf
    call test_callback_errors()
    call test_status_reporting()
    call test_monitor()
+   call test_nonfinite_callbacks()
 
    write (*, "(a)") "All nf object-interface tests passed."
 
@@ -544,6 +575,10 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
                             "Default configuration initialize")
+      call assert_real_close(solver%config%arcre, 0.5_dp*sqrt(solver%config%ansre), &
+                             zero, zero, "Default arcre is set at initialization")
+      call assert_real_close(solver%config%sspar%hmax, one, zero, zero, &
+                             "Default hmax is set at initialization")
 
       first = solver%solve([zero, zero])
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
@@ -649,6 +684,25 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
       call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
                             "Zero curvature switch")
+
+      config = nf_config()
+      config%sspar%hmin = 1.0_dp
+      config%sspar%hmax = 1.0e-3_dp
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      call assert_input_error(status, "nf_solver.initialize", "`config.sspar.hmin`", &
+                              "Minimum step size above maximum")
+
+      config = nf_config()
+      config%sspar%bmin = 2.0_dp
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      call assert_input_error(status, "nf_solver.initialize", "`config.sspar.bmin`", &
+                              "Step-size reduction factor above one")
+
+      config = nf_config()
+      config%sspar%bmax = 0.5_dp
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      call assert_input_error(status, "nf_solver.initialize", "`config.sspar.bmax`", &
+                              "Step-size expansion factor below one")
    end subroutine test_initialize_validation
 
    subroutine test_solve_validation()
@@ -674,6 +728,9 @@ contains
       call assert_input_error(result%status, "nf_solver.solve", "Length of `x0`", &
                               "Wrong x0 length")
       call assert_true(.not. allocated(result%x), "Wrong-length x0 has no result x")
+      result = solver%solve([zero], a=[zero])
+      call assert_input_error(result%status, "nf_solver.solve", "must not be provided", &
+                              "Parameter vector for zero finding")
 
       call reset_callback_probe(probe)
       curve_callbacks%rho => curve_rho
@@ -1095,5 +1152,31 @@ contains
       call assert_true(n_mon > 1, "Monitor continues after restart")
       call assert_true(.not. bad_progress, "Step numbers continue across restart")
    end subroutine test_monitor
+
+   subroutine test_nonfinite_callbacks()
+      !! Verify the handling of non-finite values returned by the callbacks.
+      type(hompack_f_callbacks) :: callbacks
+      type(nf_result) :: result
+      type(nf_solver) :: solver
+      type(nf_status) :: status
+
+      ! At the initial point, a non-finite value cannot be avoided and is reported at once
+      callbacks%f => nan_f
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
+      result = solver%solve([zero, zero])
+      call assert_nf_status(result%status, HOMPACK_NF_NONFINITE, "nf_solver.solve", &
+                            "NaN at the initial point")
+      call assert_integer_equal(result%nfe, 1, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%steps, 0, "No step is taken from a NaN initial point")
+
+      ! Along the curve, the step is reduced, and the last point is where f is still defined
+      callbacks%f => cubic_nan_f
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      result = solver%solve([zero])
+      call assert_nf_status(result%status, HOMPACK_NF_NONFINITE, "nf_solver.solve", &
+                            "NaN along the curve")
+      call assert_true(result%x(1) <= 0.3_dp .and. result%steps > 0, &
+                       "NaN along the curve stops at the last defined point")
+   end subroutine test_nonfinite_callbacks
 
 end program test_nf
