@@ -190,7 +190,7 @@ module hompack_nf
          !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
          !! tolerances for the normal-flow iteration are switched from `arcre` and `arcae` to
          !! the finer tolerances `ansre` and `ansae`, respectively.
-      type(sspar_t) :: sspar
+      type(sspar_t) :: sspar = sspar_t()
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
       integer :: max_steps = 1000
          !! Maximum number of steps allowed in the main loop.
