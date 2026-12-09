@@ -100,21 +100,21 @@ module hompack_nf
 
    type :: nf_state
    !! State variables for [[nf_solver]].
-      real(dp) :: abserr = zero
+      real(dp) :: abserr
          !! Absolute error tolerance.
-      real(dp) :: relerr = zero
+      real(dp) :: relerr
          !! Relative error tolerance.
-      real(dp) :: curtol = zero
+      real(dp) :: curtol
          !! Curvature-based error tolerance.
-      real(dp) :: h = zero
+      real(dp) :: h
          !! Optimal step size for the next step to be attempted by [[stepnf]].
-      real(dp) :: hold = zero
+      real(dp) :: hold
          !! ||yp - ypold|| at the previous step.
-      real(dp) :: s = zero
+      real(dp) :: s
          !! Total arc length of the solution path followed by the algorithm.
-      integer :: problem_type = HOMPACK_PROBLEM_NONE
+      integer :: problem_type
          !! Problem type, set at the start of a solve.
-      integer :: status = HOMPACK_NF_NONE
+      integer :: status
          !! Status of the last call to [[stepnf]], [[rootnf]] or [[tangnf]]:
          !! `HOMPACK_NF_NONE` if no error occurred, otherwise an error code.
       integer :: last_iflag = HOMPACK_NF_NONE
@@ -123,18 +123,18 @@ module hompack_nf
          !! Number of steps still allowed in the main loop of [[fixpnf]].
       integer :: n = 0
          !! Problem dimension.
-      integer :: steps = 0
+      integer :: steps
          !! Cumulative number of steps taken along the zero curve, across restarts.
-      integer :: nfe = 0
+      integer :: nfe
          !! Number of homotopy/Jacobian evaluations performed.
          !! This counter is incremented once for each call to `tangnf`, where the
          !! homotopy map and its Jacobian are assembled and used to compute a tangent
          !! vector and Newton correction.
          !! If the Jacobian is approximated by finite differences, each count also
          !! involves `n` (or `n+1`) extra evaluations of `f` (or `rho`).
-      logical :: start = .true.
+      logical :: start
          !! Flag to indicate the first call to [[stepnf]].
-      logical :: crash = .false.
+      logical :: crash
          !! Flag to indicate that the return state of [[stepnf]] is a crash.
       real(dp), allocatable :: a(:)
          !! Parameter vector \(a\) for curve-tracking problems, or initial point for the
@@ -151,6 +151,7 @@ module hompack_nf
          !! Linear-algebra workspace.
    contains
       procedure :: alloc => nf_state_alloc
+      procedure :: reset => nf_state_reset
    end type
 
    type :: sspar_t
@@ -461,9 +462,9 @@ contains
 
       ! Set the start conditions and call the solver
       if (self%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-         call start_nf(self%state, self%problem_type, x0, a)
+         call self%state%reset(self%problem_type, x0, a)
       else
-         call start_nf(self%state, self%problem_type, x0, x0)
+         call self%state%reset(self%problem_type, x0, x0)
       end if
       self%state%limit = self%config%max_steps
       call fixpnf(self%state, self%callbacks, self%config, iflag)
@@ -530,43 +531,6 @@ contains
       result%status%code = iflag
 
    end function nf_solver_restart
-
-   subroutine start_nf(state, problem_type, x0, a)
-   !! Set the state of [[fixpnf]] to the start conditions of a new solve.
-
-      type(nf_state), intent(inout) :: state
-         !! Preallocated state for [[fixpnf]].
-      integer, intent(in) :: problem_type
-         !! Problem type.
-      real(dp), intent(in) :: x0(:)
-         !! Initial point at \(\lambda=0\), of size `state%n`.
-      real(dp), intent(in) :: a(:)
-         !! Parameter vector of the homotopy, of size `size(state%a)`. For fixed-point and
-         !! zero-finding problems, it is the initial point `x0`.
-
-      state%problem_type = problem_type
-      state%status = HOMPACK_NF_NONE
-      state%abserr = zero
-      state%relerr = zero
-      state%curtol = zero
-      state%h = 0.1_dp
-      state%hold = one
-      state%s = zero
-      state%nfe = 0
-      state%steps = 0
-      state%start = .true.
-      state%crash = .false.
-
-      state%y = zero
-      state%yold = zero
-      state%yp = zero
-      state%ypold = zero
-      state%y(2:) = x0
-      state%yp(1) = one
-      state%ypold(1) = one
-      state%a(:) = a
-
-   end subroutine start_nf
 
    pure subroutine resolve_config(config, n)
    !! Substitute the default values of the optional (nonpositive) parameters of a
@@ -664,7 +628,7 @@ contains
    !! forward finite differences.
 
       type(nf_state), intent(inout) :: state
-         !! State for [[fixpnf]], set to the start conditions by [[start_nf]]. On a restart
+         !! State for [[fixpnf]], set to the start conditions by [[nf_state_reset]]. On a restart
          !! (after `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`), the state left by
          !! the previous call. `state%limit` is the number of steps allowed in this call.
       type(hompack_f_callbacks), intent(in) :: callbacks
@@ -1487,6 +1451,44 @@ contains
       self%n = n
 
    end subroutine nf_state_alloc
+
+   pure subroutine nf_state_reset(self, problem_type, x0, a)
+   !! Reset the scalar and vector fields of [[nf_state]] to the start conditions of a new
+   !! solve. The arrays must have been allocated with `alloc`.
+
+      class(nf_state), intent(inout) :: self
+         !! State object.
+      integer, intent(in) :: problem_type
+         !! Problem type.
+      real(dp), intent(in) :: x0(:)
+         !! Initial point at \(\lambda=0\), of size `self%n`.
+      real(dp), intent(in) :: a(:)
+         !! Parameter vector of the homotopy, of size `size(self%a)`. For fixed-point and
+         !! zero-finding problems, it is the initial point `x0`.
+
+      self%problem_type = problem_type
+      self%status = HOMPACK_NF_NONE
+      self%abserr = zero
+      self%relerr = zero
+      self%curtol = zero
+      self%h = 0.1_dp
+      self%hold = one
+      self%s = zero
+      self%nfe = 0
+      self%steps = 0
+      self%start = .true.
+      self%crash = .false.
+
+      self%y = zero
+      self%yold = zero
+      self%yp = zero
+      self%ypold = zero
+      self%y(2:) = x0
+      self%yp(1) = one
+      self%ypold(1) = one
+      self%a(:) = a
+
+   end subroutine nf_state_reset
 
    logical pure function nf_status_ok(self) result(result)
    !! This function checks if the status code indicates success.
