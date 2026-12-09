@@ -11,8 +11,8 @@ module lapack_interfaces
          import :: dp
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(inout) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(inout) :: a(lda, *)
          integer, intent(inout) :: jpvt(*)
          real(dp), intent(out) :: tau(*)
          real(dp), intent(out) :: work(*)
@@ -24,8 +24,8 @@ module lapack_interfaces
          import :: dp
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(inout) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(inout) :: a(lda, *)
          real(dp), intent(out) :: tau(*)
          real(dp), intent(out) :: work(*)
          integer, intent(out) :: info
@@ -36,8 +36,8 @@ module lapack_interfaces
          import :: dp
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(inout) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(inout) :: a(lda, *)
          real(dp), intent(out) :: tau(*)
          real(dp), intent(out) :: work(*)
          integer, intent(in) :: lwork
@@ -56,10 +56,10 @@ module lapack_interfaces
          character, intent(in) :: uplo
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
-         real(dp), intent(out) :: b(ldb, *)
          integer, intent(in) :: ldb
+         real(dp), intent(in) :: a(lda, *)
+         real(dp), intent(out) :: b(ldb, *)
       end subroutine dlacpy
 
       pure subroutine dlaic1(job, j, x, sest, w, gamma, sestpr, s, c)
@@ -102,11 +102,11 @@ module lapack_interfaces
          character, intent(in) :: side
          integer, intent(in) :: m
          integer, intent(in) :: n
+         integer, intent(in) :: ldc
          real(dp), intent(in) :: v(*)
          integer, intent(in) :: incv
          real(dp), intent(in) :: tau
          real(dp), intent(inout) :: c(ldc, *)
-         integer, intent(in) :: ldc
          real(dp), intent(out) :: work(*)
       end subroutine dlarf
 
@@ -116,11 +116,11 @@ module lapack_interfaces
          character, intent(in) :: side
          integer, intent(in) :: m
          integer, intent(in) :: n
+         integer, intent(in) :: ldc
          real(dp), intent(in) :: v(*)
          integer, intent(in) :: incv
          real(dp), intent(in) :: tau
          real(dp), intent(inout) :: c(ldc, *)
-         integer, intent(in) :: ldc
          real(dp), intent(out) :: work(*)
       end subroutine dlarf1f
 
@@ -134,14 +134,14 @@ module lapack_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(in) :: v(ldv, *)
          integer, intent(in) :: ldv
-         real(dp), intent(in) :: t(ldt, *)
          integer, intent(in) :: ldt
-         real(dp), intent(inout) :: c(ldc, *)
          integer, intent(in) :: ldc
-         real(dp), intent(out) :: work(ldwork, *)
          integer, intent(in) :: ldwork
+         real(dp), intent(in) :: v(ldv, *)
+         real(dp), intent(in) :: t(ldt, *)
+         real(dp), intent(inout) :: c(ldc, *)
+         real(dp), intent(out) :: work(ldwork, *)
       end subroutine dlarfb
 
       pure subroutine dlarfg(n, alpha, x, incx, tau)
@@ -161,11 +161,11 @@ module lapack_interfaces
          character, intent(in) :: storev
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(in) :: v(ldv, *)
          integer, intent(in) :: ldv
+         integer, intent(in) :: ldt
+         real(dp), intent(in) :: v(ldv, *)
          real(dp), intent(in) :: tau(*)
          real(dp), intent(out) :: t(ldt, *)
-         integer, intent(in) :: ldt
       end subroutine dlarft
 
       subroutine dorg2r(m, n, k, a, lda, tau, work, info)
@@ -174,8 +174,8 @@ module lapack_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(inout) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(inout) :: a(lda, *)
          real(dp), intent(in) :: tau(*)
          real(dp), intent(out) :: work(*)
          integer, intent(out) :: info
@@ -187,8 +187,8 @@ module lapack_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(inout) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(inout) :: a(lda, *)
          real(dp), intent(in) :: tau(*)
          real(dp), intent(out) :: work(*)
          integer, intent(in) :: lwork
@@ -203,11 +203,11 @@ module lapack_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         integer, intent(in) :: ldc
+         real(dp), intent(in) :: a(lda, *)
          real(dp), intent(in) :: tau(*)
          real(dp), intent(inout) :: c(ldc, *)
-         integer, intent(in) :: ldc
          real(dp), intent(out) :: work(*)
          integer, intent(out) :: info
       end subroutine dorm2r
@@ -220,11 +220,11 @@ module lapack_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          integer, intent(in) :: k
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         integer, intent(in) :: ldc
+         real(dp), intent(in) :: a(lda, *)
          real(dp), intent(in) :: tau(*)
          real(dp), intent(inout) :: c(ldc, *)
-         integer, intent(in) :: ldc
          real(dp), intent(out) :: work(*)
          integer, intent(in) :: lwork
          integer, intent(out) :: info
@@ -242,8 +242,8 @@ module lapack_interfaces
          import :: dp
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(in) :: a(lda, *)
       end function iladlc
 
       pure integer function iladlr(m, n, a, lda)
@@ -251,8 +251,8 @@ module lapack_interfaces
          import :: dp
          integer, intent(in) :: m
          integer, intent(in) :: n
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(in) :: a(lda, *)
       end function iladlr
 
       pure integer function ilaenv(ispec, name, opts, n1, n2, n3, n4)

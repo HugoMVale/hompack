@@ -46,13 +46,13 @@ module blas_interfaces
          integer, intent(in) :: n
          integer, intent(in) :: k
          real(dp), intent(in) :: alpha
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
-         real(dp), intent(in) :: b(ldb, *)
          integer, intent(in) :: ldb
+         integer, intent(in) :: ldc
+         real(dp), intent(in) :: a(lda, *)
+         real(dp), intent(in) :: b(ldb, *)
          real(dp), intent(in) :: beta
          real(dp), intent(inout) :: c(ldc, *)
-         integer, intent(in) :: ldc
       end subroutine dgemm
 
       pure real(dp) function dasum(n, x, incx)
@@ -70,8 +70,8 @@ module blas_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          real(dp), intent(in) :: alpha
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(in) :: a(lda, *)
          real(dp), intent(in) :: x(*)
          integer, intent(in) :: incx
          real(dp), intent(in) :: beta
@@ -85,12 +85,12 @@ module blas_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          real(dp), intent(in) :: alpha
+         integer, intent(in) :: lda
          real(dp), intent(in) :: x(*)
          integer, intent(in) :: incx
          real(dp), intent(in) :: y(*)
          integer, intent(in) :: incy
          real(dp), intent(inout) :: a(lda, *)
-         integer, intent(in) :: lda
       end subroutine dger
 
       pure real(dp) function dnrm2(n, x, incx)
@@ -154,10 +154,10 @@ module blas_interfaces
          integer, intent(in) :: m
          integer, intent(in) :: n
          real(dp), intent(in) :: alpha
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
-         real(dp), intent(inout) :: b(ldb, *)
          integer, intent(in) :: ldb
+         real(dp), intent(in) :: a(lda, *)
+         real(dp), intent(inout) :: b(ldb, *)
       end subroutine dtrmm
 
       pure subroutine dtrsv(uplo, trans, diag, n, a, lda, x, incx)
@@ -167,8 +167,8 @@ module blas_interfaces
          character, intent(in) :: trans
          character, intent(in) :: diag
          integer, intent(in) :: n
-         real(dp), intent(in) :: a(lda, *)
          integer, intent(in) :: lda
+         real(dp), intent(in) :: a(lda, *)
          real(dp), intent(inout) :: x(*)
          integer, intent(in) :: incx
       end subroutine dtrsv
