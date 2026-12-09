@@ -92,9 +92,10 @@ module hompack_core
 
       subroutine monitor_t(n, step, nfe, s, lambda, x, ierr, data)
       !! User routine to monitor the progress of the homotopy curve tracking. It is called
-      !! after every step taken along the curve, including a step that failed. The last step
-      !! taken before convergence crosses \(\lambda = 1\); the solution at \(\lambda = 1\) is
-      !! then computed by root-finding and is not reported to the monitor.
+      !! after every accepted step along the curve; a failed step is not reported. The last
+      !! step taken before convergence crosses \(\lambda = 1\); the solution at
+      !! \(\lambda = 1\) is then computed by root-finding and is not reported to the monitor.
+      !! Argument `x` is valid only for the duration of the call.
          import :: dp, c_ptr
          integer, intent(in) :: n
             !! Problem dimension.
@@ -122,9 +123,9 @@ module hompack_core
       procedure(fjac_t), nopass, pointer :: fjac => null()
          !! Optional routine to compute the Jacobian of \(f(x)\).
       procedure(rho_t), nopass, pointer :: rho => null()
-         !! Homotopy function \(\rho(x, \lambda)\).
+         !! Homotopy function \(\rho(a, \lambda, x)\).
       procedure(rhojac_t), nopass, pointer :: rhojac => null()
-         !! Optional routine to compute the Jacobian of \(\rho(x, \lambda)\).
+         !! Optional routine to compute the Jacobian of \(\rho(a, \lambda, x)\).
       procedure(monitor_t), nopass, pointer :: monitor => null()
          !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr
