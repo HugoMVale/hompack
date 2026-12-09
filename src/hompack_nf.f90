@@ -117,7 +117,7 @@ module hompack_nf
       integer :: status
          !! Status of the last call to [[stepnf]], [[rootnf]] or [[tangnf]]:
          !! `HOMPACK_NF_NONE` if no error occurred, otherwise an error code.
-      integer :: last_iflag = HOMPACK_NF_NONE
+      integer :: last_code = HOMPACK_NF_NONE
          !! Last solver status flag returned by [[fixpnf]].
       integer :: limit = 0
          !! Number of steps still allowed in the main loop of [[fixpnf]].
@@ -364,7 +364,7 @@ contains
 
       ! Allocate the state in place, to avoid a second, unchecked allocation. The scalar
       ! fields are reset at the start of each solve.
-      self%state%last_iflag = HOMPACK_NF_NONE
+      self%state%last_code = HOMPACK_NF_NONE
       call self%state%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
          status%code = HOMPACK_NF_MEMORY_ERROR
@@ -397,7 +397,7 @@ contains
          !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
          !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
 
-      integer :: iflag, n
+      integer :: code, n
 
       n = self%state%n
 
@@ -415,7 +415,7 @@ contains
          ! Validate that 'solve' has not been called since the last initialization. The
          ! tolerances and step-size parameters in 'config' may have been modified by the
          ! previous run, so they are only meant to be reused by 'restart'.
-         if (self%state%last_iflag /= HOMPACK_NF_NONE) then
+         if (self%state%last_code /= HOMPACK_NF_NONE) then
             status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "`solve` can only be called once after `initialize`. Use `restart`, &
             &or call `initialize` again."
@@ -467,10 +467,10 @@ contains
          call self%state%reset(self%problem_type, x0, x0)
       end if
       self%state%limit = self%config%max_steps
-      call fixpnf(self%state, self%callbacks, self%config, iflag)
+      call fixpnf(self%state, self%callbacks, self%config, code)
 
       ! Persist the last solver status flag in the state object
-      self%state%last_iflag = iflag
+      self%state%last_code = code
 
       ! Populate the result object
       result%arc_length = self%state%s
@@ -478,7 +478,7 @@ contains
       result%x = self%state%y(2:n + 1)
       result%nfe = self%state%nfe
       result%steps = self%state%steps
-      result%status%code = iflag
+      result%status%code = code
 
    end function nf_solver_solve
 
@@ -488,7 +488,7 @@ contains
       class(nf_solver), intent(inout) :: self
          !! Solver object.
 
-      integer :: iflag, n
+      integer :: code, n
 
       n = self%state%n
 
@@ -504,8 +504,8 @@ contains
          end if
 
          ! Validate the flag to restart
-         iflag = self%state%last_iflag
-         if (iflag /= HOMPACK_NF_TOL_INCREASED .and. iflag /= HOMPACK_NF_ITER_LIMIT) then
+         code = self%state%last_code
+         if (code /= HOMPACK_NF_TOL_INCREASED .and. code /= HOMPACK_NF_ITER_LIMIT) then
             status%code = HOMPACK_NF_INPUT_ERROR
             status%text = "Restart is only allowed if previous `solve` or `restart` ended &
             &with status code `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`."
@@ -516,11 +516,11 @@ contains
 
       ! Call the solver. After an iteration limit, a full budget of steps is granted; after a
       ! tolerance increase, the remaining steps of the interrupted call are used.
-      if (iflag == HOMPACK_NF_ITER_LIMIT) self%state%limit = self%config%max_steps
-      call fixpnf(self%state, self%callbacks, self%config, iflag)
+      if (code == HOMPACK_NF_ITER_LIMIT) self%state%limit = self%config%max_steps
+      call fixpnf(self%state, self%callbacks, self%config, code)
 
       ! Persist the last solver status flag in the state object
-      self%state%last_iflag = iflag
+      self%state%last_code = code
 
       ! Populate the result object
       result%arc_length = self%state%s
@@ -528,7 +528,7 @@ contains
       result%x = self%state%y(2:n + 1)
       result%nfe = self%state%nfe
       result%steps = self%state%steps
-      result%status%code = iflag
+      result%status%code = code
 
    end function nf_solver_restart
 
@@ -570,7 +570,7 @@ contains
 
    end subroutine resolve_config
 
-   subroutine fixpnf(state, callbacks, config, iflag)
+   subroutine fixpnf(state, callbacks, config, code)
    !! This subroutine finds a fixed point or zero of the N-dimensional vector function
    !! \( F(x) \), or tracks a zero curve of a general homotopy map \( \rho(a,\lambda,x) \).
    !!
@@ -635,9 +635,9 @@ contains
          !! User-supplied function and Jacobian evaluation subroutines.
       type(nf_config), intent(inout) :: config
          !! Configuration parameters for the solver, with defaults already substituted (see
-         !! [[resolve_config]]). The tolerances are increased on output if `iflag` is
+         !! [[resolve_config]]). The tolerances are increased on output if `code` is
          !! `HOMPACK_NF_TOL_INCREASED`.
-      integer, intent(out) :: iflag
+      integer, intent(out) :: code
          !! Status flag:
          !!
          !! * `HOMPACK_NF_SUCCESS` : normal return.
@@ -668,7 +668,7 @@ contains
 
          ! Tracking algorithm lost the zero curve
          if (state%y(1) < zero) then
-            iflag = HOMPACK_NF_LOST_CURVE
+            code = HOMPACK_NF_LOST_CURVE
             return
          end if
 
@@ -687,14 +687,14 @@ contains
 
          ! Check if the step failed
          if (state%status /= HOMPACK_NF_NONE) then
-            iflag = state%status
+            code = state%status
             return
          end if
 
          ! No step was taken, because the step size or the error tolerances were too small
          if (state%crash) then
             ! Return code for error tolerance too small
-            iflag = HOMPACK_NF_TOL_INCREASED
+            code = HOMPACK_NF_TOL_INCREASED
             ! Change error tolerances
             if (config%arcre < state%relerr) config%arcre = state%relerr
             if (config%ansre < state%relerr) config%ansre = state%relerr
@@ -712,7 +712,7 @@ contains
                                    state%y(2:np1), ierr, callbacks%data)
             ! The user asked to stop; the current point is returned as is
             if (ierr /= 0) then
-               iflag = HOMPACK_NF_STOPPED
+               code = HOMPACK_NF_STOPPED
                return
             end if
          end if
@@ -725,11 +725,11 @@ contains
                ! Save 'yold' for arc length calculation later
                ws%z0 = state%yold
                call rootnf(state, callbacks, config%ansre, config%ansae)
-               iflag = HOMPACK_NF_SUCCESS
+               code = HOMPACK_NF_SUCCESS
 
                ! Set error flag if 'rootnf' could not get the point on the zero curve at
                ! lambda=1
-               if (state%status /= HOMPACK_NF_NONE) iflag = state%status
+               if (state%status /= HOMPACK_NF_NONE) code = state%status
 
                ! Calculate final arc length
                ws%w = state%y - ws%z0
@@ -744,7 +744,7 @@ contains
 
       ! Lambda has not reached 1 in 'state%limit' steps
       state%limit = 0
-      iflag = HOMPACK_NF_ITER_LIMIT
+      code = HOMPACK_NF_ITER_LIMIT
 
    end subroutine fixpnf
 

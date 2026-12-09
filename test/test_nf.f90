@@ -829,7 +829,7 @@ contains
       partial = solver%solve([zero])
       call assert_nf_status(partial%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", &
                             "Iteration-limit solve")
-      call assert_integer_equal(solver%state%last_iflag, HOMPACK_NF_ITER_LIMIT, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_ITER_LIMIT, &
                                 "Persisted iteration-limit status")
       call assert_true(partial%nfe > 0, "Partial solve evaluation count")
       call assert_true(partial%arc_length > zero, "Partial solve arc length")
@@ -843,7 +843,7 @@ contains
       call assert_true(final%nfe >= partial%nfe, "Restarted evaluation count is cumulative")
       call assert_true(final%arc_length >= partial%arc_length, &
                        "Restarted arc length is cumulative")
-      call assert_integer_equal(solver%state%last_iflag, HOMPACK_NF_SUCCESS, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_SUCCESS, &
                                 "Persisted restart success")
    end subroutine test_iteration_limit_restart
 
@@ -871,7 +871,7 @@ contains
                             "Tolerance-increase solve")
       call assert_true(solver%config%arcre > 0.5_dp*eps64, "Arc tolerance increased")
       call assert_true(solver%config%ansre > 0.5_dp*eps64, "Answer tolerance increased")
-      call assert_integer_equal(solver%state%last_iflag, HOMPACK_NF_TOL_INCREASED, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_TOL_INCREASED, &
                                 "Persisted tolerance-increase status")
 
       solver%config%arcre = 0.5e-4_dp
