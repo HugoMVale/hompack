@@ -193,6 +193,7 @@ hompack_dep = declare_dependency(
 # Examples
 if get_option('build_examples')
   subdir('example')
+  subdir('c/example')
 endif
 
 # Tests

@@ -5,6 +5,8 @@ The currently supported interface is the object interface of the normal-flow (`n
 It is designed to be used directly from C or C++, and as the base of bindings for other
 languages through their C foreign-function interface (for example, Python's `ctypes`).
 
+A complete program is in [`example/nf_zero_find.c`](example/nf_zero_find.c).
+
 ## Overview
 
 ```c

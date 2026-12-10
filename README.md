@@ -62,7 +62,7 @@ fpm test --profile release
 To run the provided examples, do:
 
 ```sh
-fpm run --example "example_name" --profile release
+fpm run --example nf_zero_find --profile release
 ```
 
 ### With meson
@@ -83,6 +83,15 @@ To run the tests, do:
 
 ```sh
 meson test -C builddir
+```
+
+To build and run the Fortran and C examples, do:
+
+```sh
+meson setup builddir -Dbuild_examples=true
+meson compile -C builddir
+./builddir/example/nf_zero_find
+./builddir/c/example/nf_zero_find_c
 ```
 
 ## Licence
