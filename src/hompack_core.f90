@@ -6,7 +6,7 @@ module hompack_core
    implicit none
    private
 
-   public :: hompack_f_callbacks
+   public :: hompack_xf_callbacks
    public :: root_state, root, qofs
    public :: fdjac_f, fdjac_rho
 
@@ -116,7 +116,7 @@ module hompack_core
       end subroutine monitor_t
    end interface
 
-   type :: hompack_f_callbacks
+   type :: hompack_xf_callbacks
    !! Container to hold user routines for f-suffix (dense Jacobian) methods.
       procedure(f_t), nopass, pointer :: f => null()
          !! Vector function \(f(x)\).

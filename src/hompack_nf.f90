@@ -4,14 +4,14 @@ module hompack_nf
    use ieee_arithmetic, only: ieee_is_finite
    use iso_c_binding, only: c_ptr, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: hompack_f_callbacks, fdjac_f, fdjac_rho
+   use hompack_core, only: hompack_xf_callbacks, fdjac_f, fdjac_rho
    use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    implicit none
    private
 
    public :: nf_status, nf_state, sspar_t, nf_config, nf_result, nf_solver, nf_status_row
-   public :: hompack_f_callbacks
+   public :: hompack_xf_callbacks
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
 
@@ -221,7 +221,7 @@ module hompack_nf
       logical :: initialized = .false.
       type(nf_state) :: state
       type(nf_config) :: config
-      type(hompack_f_callbacks) :: callbacks
+      type(hompack_xf_callbacks) :: callbacks
    contains
       procedure :: initialize => nf_solver_initialize
       procedure :: solve => nf_solver_solve
@@ -260,7 +260,7 @@ contains
          !! * `HOMPACK_PROBLEM_FIX_POINT` : solve \( F(x) = x \).
          !! * `HOMPACK_PROBLEM_ZERO_FIND` : solve \( F(x) = 0 \).
          !! * `HOMPACK_PROBLEM_CURVE_TRACK` : track a zero curve of \( \rho(a,\lambda,x) = 0 \).
-      type(hompack_f_callbacks), intent(in) :: callbacks
+      type(hompack_xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines. Required callbacks
          !! depend on `problem_type` as follows:
          !! * For `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`, callback `f`
@@ -650,7 +650,7 @@ contains
          !! State for [[fixpnf]], set to the start conditions by [[nf_state_reset]]. On a restart
          !! (after `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`), the state left by
          !! the previous call. `state%limit` is the number of steps allowed in this call.
-      type(hompack_f_callbacks), intent(in) :: callbacks
+      type(hompack_xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       type(nf_config), intent(inout) :: config
          !! Configuration parameters for the solver, with defaults already substituted (see
@@ -777,7 +777,7 @@ contains
 
       type(nf_state), intent(inout) :: state
          !! State variables for [[fixpnf]].
-      type(hompack_f_callbacks) :: callbacks
+      type(hompack_xf_callbacks) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       real(dp), intent(in) :: relerr
          !! Relative convergence tolerance.
@@ -924,7 +924,7 @@ contains
 
       type(nf_state), intent(inout) :: state
          !! State variables for [[fixpnf]].
-      type(hompack_f_callbacks), intent(in) :: callbacks
+      type(hompack_xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       type(sspar_t), intent(in) :: sspar
          !! Step-size control parameters.
@@ -1169,7 +1169,7 @@ contains
 
       use lapack_interfaces, only: dgeqpf, dormqr
 
-      type(hompack_f_callbacks), intent(in) :: callbacks
+      type(hompack_xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       integer, intent(in) :: problem_type
          !! Problem type: `HOMPACK_PROBLEM_FIX_POINT`, `HOMPACK_PROBLEM_ZERO_FIND` or

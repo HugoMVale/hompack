@@ -5,13 +5,13 @@ module hompack_nf_capi
 !! Fortran procedure pointer stored in the solver context, and is called through a thin
 !! adapter whose interface matches the explicit-shape Fortran callback interface. The
 !! adapters are module procedures that reach the context through the `data` pointer of
-!! [[hompack_f_callbacks]], so no trampolines are needed and no arrays are copied.
+!! [[hompack_xf_callbacks]], so no trampolines are needed and no arrays are copied.
 
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, c_f_procpointer, &
                             c_funptr, c_int, c_loc, c_null_char, c_null_ptr, c_ptr
    use hompack_kinds, only: dp
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
-                           HOMPACK_PROBLEM_ZERO_FIND, hompack_f_callbacks
+                           HOMPACK_PROBLEM_ZERO_FIND, hompack_xf_callbacks
    use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS, &
                          NF_MESSAGE_LEN, NF_STATUS_TABLE, NF_STATUS_TEXT_LEN
    use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status, nf_status_row
@@ -221,7 +221,7 @@ contains
 
       character(len=*), parameter :: source = "hompack_nf_init_f"
       type(nf_solver_c), pointer :: context
-      type(hompack_f_callbacks) :: callbacks
+      type(hompack_xf_callbacks) :: callbacks
 
       if (.not. get_context(handle, context)) then
          code = HOMPACK_NF_INPUT_ERROR
@@ -264,7 +264,7 @@ contains
       integer(c_int) :: code
 
       type(nf_solver_c), pointer :: context
-      type(hompack_f_callbacks) :: callbacks
+      type(hompack_xf_callbacks) :: callbacks
 
       if (.not. get_context(handle, context)) then
          code = HOMPACK_NF_INPUT_ERROR
@@ -504,7 +504,7 @@ contains
 
    subroutine bind_common(context, callbacks, monitor, data)
       type(nf_solver_c), intent(inout), target :: context
-      type(hompack_f_callbacks), intent(inout) :: callbacks
+      type(hompack_xf_callbacks), intent(inout) :: callbacks
       type(c_funptr), intent(in) :: monitor
       type(c_ptr), intent(in) :: data
 
@@ -519,7 +519,7 @@ contains
    integer(c_int) function finish_init(context, callbacks, problem_type, n, dima, config_ptr) &
       result(code)
       type(nf_solver_c), intent(inout) :: context
-      type(hompack_f_callbacks), intent(in) :: callbacks
+      type(hompack_xf_callbacks), intent(in) :: callbacks
       integer, intent(in) :: problem_type
       integer, intent(in) :: n
       integer, intent(in) :: dima
