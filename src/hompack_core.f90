@@ -131,7 +131,7 @@ module hompack_core
       type(c_ptr) :: data = c_null_ptr
    end type
 
-   type :: hompack_s_callbacks
+   type :: hompack_xs_callbacks
    !! Container to hold user routines for s-suffix (sparse Jacobian) methods.
    !! To be implemented in the future.
       procedure(f_t), nopass, pointer :: f => null()
