@@ -29,7 +29,6 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_STOPPED = 11
    integer, parameter, public :: HOMPACK_NF_NONFINITE = 12
    integer, parameter         :: HOMPACK_NF_STATUS_UNKNOWN = -1
-      !! Code of the row of [[NF_STATUS_TABLE]] that describes all unrecognized codes.
 
    integer, parameter, public :: NF_STATUS_TEXT_LEN = 160
    integer, parameter, public :: NF_MESSAGE_LEN = 512
