@@ -13,8 +13,8 @@ module hompack_nf_capi
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, hompack_f_callbacks
    use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS, &
-                         NF_MESSAGE_LEN, NF_STATUS_TEXT, NF_STATUS_TEXT_LEN
-   use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status
+                         NF_MESSAGE_LEN, NF_STATUS_TABLE, NF_STATUS_TEXT_LEN
+   use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status, nf_status_row
    implicit none
    private
 
@@ -33,19 +33,19 @@ module hompack_nf_capi
    integer(c_int), parameter :: ABI_VERSION = 1
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
-   integer, parameter :: STATUS_LAST = ubound(NF_STATUS_TEXT, 1)
-      !! Last row of [[NF_STATUS_TEXT]], used for unknown status codes.
    integer :: k_
       !! Implied-do variable of the initialization of [[status_strings]].
 
    character(kind=c_char, len=NF_STATUS_TEXT_LEN + 1), target :: &
-      status_strings(HOMPACK_NF_NONE:STATUS_LAST) = &
+      status_strings(size(NF_STATUS_TABLE)) = &
       [character(kind=c_char, len=NF_STATUS_TEXT_LEN + 1) :: &
-       (trim(NF_STATUS_TEXT(k_))//c_null_char, k_=HOMPACK_NF_NONE, STATUS_LAST)]
-      !! NUL-terminated copies of [[NF_STATUS_TEXT]]. Never modified, hence thread-safe.
+       (trim(NF_STATUS_TABLE(k_)%text)//c_null_char, k_=1, size(NF_STATUS_TABLE))]
+      !! NUL-terminated copies of the texts of [[NF_STATUS_TABLE]], row by row. Never
+      !! modified, hence thread-safe.
 
-   character(kind=c_char, len=*), parameter :: NULL_HANDLE_TEXT = &
-                                               "[ERROR, `hompack_nf_message`] Argument `solver` is null."//c_null_char
+   character(kind=c_char, len=*), parameter :: &
+      NULL_HANDLE_TEXT = &
+      "[ERROR, `hompack_nf_message`] Argument `solver` is null."//c_null_char
    character(kind=c_char, len=len(NULL_HANDLE_TEXT)), target :: &
       null_handle_message = NULL_HANDLE_TEXT
       !! Message returned for a null handle. Never modified, hence thread-safe.
@@ -162,11 +162,7 @@ contains
       integer(c_int), value :: code
       type(c_ptr) :: string
 
-      if (code >= HOMPACK_NF_NONE .and. code < STATUS_LAST) then
-         string = c_loc(status_strings(code))
-      else
-         string = c_loc(status_strings(STATUS_LAST))
-      end if
+      string = c_loc(status_strings(nf_status_row(int(code))))
    end function hompack_nf_status_string
 
    ! --------------------------------------------------------------------------------------

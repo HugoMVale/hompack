@@ -10,7 +10,7 @@ module hompack_nf
    implicit none
    private
 
-   public :: nf_status, nf_state, sspar_t, nf_config, nf_result, nf_solver
+   public :: nf_status, nf_state, sspar_t, nf_config, nf_result, nf_solver, nf_status_row
    public :: hompack_f_callbacks
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
@@ -28,40 +28,59 @@ module hompack_nf
    integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
    integer, parameter, public :: HOMPACK_NF_STOPPED = 11
    integer, parameter, public :: HOMPACK_NF_NONFINITE = 12
-   integer, parameter         :: HOMPACK_NF_STATUS_UNKNOWN = 13
+   integer, parameter         :: HOMPACK_NF_STATUS_UNKNOWN = -1
+      !! Code of the row of [[NF_STATUS_TABLE]] that describes all unrecognized codes.
 
    integer, parameter, public :: NF_STATUS_TEXT_LEN = 160
    integer, parameter, public :: NF_MESSAGE_LEN = 512
 
-   character(len=NF_STATUS_TEXT_LEN), parameter, public :: &
-      NF_STATUS_TEXT(HOMPACK_NF_NONE:HOMPACK_NF_STATUS_UNKNOWN) = [character(len=NF_STATUS_TEXT_LEN) :: &
-      "No operation has been performed.", &
-      "Successful completion.", &
-      "Requested tolerances cannot be achieved; tolerances have been increased and the &
-      &routine may be called again.", &
-      "Iteration limit reached; call again to continue.", &
-      "Jacobian matrix lost full rank.", &
-      "Tracking algorithm lost the zero curve and is not making progress; the tolerances &
-      &`arc?e` and `ans?e` were too lenient. Retry with smaller tolerances.", &
-      "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too stringent.", &
-      "Invalid input parameters.", &
-      "Memory allocation failed.", &
-      "A user callback returned a nonzero error flag.", &
-      "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in HOMPACK.", &
-      "Stopped by the user: the `monitor` callback returned a nonzero flag.", &
-      "A callback returned a non-finite value (NaN or Inf), at the initial point or at points &
-      &that could not be avoided by reducing the step size.", &
-      "Unknown status."]
-      !! Generic description of each status code, indexed by code. The last entry is used for
-      !! unknown codes.
+   type, public :: nf_status_info
+   !! Log level and generic description of a status code.
+      integer :: code
+         !! Status code.
+      character(len=7) :: level
+         !! Log level: `INFO`, `WARNING` or `ERROR`.
+      character(len=NF_STATUS_TEXT_LEN) :: text
+         !! Generic description.
+   end type
 
-   character(len=7), &
-      parameter :: NF_STATUS_LEVEL(HOMPACK_NF_NONE:HOMPACK_NF_STATUS_UNKNOWN) = &
-                   [character(len=7) :: "INFO", "INFO", "WARNING", "WARNING", &
-                                         "ERROR", "ERROR", "ERROR", "ERROR", &
-                                         "ERROR", "ERROR", "ERROR", "WARNING", &
-                                         "ERROR", "ERROR"]
-      !! Log level of each status code, indexed by code.
+   type(nf_status_info), parameter, public :: NF_STATUS_TABLE(*) = [ &
+      nf_status_info(HOMPACK_NF_NONE, "INFO", &
+         "No operation has been performed."), &
+      nf_status_info(HOMPACK_NF_SUCCESS, "INFO", &
+         "Successful completion."), &
+      nf_status_info(HOMPACK_NF_TOL_INCREASED, "WARNING", &
+         "Requested tolerances cannot be achieved; tolerances have been increased and the &
+         &routine may be called again."), &
+      nf_status_info(HOMPACK_NF_ITER_LIMIT, "WARNING", &
+         "Iteration limit reached; call again to continue."), &
+      nf_status_info(HOMPACK_NF_RANK_LOSS, "ERROR", &
+         "Jacobian matrix lost full rank."), &
+      nf_status_info(HOMPACK_NF_LOST_CURVE, "ERROR", &
+         "Tracking algorithm lost the zero curve and is not making progress; the tolerances &
+         &`arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."), &
+      nf_status_info(HOMPACK_NF_NEWTON_FAILED, "ERROR", &
+         "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too &
+         &stringent."), &
+      nf_status_info(HOMPACK_NF_INPUT_ERROR, "ERROR", &
+         "Invalid input parameters."), &
+      nf_status_info(HOMPACK_NF_MEMORY_ERROR, "ERROR", &
+         "Memory allocation failed."), &
+      nf_status_info(HOMPACK_NF_CALLBACK_ERROR, "ERROR", &
+         "A user callback returned a nonzero error flag."), &
+      nf_status_info(HOMPACK_NF_INTERNAL_ERROR, "ERROR", &
+         "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in &
+         &HOMPACK."), &
+      nf_status_info(HOMPACK_NF_STOPPED, "WARNING", &
+         "Stopped by the user: the `monitor` callback returned a nonzero flag."), &
+      nf_status_info(HOMPACK_NF_NONFINITE, "ERROR", &
+         "A callback returned a non-finite value (NaN or Inf), at the initial point or at &
+         &points that could not be avoided by reducing the step size."), &
+      nf_status_info(HOMPACK_NF_STATUS_UNKNOWN, "ERROR", &
+         "Unknown status.") &
+      ]
+      !! Description of each status code. Rows are found by their `code` (see
+      !! [[nf_status_row]]), so neither their order nor the values of the codes matter.
 
    type :: nf_status
    !! Status information for [[nf_solver]] operations.
@@ -1500,6 +1519,18 @@ contains
 
    end function nf_status_ok
 
+   pure integer function nf_status_row(code) result(row)
+   !! This function returns the row of [[NF_STATUS_TABLE]] that describes a status code.
+   !! Unrecognized codes map to the row of unknown status.
+
+      integer, intent(in) :: code
+         !! Status code.
+
+      row = findloc(NF_STATUS_TABLE%code, code, dim=1)
+      if (row == 0) row = findloc(NF_STATUS_TABLE%code, HOMPACK_NF_STATUS_UNKNOWN, dim=1)
+
+   end function nf_status_row
+
    pure function nf_status_message(self) result(result)
    !! This function returns the message associated with the status object.
 
@@ -1507,31 +1538,18 @@ contains
          !! Status object.
       character(len=NF_MESSAGE_LEN) :: result
 
+      type(nf_status_info) :: info
       character(len=:), allocatable :: text
 
-      text = trim(NF_STATUS_TEXT(nf_status_index(self%code)))
+      info = NF_STATUS_TABLE(nf_status_row(self%code))
+
+      text = trim(info%text)
       if (len_trim(self%text) > 0) then
          text = text//" "//trim(self%text)
       end if
 
-      result = "["//trim(NF_STATUS_LEVEL(nf_status_index(self%code)))//", `"// &
-               trim(self%source)//"`] "//text
+      result = "["//trim(info%level)//", `"//trim(self%source)//"`] "//text
 
    end function nf_status_message
-
-   elemental integer function nf_status_index(code) result(index)
-   !! This function maps a status code to its row in [[NF_STATUS_TEXT]] and
-   !! [[NF_STATUS_LEVEL]]. Unknown codes map to the last row.
-
-      integer, intent(in) :: code
-         !! Status code.
-
-      if (code >= HOMPACK_NF_NONE .and. code < HOMPACK_NF_STATUS_UNKNOWN) then
-         index = code
-      else
-         index = HOMPACK_NF_STATUS_UNKNOWN
-      end if
-
-   end function nf_status_index
 
 end module hompack_nf

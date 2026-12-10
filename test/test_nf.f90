@@ -1073,16 +1073,34 @@ contains
                                         HOMPACK_NF_RANK_LOSS, HOMPACK_NF_LOST_CURVE, &
                                         HOMPACK_NF_NEWTON_FAILED, HOMPACK_NF_INPUT_ERROR, &
                                         HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, &
-                                        HOMPACK_NF_INTERNAL_ERROR, HOMPACK_NF_STOPPED, 999]
+                                        HOMPACK_NF_INTERNAL_ERROR, HOMPACK_NF_STOPPED, &
+                                        HOMPACK_NF_NONFINITE, 999]
+      character(len=7), parameter :: levels(*) = [character(len=7) :: &
+                                        "INFO", "INFO", &
+                                        "WARNING", "WARNING", &
+                                        "ERROR", "ERROR", &
+                                        "ERROR", "ERROR", &
+                                        "ERROR", "ERROR", &
+                                        "ERROR", "WARNING", &
+                                        "ERROR", "ERROR"]
       type(nf_status) :: status
       character(len=80) :: label
+
+      ! One row per code, plus the row of unknown status. A code added to the library must
+      ! also be added to 'codes' and 'levels'
+      call assert_integer_equal(size(NF_STATUS_TABLE), size(codes), "Status table size")
 
       status%source = "test.status"
       status%text = "test detail"
       do code = 1, size(codes)
          status%code = codes(code)
          write (label, "(a,i0)") "Status code ", codes(code)
-         call assert_true(len_trim(status%message()) > 0, trim(label)//" has a message")
+         if (codes(code) /= 999) then
+            call assert_integer_equal(count(NF_STATUS_TABLE%code == codes(code)), 1, &
+                                      trim(label)//" has exactly one table row")
+         end if
+         call assert_true(index(status%message(), "["//trim(levels(code))//",") == 1, &
+                          trim(label)//" has the expected level")
          call assert_true(index(status%message(), "test.status") > 0, &
                           trim(label)//" includes source")
          call assert_true(index(status%message(), "test detail") > 0, &
