@@ -275,8 +275,9 @@ contains
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
       type(df_config), intent(inout) :: config
-         !! Configuration parameters, with defaults already substituted. The tolerances are
-         !! increased on output if `code` is `HOMPACK_TOL_INCREASED`.
+         !! Configuration parameters, with defaults already substituted. If `code` is
+         !! `HOMPACK_TOL_INCREASED`, the tolerance in use is increased on output: `arctol`,
+         !! and also `anstol` if the final stage had been reached.
       integer, intent(out) :: code
          !! Status code:
          !!
@@ -386,8 +387,9 @@ contains
          ! No step was taken, because the step size or the tolerance were too small
          if (crash) then
             code = HOMPACK_TOL_INCREASED
-            config%anstol = state%tracktol
-            if (config%arctol < config%anstol) config%arctol = config%anstol
+            config%arctol = max(config%arctol, state%tracktol)
+            ! Before the final stage, the requested accuracy of the answer is kept
+            if (state%final_stage) config%anstol = state%tracktol
             state%limit = state%limit - iter
             return
          end if

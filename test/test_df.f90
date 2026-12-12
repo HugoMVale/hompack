@@ -278,20 +278,40 @@ contains
       integer :: restarts
 
       call set_standard_f_callbacks(callbacks)
+
+      ! Only 'arctol' is too small: the requested accuracy of the answer is kept
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
+                                 config=df_config(arctol=0.5_dp*eps64, anstol=1.0e-6_dp))
+      result = solver%solve([zero])
+      call assert_status(result%status, HOMPACK_TOL_INCREASED, "df_solver.solve", &
+                         "arctol too small")
+      call assert_true(solver%config%arctol > 0.5_dp*eps64, "arctol is increased")
+      call assert_real_close(solver%config%anstol, 1.0e-6_dp, zero, zero, "anstol is kept")
+      ! The tolerance is only raised to the least that is attainable at the current point,
+      ! so several restarts may be needed
+      do restarts = 1, 100
+         result = solver%restart()
+         if (result%status%code /= HOMPACK_TOL_INCREASED) exit
+      end do
+      call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
+                         "Solve with increased arctol")
+      call assert_real_close(solver%config%anstol, 1.0e-6_dp, zero, zero, &
+                             "anstol is kept until the end")
+
+      ! Both are too small: 'anstol' is increased when the final stage is reached
+      call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
                                  config=df_config(arctol=0.5_dp*eps64, anstol=0.5_dp*eps64))
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_TOL_INCREASED, "df_solver.solve", &
-                         "Tolerance too small")
-      call assert_true(solver%config%anstol > 0.5_dp*eps64, "anstol is increased")
-      call assert_true(solver%config%arctol >= solver%config%anstol, "arctol is increased")
-
+                         "Tolerances too small")
       do restarts = 1, 10
          result = solver%restart()
          if (result%status%code /= HOMPACK_TOL_INCREASED) exit
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
                          "Solve with increased tolerances")
+      call assert_true(solver%config%anstol > 0.5_dp*eps64, "anstol is increased")
       call assert_vector_close(result%x, [one], 1.0e-12_dp, 1.0e-12_dp, "Endpoint")
    end subroutine test_tolerance_increase_restart
 
