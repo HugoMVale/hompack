@@ -5,6 +5,7 @@ test_common_sources = files(
 
 tests = [
 	'test_nf.f90',
+	'test_ode.f90',
 ]
 
 foreach t : tests

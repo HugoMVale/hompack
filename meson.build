@@ -133,6 +133,7 @@ hompack_source = files(
 # 'src/hompack_core_legacy.f',
   'src/hompack_core.f90',
   'src/hompack_solver.f90',
+  'src/hompack_ode.f90',
   'src/hompack_capi.f90',
 # 'src/hompack_df.f',
   'src/hompack_nf.f90',
