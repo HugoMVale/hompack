@@ -345,7 +345,8 @@ contains
             end if
 
             ! 'lambda' passed 1 before the final stage: back up and restart
-            call back_up(state)
+            call back_up(state, code)
+            if (code /= HOMPACK_NONE) return
             state%final_stage = .true.
             state%tracktol = config%anstol
             restart_curve = .true.
@@ -449,13 +450,18 @@ contains
 
    end subroutine update_parameters
 
-   pure subroutine back_up(state)
+   pure subroutine back_up(state, code)
    !! Go back to a point of the last step with \(\lambda < 1\).
 
       type(df_state), intent(inout) :: state
          !! State of the solver.
+      integer, intent(out) :: code
+         !! `HOMPACK_NONE`, or `HOMPACK_INACCURATE` if there is no such point, which happens
+         !! only if \(\lambda\) was equal to 1 to within round-off at the start of the step.
 
-      real(dp) :: s
+      real(dp) :: s, closer
+
+      code = HOMPACK_NONE
 
       associate (ws => state%workspace, integrator => state%integrator)
 
@@ -463,7 +469,16 @@ contains
          do
             call integrator%interpolate(s, state%y, ws%yi, ws%ypi)
             if (ws%yi(1) < one) exit
-            s = 0.5_dp*(integrator%t - integrator%hold + s)
+            ! Halve the distance to the start of the step, until no number is left between
+            closer = 0.5_dp*(integrator%t - integrator%hold + s)
+            if (closer >= s) then
+               ! The point found is the best estimate of the one at lambda = 1
+               state%y = ws%yi
+               state%s = state%arc_offset + s
+               code = HOMPACK_INACCURATE
+               return
+            end if
+            s = closer
          end do
 
          state%y = ws%yi
