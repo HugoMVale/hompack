@@ -354,7 +354,7 @@ contains
 
    subroutine set_standard_f_callbacks(callbacks)
       !! Bind the standard linear zero-finding callbacks.
-      type(hompack_xf_callbacks), intent(out) :: callbacks
+      type(xf_callbacks), intent(out) :: callbacks
 
       callbacks%f => linear_zero_f
       callbacks%fjac => linear_zero_fjac
@@ -365,7 +365,7 @@ contains
       integer :: i
       real(dp) :: residual(5)
       integer :: ierr
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: result
       type(nf_solver) :: solver
@@ -404,7 +404,7 @@ contains
       !! Verify the scalar fixed-point problem through the object interface.
       real(dp) :: image(1)
       integer :: ierr
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -433,7 +433,7 @@ contains
       real(dp) :: residual(1)
       type(callback_probe), target :: probe
       integer :: ierr
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -472,7 +472,7 @@ contains
       real(dp) :: f0(n), jac(n, n), jacr(n, n + 1), image(1), residual(5)
       real(dp) :: jac_exact(n, n), jacr_exact(n, n + 1), jac1(1, 1)
       integer :: i, k, ierr
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -540,7 +540,7 @@ contains
       call assert_vector_norm_close(residual, zero, 1.0e-7_dp, zero, "Brown FD residual")
 
       ! Fixed point without fjac
-      callbacks = hompack_xf_callbacks()
+      callbacks = xf_callbacks()
       callbacks%f => fixed_point_f
       status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1)
       call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Fixed-point FD initialize")
@@ -552,7 +552,7 @@ contains
       call assert_vector_close(image, result%x, 1.0e-8_dp, 1.0e-8_dp, "Fixed-point FD residual")
 
       ! Curve tracking without rhojac
-      callbacks = hompack_xf_callbacks()
+      callbacks = xf_callbacks()
       callbacks%rho => curve_rho
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=2)
       call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Curve FD initialize")
@@ -564,8 +564,8 @@ contains
 
    subroutine test_solver_defaults_reuse_and_reinitialization()
       !! Verify defaults, repeated solves, and object reinitialization.
-      type(hompack_xf_callbacks) :: callbacks
-      type(hompack_xf_callbacks) :: curve_callbacks
+      type(xf_callbacks) :: callbacks
+      type(xf_callbacks) :: curve_callbacks
       type(nf_result) :: first
       type(nf_result) :: second
       type(nf_solver) :: solver
@@ -609,7 +609,7 @@ contains
 
    subroutine test_initialize_validation()
       !! Verify every public initialization validation branch.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -709,8 +709,8 @@ contains
       !! Verify solve validation and rejection before callback execution.
       real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
       type(callback_probe), target :: probe
-      type(hompack_xf_callbacks) :: callbacks
-      type(hompack_xf_callbacks) :: curve_callbacks
+      type(xf_callbacks) :: callbacks
+      type(xf_callbacks) :: curve_callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -756,7 +756,7 @@ contains
    subroutine test_non_finite_validation()
       !! Verify that NaN and infinite inputs are rejected before any callback is called.
       type(callback_probe), target :: probe
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: result
       type(nf_solver) :: solver
@@ -813,7 +813,7 @@ contains
 
    subroutine test_iteration_limit_restart()
       !! Verify continuation after an iteration-limit return.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: partial
       type(nf_result) :: final
@@ -849,7 +849,7 @@ contains
 
    subroutine test_tolerance_increase_restart()
       !! Verify continuation after automatic tolerance adjustment.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: partial
       type(nf_result) :: final
@@ -887,7 +887,7 @@ contains
 
    subroutine test_restart_rejection()
       !! Verify restart rejection for invalid solver lifecycle states.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -928,7 +928,7 @@ contains
 
    subroutine test_terminal_failures()
       !! Verify rank loss, Newton failure, and lost-curve terminal paths.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -974,7 +974,7 @@ contains
    subroutine test_callback_errors()
       !! Verify that a nonzero error flag from any callback aborts the solve.
       integer :: i, j, ptype, dima
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status
@@ -982,7 +982,7 @@ contains
 
       do i = 1, 7
          do j = 1, 2
-            callbacks = hompack_xf_callbacks()
+            callbacks = xf_callbacks()
             n_f = 0
             n_jac = 0
             fail_f_at = 0
@@ -1113,7 +1113,7 @@ contains
    subroutine test_monitor()
       !! Verify the progress monitor callback.
       integer(c_int), target :: counter
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_result) :: result, partial
       type(nf_solver) :: solver
@@ -1173,7 +1173,7 @@ contains
 
    subroutine test_nonfinite_callbacks()
       !! Verify the handling of non-finite values returned by the callbacks.
-      type(hompack_xf_callbacks) :: callbacks
+      type(xf_callbacks) :: callbacks
       type(nf_result) :: result
       type(nf_solver) :: solver
       type(nf_status) :: status

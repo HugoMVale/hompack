@@ -61,8 +61,8 @@ program nf_zero_find
 !! Find a zero of Brown's almost-linear function with the normal-flow (`nf`) solver.
 
    use hompack_kinds, only: dp, zero
-   use hompack_nf, only: hompack_xf_callbacks, nf_config, nf_result, nf_solver, nf_status, &
-                         HOMPACK_NF_ITER_LIMIT, HOMPACK_NF_TOL_INCREASED, &
+   use hompack_nf, only: xf_callbacks, nf_config, nf_result, nf_solver, nf_status
+   use hompack_nf, only: HOMPACK_NF_ITER_LIMIT, HOMPACK_NF_TOL_INCREASED, &
                          HOMPACK_PROBLEM_ZERO_FIND
    use nf_zero_find_problem, only: brown_f, brown_fjac
    implicit none
@@ -70,7 +70,7 @@ program nf_zero_find
    integer, parameter :: n = 5
    integer, parameter :: max_restarts = 10
 
-   type(hompack_xf_callbacks) :: callbacks
+   type(xf_callbacks) :: callbacks
    type(nf_config) :: config
    type(nf_solver) :: solver
    type(nf_status) :: status
