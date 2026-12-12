@@ -1,0 +1,12 @@
+# Version script for the shared library (ELF linkers): export only the public symbols.
+# The C API is `hompack_*`; the Fortran API is made of module procedures, whose symbols
+# start with `__hompack_` (gfortran) or `_QMhompack` (flang). Everything else, notably the
+# vendored BLAS and LAPACK routines, stays local to the library.
+{
+  global:
+    hompack_*;
+    __hompack_*;
+    _QMhompack*;
+  local:
+    *;
+};
