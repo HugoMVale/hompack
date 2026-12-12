@@ -86,12 +86,13 @@ program nf_zero_find
    config%ansre = 1e-12_dp
    config%ansae = 1e-12_dp
 
+   ! Initialize the solver with the problem type, callbacks, dimension, and configuration
    status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, config=config)
    if (.not. status%ok()) then
-      print '(a)', trim(status%message())
-      error stop 1
+      error stop trim(status%message())
    end if
 
+   ! Solve for a given initial guess
    x0 = zero
    result = solver%solve(x0)
 
@@ -103,8 +104,7 @@ program nf_zero_find
    end do
 
    if (.not. result%status%ok()) then
-      print '(a)', trim(result%status%message())
-      error stop 1
+      error stop trim(result%status%message())
    end if
 
    call brown_f(n, result%x, v, ierr, callbacks%data)
