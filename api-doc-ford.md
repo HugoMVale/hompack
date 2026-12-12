@@ -3,6 +3,7 @@ project: hompack
 license: mit
 summary: hompack is a package for solving nonlinear systems of equations by homotopy methods.
 src_dir: src
+         example
 exclude: src/*.f
          hompack_global_legacy.f90
 output_dir: _site
