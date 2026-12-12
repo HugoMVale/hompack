@@ -51,6 +51,7 @@ module hompack_solver
       procedure :: alloc_curve => curve_state_alloc
       procedure :: reset_curve => curve_state_reset
       procedure :: result => curve_state_result
+      procedure :: report_step => curve_state_report_step
    end type
 
    type :: hompack_result
@@ -203,6 +204,28 @@ contains
       result%status%code = code
 
    end subroutine curve_state_result
+
+   subroutine curve_state_report_step(self, callbacks, stop_requested)
+   !! Count an accepted step along the curve, and report it to the user, if requested.
+
+      class(curve_state), intent(inout) :: self
+         !! State object.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
+      logical, intent(out) :: stop_requested
+         !! Whether the `monitor` asked to stop.
+
+      integer :: ierr
+
+      stop_requested = .false.
+      self%steps = self%steps + 1
+      if (associated(callbacks%monitor)) then
+         call callbacks%monitor(self%n, self%steps, self%nfe, self%s, self%y(1), &
+                                self%y(2:self%n + 1), ierr, callbacks%data)
+         stop_requested = ierr /= 0
+      end if
+
+   end subroutine curve_state_report_step
 
    subroutine solver_check_problem(self, problem_type, callbacks, n, dima, dima_used, status)
    !! Validate the arguments of `initialize` that are common to all solvers.

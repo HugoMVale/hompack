@@ -58,7 +58,9 @@ enum hompack_status_code {
     HOMPACK_STOPPED = 11,
     /** A callback returned NaN or Inf at the initial point, or at points that could not be
      *  avoided by reducing the step size. */
-    HOMPACK_NONFINITE = 12
+    HOMPACK_NONFINITE = 12,
+    /** The point at `lambda = 1` could not be located accurately. */
+    HOMPACK_INACCURATE = 13
 };
 
 /*

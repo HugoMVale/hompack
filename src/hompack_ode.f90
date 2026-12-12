@@ -559,6 +559,7 @@ contains
 
          ! Initialize 'wtemp' for computing 'gtemp'
          xiq = xi
+         temp1 = one ! set by the loop; this only silences a spurious compiler warning
          do iq = 1, kp1
             xiq = xi*xiq
             temp1 = real(iq*(iq + 1), dp)

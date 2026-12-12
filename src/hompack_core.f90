@@ -32,6 +32,7 @@ module hompack_core
    integer, parameter, public :: HOMPACK_INTERNAL_ERROR = 10
    integer, parameter, public :: HOMPACK_STOPPED = 11
    integer, parameter, public :: HOMPACK_NONFINITE = 12
+   integer, parameter, public :: HOMPACK_INACCURATE = 13
    integer, parameter         :: HOMPACK_STATUS_UNKNOWN = -1
 
    integer, parameter, public :: HOMPACK_STATUS_TEXT_LEN = 160
@@ -78,6 +79,9 @@ module hompack_core
       hompack_status_info(HOMPACK_NONFINITE, "ERROR", &
          "A callback returned a non-finite value (NaN or Inf), at the initial point or at &
          &points that could not be avoided by reducing the step size."), &
+      hompack_status_info(HOMPACK_INACCURATE, "WARNING", &
+         "The point at lambda=1 could not be located accurately; the Jacobian may be &
+         &nearly singular there."), &
       hompack_status_info(HOMPACK_STATUS_UNKNOWN, "ERROR", &
          "Unknown status.") &
       ]
@@ -173,6 +177,27 @@ module hompack_core
             !! User-defined data passed to the function.
       end subroutine rhojac_t
 
+      subroutine rhoa_t(n, dima, a, lambda, x, ierr, data)
+      !! User routine to compute a parameter vector \(a\) such that
+      !! \(\rho(a, \lambda, x) = 0\) at the given point, used by the `df` solver to restart
+      !! the curve from a point on it.
+         import :: dp, c_ptr
+         integer, intent(in) :: n
+            !! Problem dimension.
+         integer, intent(in) :: dima
+            !! Dimension of the parameter vector \(a\).
+         real(dp), intent(inout) :: a(dima)
+            !! Parameter vector. On input, its current value.
+         real(dp), intent(in) :: lambda
+            !! Homotopy parameter \(\lambda\).
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
+         type(c_ptr), value :: data
+            !! User-defined data passed to the function.
+      end subroutine rhoa_t
+
       subroutine monitor_t(n, step, nfe, s, lambda, x, ierr, data)
       !! User routine to monitor the progress of the homotopy curve tracking. It is called
       !! after every accepted step along the curve; a failed step is not reported. The last
@@ -209,6 +234,8 @@ module hompack_core
          !! Homotopy function \(\rho(a, \lambda, x)\).
       procedure(rhojac_t), nopass, pointer :: rhojac => null()
          !! Optional routine to compute the Jacobian of \(\rho(a, \lambda, x)\).
+      procedure(rhoa_t), nopass, pointer :: rhoa => null()
+         !! Optional routine to recompute \(a\) when the `df` solver restarts a curve.
       procedure(monitor_t), nopass, pointer :: monitor => null()
          !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr

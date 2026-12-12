@@ -16,11 +16,11 @@ The first version of the library, named HOMPACK, was originally released in 1987
 
 | Change                                                             | `df` | `nf` | `qf` | `ds` | `ns` | `qs` |
 |:-------------------------------------------------------------------|:----:|:----:|:----:|:----:|:----:|:----:|
-| Fixed-form (`.f`) to free-form (`.f90`)                            |  —   | ✅   |  —   |  —   |  —   |  —   |
-| Upper case to lower case                                           |  —   | ✅   |  —   |  —   |  —   |  —   |
-| Modularization                                                     |  —   | ✅   |  —   |  —   |  —   |  —   |
-| Removal of `DATA` statements, labeled do loops, and (most) `goto`s |  —   | ✅   |  —   |  —   |  —   |  —   |
-| Addition of `intent(in/out)` to all procedures                     |  —   | ✅   |  —   |  —   |  —   |  —   |
+| Fixed-form (`.f`) to free-form (`.f90`)                            | ✅   | ✅  |  —   |  —   |  —   |  —   |
+| Upper case to lower case                                           | ✅   | ✅  |  —   |  —   |  —   |  —   |
+| Modularization                                                     | ✅   | ✅  |  —   |  —   |  —   |  —   |
+| Removal of `DATA` statements, labeled do loops, and (most) `goto`s | ✅   | ✅  |  —   |  —   |  —   |  —   |
+| Addition of `intent(in/out)` to all procedures                     | ✅   | ✅  |  —   |  —   |  —   |  —   |
 | C API                                                              |  —   | ✅   |  —   |  —   |  —   |  —   |
 
 Project-wide modernization items:

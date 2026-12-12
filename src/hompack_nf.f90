@@ -11,7 +11,7 @@ module hompack_nf
                            HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, &
                            HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
                            HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
-                           HOMPACK_NONFINITE
+                           HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
    implicit none
    private
@@ -25,7 +25,7 @@ module hompack_nf
    public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
              HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
              HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
-             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE
+             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
 
    type :: nf_workspace
    !! Linear-algebra workspace for [[nf_solver]].
@@ -422,10 +422,10 @@ contains
          !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument;
          !!   this indicates a bug in the library.
 
-      integer :: iter, n, np1, ierr
+      integer :: iter, n
+      logical :: stop_requested
 
       n = state%n
-      np1 = n + 1
 
       ! Main loop
       do iter = 1, state%limit
@@ -470,15 +470,11 @@ contains
          end if
 
          ! Report the new point on the curve to the user, if requested
-         state%steps = state%steps + 1
-         if (associated(callbacks%monitor)) then
-            call callbacks%monitor(n, state%steps, state%nfe, state%s, state%y(1), &
-                                   state%y(2:np1), ierr, callbacks%data)
-            ! The user asked to stop; the current point is returned as is
-            if (ierr /= 0) then
-               code = HOMPACK_STOPPED
-               return
-            end if
+         call state%report_step(callbacks, stop_requested)
+         ! The user asked to stop; the current point is returned as is
+         if (stop_requested) then
+            code = HOMPACK_STOPPED
+            return
          end if
 
          ! Use Hermite cubic interpolation and Newton iteration to get the answer at lambda=1

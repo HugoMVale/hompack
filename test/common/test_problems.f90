@@ -15,8 +15,12 @@ module test_problems
    public :: linear_zero_fjac
    public :: curve_rho
    public :: curve_rhojac
+   public :: blend_rho
+   public :: blend_rhojac
+   public :: blend_rhoa
 
    real(dp), parameter, public :: fixed_point_solution = 0.5_dp
+   real(dp), parameter, public :: blend_target = 30.0_dp
 
    type, bind(c) :: callback_probe
       integer(c_int) :: f_calls
@@ -186,5 +190,65 @@ contains
       end do
       ierr = 0
    end subroutine curve_rhojac
+
+   subroutine blend_rho(n, dima, a, lambda, x, v, ierr, data)
+   !! Evaluate the homotopy `lambda*f(x) + (1 - lambda)*(x - a)` of
+   !! `f(x) = x - sin(x)/2 - blend_target`. At `lambda = 1` it does not depend on `a`, and
+   !! its zero curve is long enough to be restarted by the `df` solver.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v = lambda*(x - 0.5_dp*sin(x) - blend_target) + (one - lambda)*(x - a)
+      ierr = 0
+   end subroutine blend_rho
+
+   subroutine blend_rhojac(n, dima, a, lambda, x, jac, ierr, data)
+   !! Evaluate the Jacobian of [[blend_rho]].
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: k
+
+      jac = zero
+      jac(:, 1) = a - 0.5_dp*sin(x) - blend_target
+      do k = 1, n
+         jac(k, k + 1) = one - 0.5_dp*lambda*cos(x(k))
+      end do
+      ierr = 0
+   end subroutine blend_rhojac
+
+   subroutine blend_rhoa(n, dima, a, lambda, x, ierr, data)
+   !! Recompute `a` of [[blend_rho]] such that its zero curve passes through the point, and
+   !! count the calls in `probe%f_calls`.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(inout) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      type(callback_probe), pointer :: probe
+
+      if (c_associated(data)) then
+         call c_f_pointer(data, probe)
+         probe%f_calls = probe%f_calls + 1
+      end if
+
+      a = x + lambda*(x - 0.5_dp*sin(x) - blend_target)/(one - lambda)
+      ierr = 0
+   end subroutine blend_rhoa
 
 end module test_problems

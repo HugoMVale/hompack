@@ -190,7 +190,7 @@ static void test_library_info(void)
 {
     CHECK(hompack_abi_version() == HOMPACK_ABI_VERSION);
 
-    for (int code = HOMPACK_NONE; code <= HOMPACK_NONFINITE; code++) {
+    for (int code = HOMPACK_NONE; code <= HOMPACK_INACCURATE; code++) {
         const char *text = hompack_status_string(code);
         CHECK(text != NULL && text[0] != '\0');
         CHECK(strstr(text, "Unknown") == NULL);

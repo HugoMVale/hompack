@@ -1,9 +1,12 @@
 test_common_sources = files(
 	'common/test_assertions.f90',
+	'common/test_callbacks.f90',
 	'common/test_problems.f90',
+	'common/test_status_assertions.f90',
 )
 
 tests = [
+	'test_df.f90',
 	'test_nf.f90',
 	'test_ode.f90',
 ]
