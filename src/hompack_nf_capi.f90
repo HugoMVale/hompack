@@ -4,9 +4,8 @@ module hompack_nf_capi
 
    use iso_c_binding, only: c_associated, c_double, c_f_pointer, c_funptr, c_int, c_ptr
    use hompack_capi, only: capi_context, create_handle, destroy_handle, get_context, &
-                           reset_context, check_f_problem, bind_f_callbacks, &
-                           bind_rho_callbacks, solve_handle, restart_handle, message_handle, &
-                           store_status
+                           prepare_f_init, prepare_rho_init, solve_handle, restart_handle, &
+                           message_handle, store_status
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_INPUT_ERROR, &
                            HOMPACK_SUCCESS, hompack_status, xf_callbacks
    use hompack_nf, only: nf_config, nf_solver
@@ -119,17 +118,9 @@ contains
       type(capi_context), pointer :: context
       type(xf_callbacks) :: callbacks
 
-      if (.not. get_context(handle, context)) then
-         code = HOMPACK_INPUT_ERROR
-         return
-      end if
-      call reset_context(context)
-      if (.not. check_f_problem(context, problem_type, "hompack_nf_init_f")) then
-         code = HOMPACK_INPUT_ERROR
-         return
-      end if
-      call bind_f_callbacks(context, f, fjac, monitor, data, callbacks)
-
+      code = HOMPACK_INPUT_ERROR
+      if (.not. prepare_f_init(handle, problem_type, f, fjac, monitor, data, context, &
+                               callbacks)) return
       code = finish_init(context, callbacks, int(problem_type), int(n), int(n), config_ptr)
 
    end function hompack_nf_init_f
@@ -161,13 +152,8 @@ contains
       type(capi_context), pointer :: context
       type(xf_callbacks) :: callbacks
 
-      if (.not. get_context(handle, context)) then
-         code = HOMPACK_INPUT_ERROR
-         return
-      end if
-      call reset_context(context)
-      call bind_rho_callbacks(context, rho, rhojac, monitor, data, callbacks)
-
+      code = HOMPACK_INPUT_ERROR
+      if (.not. prepare_rho_init(handle, rho, rhojac, monitor, data, context, callbacks)) return
       code = finish_init(context, callbacks, HOMPACK_PROBLEM_CURVE_TRACK, int(n), int(dima), &
                          config_ptr)
 

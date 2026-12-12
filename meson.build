@@ -138,6 +138,7 @@ hompack_source = files(
   'src/hompack_nf.f90',
   'src/hompack_df.f90',
   'src/hompack_nf_capi.f90',
+  'src/hompack_df_capi.f90',
 #  'src/hompack_qf.f',
 #  'src/hompack_ns.f',
 #  'src/hompack_ds.f',
@@ -201,17 +202,20 @@ endif
 
 # Tests
 if get_option('build_tests')
-  test(
-    'test_nf_capi.c',
-    executable(
-      'test-nf-capi',
-      sources: ['c/test/test_nf_capi.c'],
-      include_directories: incdir,
-      link_with: hompack_lib,
-    ),
-    suite: 'unit',
-    workdir: meson.project_source_root(),
-  )
+  foreach method : ['df', 'nf']
+    test(
+      'test_@0@_capi.c'.format(method),
+      executable(
+        'test-@0@-capi'.format(method),
+        sources: ['c/test/test_@0@_capi.c'.format(method)],
+        include_directories: incdir,
+        dependencies: cc.find_library('m', required: false),
+        link_with: hompack_lib,
+      ),
+      suite: 'unit',
+      workdir: meson.project_source_root(),
+    )
+  endforeach
   subdir('test')
 
   # The shared library must not export anything but HOMPACK's own symbols

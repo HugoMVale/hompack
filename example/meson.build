@@ -1,5 +1,7 @@
-executable(
-  'nf_zero_find',
-  sources: ['nf_zero_find.f90'],
-  dependencies: [hompack_dep],
-)
+foreach name : ['df_curve_track', 'nf_zero_find']
+  executable(
+    name,
+    sources: ['@0@.f90'.format(name)],
+    dependencies: [hompack_dep],
+  )
+endforeach

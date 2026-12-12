@@ -26,8 +26,8 @@ module hompack_capi
 
    ! Used by the bindings of the individual solvers
    public :: capi_context
-   public :: create_handle, destroy_handle, get_context, reset_context
-   public :: check_f_problem, bind_f_callbacks, bind_rho_callbacks
+   public :: create_handle, destroy_handle, get_context
+   public :: prepare_f_init, prepare_rho_init
    public :: solve_handle, restart_handle, message_handle
    public :: set_status, store_status
 
@@ -128,6 +128,26 @@ module hompack_capi
             !! Zero on success, nonzero to abort the solve.
       end function rhojac_c
 
+      function rhoa_c(n, dima, a, lambda, x, data) result(ierr) bind(C)
+      !! C callback to recompute the parameter vector \(a\) (`hompack_rhoa_fn`).
+
+         import :: c_double, c_int, c_ptr
+         integer(c_int), value :: n
+            !! Problem dimension.
+         integer(c_int), value :: dima
+            !! Dimension of the parameter vector `a`.
+         real(c_double), intent(inout) :: a(*)
+            !! Parameter vector \(a\), `dima` values.
+         real(c_double), value :: lambda
+            !! Homotopy parameter \(\lambda\).
+         real(c_double), intent(in) :: x(*)
+            !! Independent variable \(x\), `n` values.
+         type(c_ptr), value :: data
+            !! User data pointer given at initialization.
+         integer(c_int) :: ierr
+            !! Zero on success, nonzero to abort the solve.
+      end function rhoa_c
+
       function monitor_c(n, step, nfe, s, lambda, x, data) result(ierr) bind(C)
       !! C callback called after every step along the curve (`hompack_monitor_fn`).
 
@@ -177,6 +197,8 @@ module hompack_capi
          !! User callback `rho`.
       procedure(rhojac_c), nopass, pointer :: rhojac => null()
          !! User callback `rhojac`.
+      procedure(rhoa_c), nopass, pointer :: rhoa => null()
+         !! User callback `rhoa`.
       procedure(monitor_c), nopass, pointer :: monitor => null()
          !! User callback `monitor`.
       type(c_ptr) :: user_data = c_null_ptr
@@ -278,6 +300,74 @@ contains
    ! Initialization
    ! ------------------------------------------------------------------------------------------
 
+   logical function prepare_f_init(handle, problem_type, f, fjac, monitor, data, context, &
+                                   callbacks) result(ready)
+   !! Start the initialization of a solver for a fixed-point or zero-finding problem: reset
+   !! it and bind the C callbacks. It returns false, with the reason stored in the context,
+   !! if the handle or the problem type are invalid.
+
+      type(c_ptr), intent(in) :: handle
+         !! Solver handle.
+      integer(c_int), intent(in) :: problem_type
+         !! Problem type given by the user.
+      type(c_funptr), intent(in) :: f
+         !! C function of type `hompack_f_fn`, or null.
+      type(c_funptr), intent(in) :: fjac
+         !! C function of type `hompack_fjac_fn`, or null.
+      type(c_funptr), intent(in) :: monitor
+         !! C function of type `hompack_monitor_fn`, or null.
+      type(c_ptr), intent(in) :: data
+         !! User data pointer.
+      type(capi_context), pointer, intent(out) :: context
+         !! Solver context.
+      type(xf_callbacks), intent(out) :: callbacks
+         !! Fortran callbacks of the solver.
+
+      ready = .false.
+      if (.not. get_context(handle, context)) return
+      call reset_context(context)
+      if (.not. check_f_problem(context, problem_type)) return
+      call bind_f_callbacks(context, f, fjac, monitor, data, callbacks)
+      ready = .true.
+
+   end function prepare_f_init
+
+   logical function prepare_rho_init(handle, rho, rhojac, monitor, data, context, callbacks, &
+                                     rhoa) result(ready)
+   !! Start the initialization of a solver for a curve-tracking problem: reset it and bind
+   !! the C callbacks. It returns false if the handle is null.
+
+      type(c_ptr), intent(in) :: handle
+         !! Solver handle.
+      type(c_funptr), intent(in) :: rho
+         !! C function of type `hompack_rho_fn`, or null.
+      type(c_funptr), intent(in) :: rhojac
+         !! C function of type `hompack_rhojac_fn`, or null.
+      type(c_funptr), intent(in) :: monitor
+         !! C function of type `hompack_monitor_fn`, or null.
+      type(c_ptr), intent(in) :: data
+         !! User data pointer.
+      type(capi_context), pointer, intent(out) :: context
+         !! Solver context.
+      type(xf_callbacks), intent(out) :: callbacks
+         !! Fortran callbacks of the solver.
+      type(c_funptr), intent(in), optional :: rhoa
+         !! C function of type `hompack_rhoa_fn`, or null, for the methods that use it.
+
+      ready = .false.
+      if (.not. get_context(handle, context)) return
+      call reset_context(context)
+      call bind_rho_callbacks(context, rho, rhojac, monitor, data, callbacks)
+      if (present(rhoa)) then
+         if (c_associated(rhoa)) then
+            call c_f_procpointer(rhoa, context%rhoa)
+            callbacks%rhoa => rhoa_adapter
+         end if
+      end if
+      ready = .true.
+
+   end function prepare_rho_init
+
    subroutine reset_context(context)
    !! Forget the callbacks of a previous initialization, and leave the solver uninitialized
    !! until the new initialization succeeds.
@@ -290,27 +380,26 @@ contains
       context%fjac => null()
       context%rho => null()
       context%rhojac => null()
+      context%rhoa => null()
       context%monitor => null()
       context%user_data = c_null_ptr
 
    end subroutine reset_context
 
-   logical function check_f_problem(context, problem_type, source) result(valid)
+   logical function check_f_problem(context, problem_type) result(valid)
    !! Check that the problem type is one of those defined by a function `f`.
 
       type(capi_context), intent(inout) :: context
          !! Solver context.
       integer(c_int), intent(in) :: problem_type
          !! Problem type given by the user.
-      character(len=*), intent(in) :: source
-         !! Name of the calling routine.
 
       integer(c_int) :: code
 
       valid = problem_type == HOMPACK_PROBLEM_FIX_POINT .or. &
               problem_type == HOMPACK_PROBLEM_ZERO_FIND
       if (.not. valid) then
-         code = set_status(context, HOMPACK_INPUT_ERROR, source, &
+         code = set_status(context, HOMPACK_INPUT_ERROR, trim(context%prefix)//"_init_f", &
                            "`problem_type` must be `HOMPACK_PROBLEM_FIX_POINT` or &
                            &`HOMPACK_PROBLEM_ZERO_FIND`. Use `"//trim(context%prefix)// &
                            "_init_rho` for curve tracking.")
@@ -596,6 +685,32 @@ contains
                                 context%user_data))
 
    end subroutine rhojac_adapter
+
+   subroutine rhoa_adapter(n, dima, a, lambda, x, ierr, data)
+   !! Adapt the C callback `rhoa` to the Fortran interface expected by the solver.
+
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: dima
+         !! Dimension of the parameter vector `a`.
+      real(dp), intent(inout) :: a(dima)
+         !! Parameter vector \(a\).
+      real(dp), intent(in) :: lambda
+         !! Homotopy parameter \(\lambda\).
+      real(dp), intent(in) :: x(n)
+         !! Independent variable \(x\).
+      integer, intent(out) :: ierr
+         !! Error flag returned by the user callback.
+      type(c_ptr), value :: data
+         !! Pointer to the solver context `capi_context`.
+
+      type(capi_context), pointer :: context
+
+      call c_f_pointer(data, context)
+      ierr = int(context%rhoa(int(n, c_int), int(dima, c_int), a, lambda, x, &
+                              context%user_data))
+
+   end subroutine rhoa_adapter
 
    subroutine monitor_adapter(n, step, nfe, s, lambda, x, ierr, data)
    !! Adapt the C callback `monitor` to the Fortran interface expected by the solver.

@@ -1,12 +1,84 @@
+module test_df_callbacks
+!! Callbacks that provoke failures of the `df` solver. They live in a module because
+!! passing procedures contained in a program would need an executable stack.
+
+   use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+   use iso_c_binding, only: c_ptr
+   use hompack_kinds, only: dp, one
+   use test_problems, only: linear_zero_f
+   implicit none
+   private
+
+   public :: failing_at_restart_f, jumping_rhoa, failing_rhoa, nan_rhoa
+
+contains
+
+   subroutine failing_at_restart_f(n, x, v, ierr, data)
+      !! Fail when `f` is called beyond the first half of the curve, where the Jacobian
+      !! callback makes it unnecessary for anything but the restart.
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      call linear_zero_f(n, x, v, ierr, data)
+      if (x(1) > 0.99_dp) ierr = 1
+   end subroutine failing_at_restart_f
+
+   subroutine jumping_rhoa(n, dima, a, lambda, x, ierr, data)
+      !! Return a parameter vector far from the current one.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(inout) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      a = a + 2*(one + abs(a))
+      ierr = 0
+   end subroutine jumping_rhoa
+
+   subroutine failing_rhoa(n, dima, a, lambda, x, ierr, data)
+      !! Return a nonzero error flag.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(inout) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      ierr = 1
+   end subroutine failing_rhoa
+
+   subroutine nan_rhoa(n, dima, a, lambda, x, ierr, data)
+      !! Return a non-finite parameter vector.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(inout) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      a = ieee_value(one, ieee_quiet_nan)
+      ierr = 0
+   end subroutine nan_rhoa
+
+end module test_df_callbacks
+
 program test_df
 !! Test suite for the `df` solver, [[hompack_df]].
 
    use ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
-   use iso_c_binding, only: c_int, c_loc, c_null_ptr, c_ptr
+   use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_df
    use test_assertions
    use test_callbacks
+   use test_df_callbacks
    use test_problems
    use test_status_assertions
    implicit none
@@ -525,56 +597,5 @@ contains
       callbacks%f => linear_zero_f
       callbacks%fjac => linear_zero_fjac
    end subroutine set_standard_f_callbacks
-
-   subroutine failing_at_restart_f(n, x, v, ierr, data)
-      !! Fail when `f` is called beyond the first half of the curve, where the Jacobian
-      !! callback makes it unnecessary for anything but the restart.
-      integer, intent(in) :: n
-      real(dp), intent(in) :: x(n)
-      real(dp), intent(out) :: v(n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      call linear_zero_f(n, x, v, ierr, data)
-      if (x(1) > 0.99_dp) ierr = 1
-   end subroutine failing_at_restart_f
-
-   subroutine jumping_rhoa(n, dima, a, lambda, x, ierr, data)
-      integer, intent(in) :: n
-      integer, intent(in) :: dima
-      real(dp), intent(inout) :: a(dima)
-      real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      a = a + 2*(one + abs(a))
-      ierr = 0
-   end subroutine jumping_rhoa
-
-   subroutine failing_rhoa(n, dima, a, lambda, x, ierr, data)
-      integer, intent(in) :: n
-      integer, intent(in) :: dima
-      real(dp), intent(inout) :: a(dima)
-      real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      ierr = 1
-   end subroutine failing_rhoa
-
-   subroutine nan_rhoa(n, dima, a, lambda, x, ierr, data)
-      integer, intent(in) :: n
-      integer, intent(in) :: dima
-      real(dp), intent(inout) :: a(dima)
-      real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      a = ieee_value(one, ieee_quiet_nan)
-      ierr = 0
-   end subroutine nan_rhoa
 
 end program test_df

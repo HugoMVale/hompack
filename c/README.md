@@ -1,15 +1,19 @@
 # C interface
 
 The public header is [`include/hompack/hompack.h`](include/hompack/hompack.h).
-The currently supported interface is the object interface of the normal-flow (`nf`) solver.
+The currently supported interfaces are the object interfaces of the normal-flow (`nf`) and
+ordinary differential equation (`df`) solvers.
 It is designed to be used directly from C or C++, and as the base of bindings for other
 languages through their C foreign-function interface (for example, Python's `ctypes`).
 
 Status codes (`hompack_status_code`), callback types (`hompack_f_fn`, ...) and the result
 structure (`hompack_result`) are shared by all solvers; the handle, the configuration and the
-functions of each solver carry its name (`hompack_nf_*`).
+functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`). The text below
+uses `nf`; unless noted otherwise, it applies to `df` with the names changed.
 
-A complete program is in [`example/nf_zero_find.c`](example/nf_zero_find.c).
+Complete programs are in [`example/nf_zero_find.c`](example/nf_zero_find.c) (zero finding
+with `nf`) and [`example/df_curve_track.c`](example/df_curve_track.c) (curve tracking with
+`df`).
 
 ## Overview
 
@@ -37,7 +41,8 @@ hompack_nf_destroy(solver);
 
 Curve tracking is initialized with `hompack_nf_init_rho(solver, n, dima, rho, rhojac,
 monitor, user_data, config)`, and the parameter vector `a` is passed to `hompack_nf_solve`.
-For the other problem types, `a` must be `NULL`.
+For the other problem types, `a` must be `NULL`. `hompack_df_init_rho` takes one more
+callback, `rhoa`, after `rhojac` (see below).
 
 A solver is solved once per initialization. A solve that ended with
 `HOMPACK_ITER_LIMIT` or `HOMPACK_TOL_INCREASED` can be continued with
@@ -59,8 +64,12 @@ one has failed or requested a stop.
   differences, at the cost of `n` (or `n + 1`) extra evaluations of `f` (or `rho`).
 - The `monitor` is called after every accepted step along the curve with the step count, the
   number of evaluations, the arc length, `lambda` and the current `x`.
+- `df` only: `rhoa` (optional) overwrites `a` with the parameter vector for which the zero
+  curve passes through the given point. The solver calls it when it restarts the curve, which
+  removes the integration error made until then, provided that the solutions of
+  `rho(a, 1, x) = 0` do not depend on `a`.
 - The arrays passed to a callback are valid only for the duration of the call. Copy what you
-  need to keep; do not write to `x` or `a`.
+  need to keep; do not write to `x`, or to `a` other than in `rhoa`.
 - A NaN or Inf in the output of `f`, `rho` or a Jacobian is not an error: the solver reduces
   the step size to avoid it, and returns `HOMPACK_NONFINITE` if it cannot.
 
@@ -108,6 +117,11 @@ tolerances increased by the solver.
 Populate a `hompack_nf_config` with `hompack_nf_config_defaults` and change only the fields
 of interest. A zero-initialized configuration is rejected, because its tolerances and
 `max_steps` are zero. Passing `NULL` selects the defaults.
+
+`hompack_df_config` has three fields: `anstol`, the tolerance of the solution; `arctol`, the
+tolerance while following the curve (nonpositive: chosen from `anstol`); and `max_steps`.
+Without a Newton correction, the accuracy of `df` can be limited by finite-difference
+Jacobians, and, for curve tracking without `rhoa`, by `arctol`.
 
 ## Threads
 

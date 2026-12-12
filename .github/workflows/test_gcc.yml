@@ -78,4 +78,5 @@ jobs:
 
       - name: Run Examples (Release)
         run: |
+          ./build_release/example/df_curve_track
           ./build_release/example/nf_zero_find
