@@ -17,7 +17,7 @@ graph: true
 coloured_edges: true
 print_creation_date: true
 creation_date: %Y-%m-%d %H:%M %z
-project_github: https://github.com/HugoMVale/odrpack95
+project_github: https://github.com/HugoMVale/hompack
 author: H. M. Vale,
         L. T. Watson,
         S. C. Billups,
