@@ -95,9 +95,6 @@ module hompack_df
       real(dp) :: anstol = 1e-10_dp
          !! Local error tolerance of the integrator near the solution. It is approximately
          !! the mixed absolute and relative error of the final solution.
-      real(dp) :: cursw = 10.0_dp
-         !! Curvature switch. Components of `y` whose curvature exceeds this value are
-         !! weighted with the finer tolerance `anstol`.
       integer :: max_steps = 1000
          !! Maximum number of steps allowed in the main loop.
    end type
@@ -165,19 +162,14 @@ contains
          return
       end if
       ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite([config_%arctol, config_%anstol, config_%cursw]))) then
+      if (.not. all(ieee_is_finite([config_%arctol, config_%anstol]))) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.arctol`, `anstol` and `cursw` must be finite."
+         status%text = "`config.arctol` and `anstol` must be finite."
          return
       end if
       if (config_%anstol <= zero) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.anstol` must be greater than zero."
-         return
-      end if
-      if (config_%cursw < zero) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.cursw` must be greater or equal than zero."
          return
       end if
 
@@ -380,26 +372,15 @@ contains
       integer, intent(out) :: code
          !! `HOMPACK_NONE` if the tracking can continue, otherwise the status of the solve.
 
-      real(dp) :: curtol, finer
-      integer :: nfe
       logical :: crash, stop_requested
 
       associate (ws => state%workspace, integrator => state%integrator)
 
-         ! Weight the components of high curvature with the final tolerance
-         curtol = config%cursw*integrator%hold
-         finer = config%anstol/state%tracktol
-         where (abs(state%yp - state%ypold) <= curtol)
-            ws%wt = abs(state%y) + one
-         elsewhere
-            ws%wt = (abs(state%y) + one)*finer
-         end where
+         ! Error relative to 1 + |y|, component by component
+         ws%wt = abs(state%y) + one
 
-         nfe = state%nfe
          call integrator%step(field, state%y, ws%wt, state%tracktol, crash, code)
          state%s = state%arc_offset + integrator%t
-         ! The derivative at the latest point at which it was evaluated
-         if (state%nfe > nfe) state%yp = state%ypold
          if (code /= HOMPACK_NONE) return
 
          ! No step was taken, because the step size or the tolerance were too small
@@ -434,7 +415,8 @@ contains
       code = HOMPACK_NONE
       ierr = 0
 
-      associate (a => state%a, aold => state%workspace%aold, y => state%y, f => state%yp)
+      associate (a => state%a, aold => state%workspace%aold, y => state%y, &
+                 f => state%workspace%ypi)
 
          aold = a
          if (state%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
@@ -442,7 +424,6 @@ contains
                call callbacks%rhoa(n, size(a), a, y(1), y(2:n + 1), ierr, callbacks%data)
             end if
          else
-            ! 'yp' is used to hold f(x); it is recomputed by the restarted integrator
             call callbacks%f(n, y(2:n + 1), f(1:n), ierr, callbacks%data)
             if (ierr == 0) then
                if (state%problem_type == HOMPACK_PROBLEM_ZERO_FIND) then
@@ -484,7 +465,6 @@ contains
          end do
 
          state%y = ws%yi
-         state%yp = ws%ypi
          state%ypold = ws%ypi
          integrator%t = s
          state%s = state%arc_offset + s

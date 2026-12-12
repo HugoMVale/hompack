@@ -203,21 +203,16 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
                                  config=df_config(anstol=zero))
       call assert_input_error(status, "df_solver.initialize", "anstol", "Zero anstol")
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
-                                 config=df_config(cursw=-one))
-      call assert_input_error(status, "df_solver.initialize", "cursw", "Negative cursw")
 
       bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf)]
       do i = 1, size(bad)
-         do field = 1, 3
+         do field = 1, 2
             config = df_config()
             select case (field)
             case (1)
                config%arctol = bad(i)
             case (2)
                config%anstol = bad(i)
-            case (3)
-               config%cursw = bad(i)
             end select
             status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
             call assert_input_error(status, "df_solver.initialize", "must be finite", &
