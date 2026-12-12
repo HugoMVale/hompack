@@ -1372,16 +1372,10 @@ contains
          !! Workspace object.
       integer, intent(in) :: n
          !! Problem dimension.
-      integer, intent(out), optional :: stat
+      integer, intent(out) :: stat
          !! Error status of the allocation.
 
       integer :: ierr(8)
-
-      if (n <= 0) then
-         error stop "Error, `nf_workspace.alloc`: `n` must be positive."
-      end if
-
-      if (present(stat)) stat = 0
 
       ! Deallocate any previously allocated arrays
       if (allocated(self%alpha)) deallocate (self%alpha)
@@ -1404,11 +1398,10 @@ contains
       allocate (self%pivot(n + 1), source=0, stat=ierr(8))
 
       if (any(ierr /= 0)) then
-         if (present(stat)) then
-            stat = ierr(findloc(ierr /= 0, .true., dim=1))
-         else
-            error stop "Error, `nf_workspace.alloc`: Allocation failed."
-         end if
+         stat = ierr(findloc(ierr /= 0, .true., dim=1))
+         return
+      else
+         stat = 0
       end if
 
    end subroutine nf_workspace_alloc
@@ -1419,24 +1412,14 @@ contains
 
       class(nf_state), intent(inout) :: self
          !! State object.
-      integer, intent(in)  :: n
+      integer, intent(in) :: n
          !! Problem dimension.
-      integer, intent(in)  :: dima
+      integer, intent(in) :: dima
          !! Dimension of the parameter vector `a`.
-      integer, intent(out), optional   :: stat
+      integer, intent(out) :: stat
          !! Error status of the allocation.
 
       integer :: ierr(6)
-
-      if (n <= 0) then
-         error stop "Error, `nf_state.alloc`: `n` must be positive."
-      end if
-
-      if (dima <= 0) then
-         error stop "Error, `nf_state.alloc`: `dima` must be positive."
-      end if
-
-      if (present(stat)) stat = 0
 
       ! Deallocate any previously allocated arrays
       self%n = 0
@@ -1457,12 +1440,10 @@ contains
       call self%workspace%alloc(n, stat=ierr(6))
 
       if (any(ierr /= 0)) then
-         if (present(stat)) then
-            stat = ierr(findloc(ierr /= 0, .true., dim=1))
-         else
-            error stop "Error, `nf_state.alloc`: Allocation failed."
-         end if
+         stat = ierr(findloc(ierr /= 0, .true., dim=1))
          return
+      else
+         stat = 0
       end if
 
       ! Set problem dimension now that allocation is successful
