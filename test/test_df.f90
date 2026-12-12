@@ -132,6 +132,8 @@ contains
       call assert_true(fixed_a%arc_length > 3*7*sqrt(3.0_dp), &
                        "The curve is long enough to be restarted several times")
       call assert_vector_close(solver%state%a, x0, zero, zero, "a is unchanged without rhoa")
+      call assert_real_close(solver%config%arctol, 0.005_dp*sqrt(config%anstol), 1.0e-14_dp, &
+                             zero, "Default arctol without rhoa")
       error_fixed = norm2(blend_residual(fixed_a%x))
 
       ! With 'rhoa', each restart removes the error made until then
@@ -140,6 +142,9 @@ contains
                                  config=config)
       updated_a = solver%solve(x0, a=x0)
       call assert_status(updated_a%status, HOMPACK_SUCCESS, "df_solver.solve", "New a solve")
+      call assert_real_close(solver%config%arctol, 0.5_dp*sqrt(config%anstol), 1.0e-14_dp, &
+                             zero, "Default arctol with rhoa")
+      call assert_true(updated_a%nfe < fixed_a%nfe, "rhoa saves evaluations")
       call assert_true(probe%f_calls >= 4, "rhoa is called at each restart")
       call assert_true(any(solver%state%a /= x0), "rhoa updates a")
       error_updated = norm2(blend_residual(updated_a%x))

@@ -91,10 +91,14 @@ module hompack_df
    !! Container to hold the configuration for a call to [[df_solver]].
       real(dp) :: arctol = zero
          !! Local error tolerance of the integrator while tracking the zero curve. If
-         !! nonpositive, the default value `arctol=0.5*sqrt(anstol)` is used.
+         !! nonpositive, the default value `arctol=0.5*sqrt(anstol)` is used, or a hundredth
+         !! of it for curve-tracking problems without the `rhoa` callback.
       real(dp) :: anstol = 1e-10_dp
-         !! Local error tolerance of the integrator near the solution. It is approximately
-         !! the mixed absolute and relative error of the final solution.
+         !! Local error tolerance of the integrator near the solution. For fixed-point and
+         !! zero-finding problems, and for curve tracking with `rhoa`, it is approximately
+         !! the mixed absolute and relative error of the final solution. Without `rhoa`, the
+         !! error made while tracking with `arctol` remains, and the solution is typically
+         !! less accurate than `anstol`.
       integer :: max_steps = 1000
          !! Maximum number of steps allowed in the main loop.
    end type
@@ -131,7 +135,9 @@ contains
          !! * For `HOMPACK_PROBLEM_CURVE_TRACK`, callback `rho` must be provided. Callbacks
          !!   `rhojac` and `rhoa` are optional. Without `rhoa`, the parameter vector `a`
          !!   stays fixed; with it, `a` is recomputed when the curve is restarted, which
-         !!   limits the accumulation of integration error.
+         !!   removes the integration error accumulated until then, provided that the
+         !!   solutions of \( \rho(a,1,x) = 0 \) do not depend on \(a\). Providing `rhoa`
+         !!   is recommended if such a function can be written.
          !!
          !! If the Jacobian callback is not provided, the Jacobian is approximated by forward
          !! finite differences. Since this solver has no Newton correction, the accuracy of
@@ -175,7 +181,12 @@ contains
 
       ! Substitute the default of the optional parameter, so that the configuration stored
       ! in the solver is the one in effect
-      if (config_%arctol <= zero) config_%arctol = sqrt(config_%anstol)/2
+      if (config_%arctol <= zero) then
+         config_%arctol = sqrt(config_%anstol)/2
+         ! Without 'rhoa', nothing removes the error made along the curve
+         if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK .and. &
+             .not. associated(callbacks%rhoa)) config_%arctol = config_%arctol/100
+      end if
 
       self%state%last_code = HOMPACK_NONE
       call self%state%alloc(n, dima_, stat=ierr)
