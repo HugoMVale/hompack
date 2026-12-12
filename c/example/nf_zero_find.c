@@ -70,24 +70,24 @@ int main(void)
     /* The Jacobian is optional; if NULL, finite differences are used */
     int status = hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, N, brown_f, brown_fjac,
                                    NULL, NULL, &config);
-    if (status != HOMPACK_NF_SUCCESS) {
+    if (status != HOMPACK_SUCCESS) {
         fprintf(stderr, "%s\n", hompack_nf_message(solver));
         hompack_nf_destroy(solver);
         return 1;
     }
 
-    hompack_nf_result result;
+    hompack_result result;
     status = hompack_nf_solve(solver, x0, NULL, x, &result);
 
     /* These two outcomes are not failures: the solve can be continued where it stopped */
     for (int i = 0; i < MAX_RESTARTS; i++) {
-        if (status != HOMPACK_NF_ITER_LIMIT && status != HOMPACK_NF_TOL_INCREASED) {
+        if (status != HOMPACK_ITER_LIMIT && status != HOMPACK_TOL_INCREASED) {
             break;
         }
         status = hompack_nf_restart(solver, x, &result);
     }
 
-    if (status != HOMPACK_NF_SUCCESS) {
+    if (status != HOMPACK_SUCCESS) {
         fprintf(stderr, "%s\n", hompack_nf_message(solver));
         hompack_nf_destroy(solver);
         return 1;

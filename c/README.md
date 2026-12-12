@@ -5,6 +5,10 @@ The currently supported interface is the object interface of the normal-flow (`n
 It is designed to be used directly from C or C++, and as the base of bindings for other
 languages through their C foreign-function interface (for example, Python's `ctypes`).
 
+Status codes (`hompack_status_code`), callback types (`hompack_f_fn`, ...) and the result
+structure (`hompack_result`) are shared by all solvers; the handle, the configuration and the
+functions of each solver carry its name (`hompack_nf_*`).
+
 A complete program is in [`example/nf_zero_find.c`](example/nf_zero_find.c).
 
 ## Overview
@@ -19,12 +23,12 @@ int status = hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, n,
                                f, fjac, monitor, user_data, NULL);
 
 double x[n];
-hompack_nf_result result;
+hompack_result result;
 status = hompack_nf_solve(solver, x0, NULL, x, &result);
-while (status == HOMPACK_NF_ITER_LIMIT) {
+while (status == HOMPACK_ITER_LIMIT) {
     status = hompack_nf_restart(solver, x, &result);
 }
-if (status != HOMPACK_NF_SUCCESS) {
+if (status != HOMPACK_SUCCESS) {
     fprintf(stderr, "%s\n", hompack_nf_message(solver));
 }
 
@@ -36,15 +40,15 @@ monitor, user_data, config)`, and the parameter vector `a` is passed to `hompack
 For the other problem types, `a` must be `NULL`.
 
 A solver is solved once per initialization. A solve that ended with
-`HOMPACK_NF_ITER_LIMIT` or `HOMPACK_NF_TOL_INCREASED` can be continued with
+`HOMPACK_ITER_LIMIT` or `HOMPACK_TOL_INCREASED` can be continued with
 `hompack_nf_restart`; any other outcome requires a new initialization.
 
 ## Callbacks
 
 Every callback receives the problem dimensions (`n`, and `dima` for `rho` and `rhojac`) and
 the `data` pointer given at initialization, and returns `0` on success. Any nonzero value
-aborts the solve, which returns `HOMPACK_NF_CALLBACK_ERROR`; for the `monitor`, it stops the
-solve at the current point, which returns `HOMPACK_NF_STOPPED`. No callback is called after
+aborts the solve, which returns `HOMPACK_CALLBACK_ERROR`; for the `monitor`, it stops the
+solve at the current point, which returns `HOMPACK_STOPPED`. No callback is called after
 one has failed or requested a stop.
 
 - `x`, `v` and `a` are contiguous arrays of `n`, `n` and `dima` values.
@@ -58,7 +62,7 @@ one has failed or requested a stop.
 - The arrays passed to a callback are valid only for the duration of the call. Copy what you
   need to keep; do not write to `x` or `a`.
 - A NaN or Inf in the output of `f`, `rho` or a Jacobian is not an error: the solver reduces
-  the step size to avoid it, and returns `HOMPACK_NF_NONFINITE` if it cannot.
+  the step size to avoid it, and returns `HOMPACK_NONFINITE` if it cannot.
 
 Rules for callback code:
 
@@ -89,10 +93,10 @@ untouched and the optional result is zeroed.
 
 ## Status and messages
 
-Every function that performs an operation returns a `hompack_nf_status_code`. A description
+Every function that performs an operation returns a `hompack_status_code`. A description
 of the most recent operation, including the reason for an input error, is returned by
 `hompack_nf_message(solver)`. The string is owned by the solver and is overwritten by the
-next operation on it. `hompack_nf_status_string(code)` returns a static description of any
+next operation on it. `hompack_status_string(code)` returns a static description of any
 status code.
 
 `hompack_nf_get_config` returns the configuration in effect: after initialization, with the
