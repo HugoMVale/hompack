@@ -60,24 +60,22 @@ jobs:
 
       - name: Test Debug
         run: |
-          meson setup build_debug --buildtype=debug -Dbuild_tests=true -Dbuild_examples=false
+          meson setup build_debug --buildtype=debug -Dbuild_tests=true
           meson compile -C build_debug
           meson test -C build_debug
 
       - name: Test Release
         run: |
-          meson setup build_release -Dbuild_tests=true -Dbuild_examples=false
+          meson setup build_release -Dbuild_tests=true -Dbuild_examples=true
           meson compile -C build_release
           meson test -C build_release
 
       - name: Test Shared Library
         run: |
-          meson setup build_shared -Dbuild_shared=true -Dbuild_tests=true -Dbuild_examples=false
+          meson setup build_shared -Dbuild_shared=true -Dblas_option=refblas -Dbuild_tests=true 
           meson compile -C build_shared
           meson test -C build_shared --print-errorlogs
 
-      # - name: Run Examples (Release)
-      #   run: |
-      #     ./build_release/example/example5
-
-      
+      - name: Run Examples (Release)
+        run: |
+          ./build_release/example/nf_zero_find
