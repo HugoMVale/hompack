@@ -1,20 +1,103 @@
 module hompack_core
 !! Core routines used by two or more of the `hompack` solvers.
 
+   use ieee_arithmetic, only: ieee_is_finite
    use iso_c_binding, only: c_ptr, c_null_ptr
-   use hompack_kinds, only: dp
+   use hompack_kinds, only: dp, zero, one, eps64
    implicit none
    private
 
    public :: xf_callbacks
    public :: root_state, root, qofs
    public :: fdjac_f, fdjac_rho
+   public :: homotopy_jacobian, factor_jacobian, kernel_tangent
 
    ! Problem-type "enum"
    integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
    integer, parameter, public :: HOMPACK_PROBLEM_FIX_POINT = 0
    integer, parameter, public :: HOMPACK_PROBLEM_ZERO_FIND = -1
    integer, parameter, public :: HOMPACK_PROBLEM_CURVE_TRACK = -2
+
+   ! Status codes, shared by all solvers
+   integer, parameter, public :: HOMPACK_NONE = 0
+   integer, parameter, public :: HOMPACK_SUCCESS = 1
+   integer, parameter, public :: HOMPACK_TOL_INCREASED = 2
+   integer, parameter, public :: HOMPACK_ITER_LIMIT = 3
+   integer, parameter, public :: HOMPACK_RANK_LOSS = 4
+   integer, parameter, public :: HOMPACK_LOST_CURVE = 5
+   integer, parameter, public :: HOMPACK_NEWTON_FAILED = 6
+   integer, parameter, public :: HOMPACK_INPUT_ERROR = 7
+   integer, parameter, public :: HOMPACK_MEMORY_ERROR = 8
+   integer, parameter, public :: HOMPACK_CALLBACK_ERROR = 9
+   integer, parameter, public :: HOMPACK_INTERNAL_ERROR = 10
+   integer, parameter, public :: HOMPACK_STOPPED = 11
+   integer, parameter, public :: HOMPACK_NONFINITE = 12
+   integer, parameter         :: HOMPACK_STATUS_UNKNOWN = -1
+
+   integer, parameter, public :: HOMPACK_STATUS_TEXT_LEN = 160
+   integer, parameter, public :: HOMPACK_MESSAGE_LEN = 512
+
+   type, public :: hompack_status_info
+   !! Log level and generic description of a status code.
+      integer :: code
+         !! Status code.
+      character(len=7) :: level
+         !! Log level: `INFO`, `WARNING` or `ERROR`.
+      character(len=HOMPACK_STATUS_TEXT_LEN) :: text
+         !! Generic description.
+   end type
+
+   type(hompack_status_info), parameter, public :: HOMPACK_STATUS_TABLE(*) = [ &
+      hompack_status_info(HOMPACK_NONE, "INFO", &
+         "No operation has been performed."), &
+      hompack_status_info(HOMPACK_SUCCESS, "INFO", &
+         "Successful completion."), &
+      hompack_status_info(HOMPACK_TOL_INCREASED, "WARNING", &
+         "Requested tolerances cannot be achieved; tolerances have been increased and the &
+         &routine may be called again."), &
+      hompack_status_info(HOMPACK_ITER_LIMIT, "WARNING", &
+         "Iteration limit reached; call again to continue."), &
+      hompack_status_info(HOMPACK_RANK_LOSS, "ERROR", &
+         "Jacobian matrix lost full rank."), &
+      hompack_status_info(HOMPACK_LOST_CURVE, "ERROR", &
+         "Tracking algorithm lost the zero curve and is not making progress; the &
+         &tolerances were too lenient. Retry with smaller tolerances."), &
+      hompack_status_info(HOMPACK_NEWTON_FAILED, "ERROR", &
+         "Newton iteration failed to converge; tolerances may be too stringent."), &
+      hompack_status_info(HOMPACK_INPUT_ERROR, "ERROR", &
+         "Invalid input parameters."), &
+      hompack_status_info(HOMPACK_MEMORY_ERROR, "ERROR", &
+         "Memory allocation failed."), &
+      hompack_status_info(HOMPACK_CALLBACK_ERROR, "ERROR", &
+         "A user callback returned a nonzero error flag."), &
+      hompack_status_info(HOMPACK_INTERNAL_ERROR, "ERROR", &
+         "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in &
+         &HOMPACK."), &
+      hompack_status_info(HOMPACK_STOPPED, "WARNING", &
+         "Stopped by the user: the `monitor` callback returned a nonzero flag."), &
+      hompack_status_info(HOMPACK_NONFINITE, "ERROR", &
+         "A callback returned a non-finite value (NaN or Inf), at the initial point or at &
+         &points that could not be avoided by reducing the step size."), &
+      hompack_status_info(HOMPACK_STATUS_UNKNOWN, "ERROR", &
+         "Unknown status.") &
+      ]
+      !! Description of each status code. Rows are found by their `code` (see
+      !! [[hompack_status_row]]), so neither their order nor the values of the codes matter.
+
+   public :: hompack_status_row
+
+   type, public :: hompack_status
+   !! Status of a solver operation.
+      integer :: code = HOMPACK_NONE
+         !! Status code indicating the result of the operation.
+      character(len=128) :: source = ""
+         !! Source of the status message, typically the name of the routine that generated it.
+      character(len=256) :: text = ""
+         !! Detailed status message.
+   contains
+      procedure :: ok => status_ok
+      procedure :: message => status_message
+   end type
 
    abstract interface
       subroutine f_t(n, x, v, ierr, data)
@@ -177,6 +260,224 @@ module hompack_core
 
 contains
 
+   logical pure function status_ok(self) result(result)
+   !! This function checks if the status code indicates success.
+
+      class(hompack_status), intent(in) :: self
+         !! Status object.
+
+      result = (self%code == HOMPACK_SUCCESS)
+
+   end function status_ok
+
+   pure integer function hompack_status_row(code) result(row)
+   !! This function returns the row of [[HOMPACK_STATUS_TABLE]] that describes a status code.
+   !! Unrecognized codes map to the row of unknown status.
+
+      integer, intent(in) :: code
+         !! Status code.
+
+      row = findloc(HOMPACK_STATUS_TABLE%code, code, dim=1)
+      if (row == 0) row = findloc(HOMPACK_STATUS_TABLE%code, HOMPACK_STATUS_UNKNOWN, dim=1)
+
+   end function hompack_status_row
+
+   pure function status_message(self) result(result)
+   !! This function returns the message associated with the status object.
+
+      class(hompack_status), intent(in) :: self
+         !! Status object.
+      character(len=HOMPACK_MESSAGE_LEN) :: result
+
+      type(hompack_status_info) :: info
+      character(len=:), allocatable :: text
+
+      info = HOMPACK_STATUS_TABLE(hompack_status_row(self%code))
+
+      text = trim(info%text)
+      if (len_trim(self%text) > 0) then
+         text = text//" "//trim(self%text)
+      end if
+
+      result = "["//trim(info%level)//", `"//trim(self%source)//"`] "//text
+
+   end function status_message
+
+   subroutine homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, status, rho)
+   !! This subroutine assembles the Jacobian \( [\partial\rho/\partial\lambda,
+   !! \partial\rho/\partial x] \) of the homotopy map at \( (a,\lambda,x) \) and,
+   !! optionally, the value of the map itself. The homotopy of fixed-point and zero-finding
+   !! problems is built from `f` and `fjac`; for curve tracking, `rho` and `rhojac` are used.
+   !! A Jacobian callback that is not supplied is replaced by forward finite differences.
+
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied function and Jacobian evaluation subroutines.
+      integer, intent(in) :: problem_type
+         !! Problem type: `HOMPACK_PROBLEM_FIX_POINT`, `HOMPACK_PROBLEM_ZERO_FIND` or
+         !! `HOMPACK_PROBLEM_CURVE_TRACK`.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      real(dp), intent(in), contiguous :: a(:)
+         !! Parameter vector of the homotopy.
+      real(dp), intent(in) :: lambda
+         !! Homotopy parameter.
+      real(dp), intent(in) :: x(n)
+         !! Independent variable.
+      real(dp), intent(out) :: jac(n, n + 1)
+         !! Jacobian of the homotopy map. Column 1 is `d rho/d lambda` and column `k+1` is
+         !! `d rho/d x(k)`.
+      integer, intent(out) :: status
+         !! `HOMPACK_NONE`, `HOMPACK_CALLBACK_ERROR` or `HOMPACK_NONFINITE`.
+      real(dp), intent(out), optional :: rho(n)
+         !! Value of the homotopy map.
+
+      real(dp) :: v(n)
+      integer :: k, ierr
+
+      status = HOMPACK_NONE
+
+      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
+
+         ! The value of the map is needed if requested, or by the finite differences
+         if (present(rho) .or. .not. associated(callbacks%rhojac)) then
+            call callbacks%rho(n, size(a), a, lambda, x, v, ierr, callbacks%data)
+            if (ierr /= 0) then
+               status = HOMPACK_CALLBACK_ERROR
+               return
+            end if
+            if (present(rho)) rho = v
+         end if
+
+         if (associated(callbacks%rhojac)) then
+            call callbacks%rhojac(n, size(a), a, lambda, x, jac, ierr, callbacks%data)
+         else
+            call fdjac_rho(callbacks%rho, n, size(a), a, lambda, x, v, jac, ierr, &
+                           callbacks%data)
+         end if
+         if (ierr /= 0) then
+            status = HOMPACK_CALLBACK_ERROR
+            return
+         end if
+
+      else
+
+         call callbacks%f(n, x, v, ierr, callbacks%data)
+         if (ierr /= 0) then
+            status = HOMPACK_CALLBACK_ERROR
+            return
+         end if
+
+         ! First column of the jacobian, and homotopy map
+         if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
+            ! d rho/d lambda = a - f(x)
+            jac(:, 1) = a - v
+         else
+            ! d rho/d lambda = f(x) - x + a
+            jac(:, 1) = v - x + a
+         end if
+         if (present(rho)) rho = x - a + lambda*jac(:, 1)
+
+         ! Columns 2 to n+1: first df(x)/dx, then the homotopy jacobian
+         if (associated(callbacks%fjac)) then
+            call callbacks%fjac(n, x, jac(:, 2:n + 1), ierr, callbacks%data)
+         else
+            call fdjac_f(callbacks%f, n, x, v, jac(:, 2:n + 1), ierr, callbacks%data)
+         end if
+         if (ierr /= 0) then
+            status = HOMPACK_CALLBACK_ERROR
+            return
+         end if
+
+         if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
+            ! i - lambda*df(x)
+            jac(:, 2:n + 1) = -lambda*jac(:, 2:n + 1)
+            do k = 1, n
+               jac(k, k + 1) = one + jac(k, k + 1)
+            end do
+         else
+            ! lambda*df(x) + (1 - lambda)*i
+            jac(:, 2:n + 1) = lambda*jac(:, 2:n + 1)
+            do k = 1, n
+               jac(k, k + 1) = one - lambda + jac(k, k + 1)
+            end do
+         end if
+
+      end if
+
+      ! A non-finite homotopy map or Jacobian would propagate silently through the QR
+      ! factorization, and only surface later as a misleading failure
+      if (.not. all(ieee_is_finite(jac))) status = HOMPACK_NONFINITE
+      if (present(rho)) then
+         if (.not. all(ieee_is_finite(rho))) status = HOMPACK_NONFINITE
+      end if
+
+   end subroutine homotopy_jacobian
+
+   subroutine factor_jacobian(n, qr, pivot, tau, work, status)
+   !! This subroutine reduces the homotopy Jacobian to upper triangular form, by a QR
+   !! decomposition with column pivoting, and checks that it has full rank.
+
+      use lapack_interfaces, only: dgeqpf
+
+      integer, intent(in) :: n
+         !! Problem dimension.
+      real(dp), intent(inout) :: qr(n, n + 1)
+         !! On input, the Jacobian of the homotopy map. On output, its QR factorization.
+      integer, intent(out) :: pivot(n + 1)
+         !! Column permutation of the factorization.
+      real(dp), intent(out) :: tau(n + 1)
+         !! Scalar factors of the elementary reflectors.
+      real(dp), intent(out) :: work(3*n + 3)
+         !! Workspace.
+      integer, intent(out) :: status
+         !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS` or `HOMPACK_INTERNAL_ERROR`.
+
+      integer :: info
+
+      status = HOMPACK_NONE
+
+      pivot = 0
+      call dgeqpf(n, n + 1, qr, n, pivot, tau, work, info)
+      if (info /= 0) then
+         ! Illegal argument; not possible with the dimensions used here
+         status = HOMPACK_INTERNAL_ERROR
+         return
+      end if
+
+      if (abs(qr(n, n)) <= abs(qr(1, 1))*eps64) status = HOMPACK_RANK_LOSS
+
+   end subroutine factor_jacobian
+
+   pure subroutine kernel_tangent(n, qr, pivot, ypold, z, yp)
+   !! This subroutine computes the unit vector `yp` spanning the kernel of the homotopy
+   !! Jacobian, i.e., the tangent `dy/ds` to the zero curve, from the factorization produced
+   !! by [[factor_jacobian]]. The sign is chosen so that `yp` makes an acute angle with
+   !! `ypold`.
+
+      integer, intent(in) :: n
+         !! Problem dimension.
+      real(dp), intent(in) :: qr(n, n + 1)
+         !! QR factorization of the Jacobian.
+      integer, intent(in) :: pivot(n + 1)
+         !! Column permutation of the factorization.
+      real(dp), intent(in) :: ypold(n + 1)
+         !! Unit tangent vector at the previous point.
+      real(dp), intent(out) :: z(n + 1)
+         !! Workspace.
+      real(dp), intent(out) :: yp(n + 1)
+         !! Unit tangent vector.
+
+      integer :: i
+
+      z(n + 1) = one
+      do i = n, 1, -1
+         z(i) = -dot_product(qr(i, i + 1:n + 1), z(i + 1:n + 1))/qr(i, i)
+      end do
+      yp(pivot) = z/norm2(z)
+      if (dot_product(yp, ypold) < zero) yp = -yp
+
+   end subroutine kernel_tangent
+
    subroutine root(t, ft, b, c, relerr, abserr, iflag, state)
    !! This subroutine computes a root of the nonlinear equation `f(x) = 0` where `f(x)`
    !! is a continuous real function of a single real variable `x`. The method used is a
@@ -207,9 +508,6 @@ contains
    !! This code is a modification of the code `zeroin` which is completely explained and
    !! documented in the text: "Numerical Computing: An Introduction", by L. F. Shampine and
    !! R. C. Allen.
-
-      use hompack_kinds, only: one, zero, eps64
-      implicit none
 
       real(dp), intent(inout) :: t
          !! Point at which the function is to be evaluated.
@@ -376,8 +674,6 @@ contains
    !! adjusted so that `x + h` is exactly representable. If `backward` is true, the step
    !! is negative.
 
-      use hompack_kinds, only: one, eps64
-
       real(dp), intent(in) :: x
          !! Value of the perturbed variable.
       logical, intent(in), optional :: backward
@@ -436,8 +732,6 @@ contains
    !! of `rho`. The value `f0 = rho(a, lambda, x)` must be supplied by the caller. The
    !! step in \( \lambda \) is reversed if the forward step would take \( \lambda \) above 1,
    !! so that `rho` is not evaluated beyond the end of the homotopy interval.
-
-      use hompack_kinds, only: one
 
       procedure(rho_t) :: rho
          !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).

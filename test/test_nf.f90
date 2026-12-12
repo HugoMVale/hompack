@@ -321,7 +321,7 @@ contains
 
    subroutine assert_nf_status(status, expected_code, expected_source, message)
       !! Validate the code, source, ok flag, and diagnostic of an nf status.
-      type(nf_status), intent(in) :: status
+      type(hompack_status), intent(in) :: status
       integer, intent(in) :: expected_code
       character(len=*), intent(in) :: expected_source
       character(len=*), intent(in) :: message
@@ -329,7 +329,7 @@ contains
       call assert_integer_equal(status%code, expected_code, trim(message)//" status code")
       call assert_true(trim(status%source) == expected_source, &
                        trim(message)//" status source")
-      call assert_true(status%ok() .eqv. (expected_code == HOMPACK_NF_SUCCESS), &
+      call assert_true(status%ok() .eqv. (expected_code == HOMPACK_SUCCESS), &
                        trim(message)//" status ok()")
       call assert_true(len_trim(status%message()) > 0, trim(message)//" status message")
       call assert_true(index(status%message(), trim(expected_source)) > 0, &
@@ -338,12 +338,12 @@ contains
 
    subroutine assert_input_error(status, expected_source, detail, message)
       !! Validate an nf input error and its detailed diagnostic.
-      type(nf_status), intent(in) :: status
+      type(hompack_status), intent(in) :: status
       character(len=*), intent(in) :: expected_source
       character(len=*), intent(in) :: detail
       character(len=*), intent(in) :: message
 
-      call assert_nf_status(status, HOMPACK_NF_INPUT_ERROR, expected_source, message)
+      call assert_nf_status(status, HOMPACK_INPUT_ERROR, expected_source, message)
       call assert_true(index(status%message(), "Invalid input parameters.") > 0, &
                        trim(message)//" generic diagnostic")
       if (len_trim(detail) > 0) then
@@ -367,9 +367,9 @@ contains
       integer :: ierr
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       callbacks%f => brown_f
       callbacks%fjac => brown_fjac
@@ -380,10 +380,10 @@ contains
       config%sspar%lideal = 0.4_dp
 
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5, config=config)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Brown initialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Brown initialize")
 
       result = solver%solve([(zero, i=1, 5)])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Brown solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Brown solve")
       call assert_true(allocated(result%x), "Brown result x is allocated")
       call assert_integer_equal(size(result%x), 5, "Brown result dimension")
       call assert_real_close(result%lambda, 1.0_dp, 1.0e-10_dp, zero, &
@@ -405,18 +405,18 @@ contains
       real(dp) :: image(1)
       integer :: ierr
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       callbacks%f => fixed_point_f
       callbacks%fjac => fixed_point_fjac
 
       status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Fixed-point initialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Fixed-point initialize")
 
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Fixed-point solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Fixed-point solve")
       call assert_vector_close(result%x, [fixed_point_solution], 1.0e-9_dp, 1.0e-9_dp, &
                                "Fixed-point solution")
       call fixed_point_f(size(result%x), result%x, image, ierr, callbacks%data)
@@ -434,9 +434,9 @@ contains
       type(callback_probe), target :: probe
       integer :: ierr
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       call reset_callback_probe(probe)
       probe%scale = 1.5_dp
@@ -445,11 +445,11 @@ contains
       callbacks%data = c_loc(probe)
 
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=2)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Curve-tracking initialize")
 
       result = solver%solve([parameter(1)], a=parameter)
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", &
                             "Curve-tracking solve")
       call assert_vector_close(result%x, [parameter(1) + probe%scale*parameter(2)], &
                                1.0e-9_dp, 1.0e-9_dp, "Curve-tracking endpoint")
@@ -473,9 +473,9 @@ contains
       real(dp) :: jac_exact(n, n), jacr_exact(n, n + 1), jac1(1, 1)
       integer :: i, k, ierr
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       ! Core routine for f(x), against the analytic Jacobian. The remaining test problems
       ! are cross-checked as well, which validates the layout of the full matrix.
@@ -532,9 +532,9 @@ contains
       ! Zero finding without fjac
       callbacks%f => brown_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Brown FD initialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Brown FD initialize")
       result = solver%solve([(zero, i=1, 5)])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Brown FD solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Brown FD solve")
       call assert_vector_close(result%x, [(1.0_dp, i=1, 5)], 1.0e-7_dp, 1.0e-7_dp, "Brown FD solution")
       call brown_f(size(result%x), result%x, residual, ierr, c_null_ptr)
       call assert_vector_norm_close(residual, zero, 1.0e-7_dp, zero, "Brown FD residual")
@@ -543,9 +543,9 @@ contains
       callbacks = xf_callbacks()
       callbacks%f => fixed_point_f
       status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Fixed-point FD initialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Fixed-point FD initialize")
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Fixed-point FD solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Fixed-point FD solve")
       call assert_vector_close(result%x, [fixed_point_solution], 1.0e-8_dp, 1.0e-8_dp, &
                                "Fixed-point FD solution")
       call fixed_point_f(size(result%x), result%x, image, ierr, c_null_ptr)
@@ -555,9 +555,9 @@ contains
       callbacks = xf_callbacks()
       callbacks%rho => curve_rho
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=2)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Curve FD initialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Curve FD initialize")
       result = solver%solve([parameter(1)], a=parameter)
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Curve FD solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Curve FD solve")
       call assert_vector_close(result%x, [parameter(1) + parameter(2)], 1.0e-7_dp, 1.0e-7_dp, &
                                "Curve FD endpoint")
    end subroutine test_finite_difference_jacobian
@@ -566,14 +566,14 @@ contains
       !! Verify defaults, repeated solves, and object reinitialization.
       type(xf_callbacks) :: callbacks
       type(xf_callbacks) :: curve_callbacks
-      type(nf_result) :: first
-      type(nf_result) :: second
+      type(hompack_result) :: first
+      type(hompack_result) :: second
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Default configuration initialize")
       call assert_real_close(solver%config%arcre, 0.5_dp*sqrt(solver%config%ansre), &
                              zero, zero, "Default arcre is set at initialization")
@@ -583,8 +583,8 @@ contains
       first = solver%solve([zero, zero])
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       second = solver%solve([zero, zero])
-      call assert_nf_status(first%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "First reused solve")
-      call assert_nf_status(second%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Second reused solve")
+      call assert_nf_status(first%status, HOMPACK_SUCCESS, "nf_solver.solve", "First reused solve")
+      call assert_nf_status(second%status, HOMPACK_SUCCESS, "nf_solver.solve", "Second reused solve")
       call assert_vector_close(second%x, first%x, 1.0e-10_dp, 1.0e-10_dp, &
                                "Repeated solve endpoint")
       call assert_true(solver%config%arcre > zero, "Default arcre is set")
@@ -601,7 +601,7 @@ contains
       curve_callbacks%rho => curve_rho
       curve_callbacks%rhojac => curve_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, curve_callbacks, 1, dima=2)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", "Solver reinitialize")
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", "Solver reinitialize")
       call assert_integer_equal(solver%state%n, 1, "Reinitialized problem dimension")
       call assert_integer_equal(size(solver%state%a), 2, "Reinitialized parameter dimension")
       call assert_true(solver%initialized, "Solver remains initialized after reinitialization")
@@ -612,7 +612,7 @@ contains
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_NONE, callbacks, 1)
@@ -630,7 +630,7 @@ contains
       callbacks%f => linear_zero_f
       callbacks%fjac => null()
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Missing fjac is allowed")
 
       callbacks%f => null()
@@ -644,7 +644,7 @@ contains
       callbacks%rho => curve_rho
       callbacks%rhojac => null()
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Missing rhojac is allowed")
 
       callbacks%rho => curve_rho
@@ -682,7 +682,7 @@ contains
       config = nf_config()
       config%cursw = zero
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Zero curvature switch")
 
       config = nf_config()
@@ -711,9 +711,9 @@ contains
       type(callback_probe), target :: probe
       type(xf_callbacks) :: callbacks
       type(xf_callbacks) :: curve_callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       result = solver%solve([zero])
       call assert_input_error(result%status, "nf_solver.solve", "not been initialized", &
@@ -722,7 +722,7 @@ contains
 
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Solve-validation initialize")
       result = solver%solve([zero, zero])
       call assert_input_error(result%status, "nf_solver.solve", "Length of `x0`", &
@@ -737,7 +737,7 @@ contains
       curve_callbacks%rhojac => curve_rhojac
       curve_callbacks%data = c_loc(probe)
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, curve_callbacks, 1, dima=2)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Curve-validation initialize")
 
       result = solver%solve([parameter(1)])
@@ -758,9 +758,9 @@ contains
       type(callback_probe), target :: probe
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
       real(dp) :: bad(3)
       integer :: i, field
 
@@ -796,7 +796,7 @@ contains
          end do
 
          status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2)
-         call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+         call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                                "Non-finite input initialize")
 
          result = solver%solve([zero, bad(i)], a=[zero, zero])
@@ -815,35 +815,35 @@ contains
       !! Verify continuation after an iteration-limit return.
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(nf_result) :: partial
-      type(nf_result) :: final
+      type(hompack_result) :: partial
+      type(hompack_result) :: final
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       call set_standard_f_callbacks(callbacks)
       config%max_steps = 1
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Iteration-limit initialize")
 
       partial = solver%solve([zero])
-      call assert_nf_status(partial%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", &
+      call assert_nf_status(partial%status, HOMPACK_ITER_LIMIT, "nf_solver.solve", &
                             "Iteration-limit solve")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_ITER_LIMIT, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_ITER_LIMIT, &
                                 "Persisted iteration-limit status")
       call assert_true(partial%nfe > 0, "Partial solve evaluation count")
       call assert_true(partial%arc_length > zero, "Partial solve arc length")
 
       solver%config%max_steps = 100
       final = solver%restart()
-      call assert_nf_status(final%status, HOMPACK_NF_SUCCESS, "nf_solver.restart", &
+      call assert_nf_status(final%status, HOMPACK_SUCCESS, "nf_solver.restart", &
                             "Iteration-limit restart")
       call assert_vector_close(final%x, [1.0_dp], 1.0e-8_dp, 1.0e-8_dp, &
                                "Restarted endpoint")
       call assert_true(final%nfe >= partial%nfe, "Restarted evaluation count is cumulative")
       call assert_true(final%arc_length >= partial%arc_length, &
                        "Restarted arc length is cumulative")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_SUCCESS, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_SUCCESS, &
                                 "Persisted restart success")
    end subroutine test_iteration_limit_restart
 
@@ -851,10 +851,10 @@ contains
       !! Verify continuation after automatic tolerance adjustment.
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(nf_result) :: partial
-      type(nf_result) :: final
+      type(hompack_result) :: partial
+      type(hompack_result) :: final
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       call set_standard_f_callbacks(callbacks)
       config%max_steps = 1000
@@ -863,15 +863,15 @@ contains
       config%ansre = 0.5_dp*eps64
       config%ansae = 0.5_dp*eps64
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Tolerance-increase initialize")
 
       partial = solver%solve([zero])
-      call assert_nf_status(partial%status, HOMPACK_NF_TOL_INCREASED, "nf_solver.solve", &
+      call assert_nf_status(partial%status, HOMPACK_TOL_INCREASED, "nf_solver.solve", &
                             "Tolerance-increase solve")
       call assert_true(solver%config%arcre > 0.5_dp*eps64, "Arc tolerance increased")
       call assert_true(solver%config%ansre > 0.5_dp*eps64, "Answer tolerance increased")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_NF_TOL_INCREASED, &
+      call assert_integer_equal(solver%state%last_code, HOMPACK_TOL_INCREASED, &
                                 "Persisted tolerance-increase status")
 
       solver%config%arcre = 0.5e-4_dp
@@ -879,7 +879,7 @@ contains
       solver%config%ansre = 1.0e-10_dp
       solver%config%ansae = 1.0e-10_dp
       final = solver%restart()
-      call assert_nf_status(final%status, HOMPACK_NF_SUCCESS, "nf_solver.restart", &
+      call assert_nf_status(final%status, HOMPACK_SUCCESS, "nf_solver.restart", &
                             "Tolerance-increase restart")
       call assert_vector_close(final%x, [1.0_dp], 1.0e-10_dp, 1.0e-10_dp, &
                                "Tolerance-restarted endpoint")
@@ -888,9 +888,9 @@ contains
    subroutine test_restart_rejection()
       !! Verify restart rejection for invalid solver lifecycle states.
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "not been initialized", &
@@ -898,14 +898,14 @@ contains
 
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Restart-validation initialize")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart before solve")
 
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", &
                             "Restart-validation solve")
       result = solver%solve([zero])
       call assert_input_error(result%status, "nf_solver.solve", "only be called once", &
@@ -918,7 +918,7 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
                                  config=nf_config(max_steps=1))
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_ITER_LIMIT, "nf_solver.solve", &
                             "Unfinished solve before reinitialization")
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%restart()
@@ -929,17 +929,17 @@ contains
    subroutine test_terminal_failures()
       !! Verify rank loss, Newton failure, and lost-curve terminal paths.
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       callbacks%rho => rank_loss_rho
       callbacks%rhojac => rank_loss_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Rank-loss initialize")
       result = solver%solve([zero], a=[zero])
-      call assert_nf_status(result%status, HOMPACK_NF_RANK_LOSS, "nf_solver.solve", "Rank loss")
+      call assert_nf_status(result%status, HOMPACK_RANK_LOSS, "nf_solver.solve", "Rank loss")
       call assert_true(result%nfe > 0, "Rank-loss result records evaluations")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
@@ -948,10 +948,10 @@ contains
       callbacks%rho => newton_failure_rho
       callbacks%rhojac => newton_failure_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Newton-failure initialize")
       result = solver%solve([zero], a=[zero])
-      call assert_nf_status(result%status, HOMPACK_NF_NEWTON_FAILED, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_NEWTON_FAILED, "nf_solver.solve", &
                             "Newton failure")
       call assert_true(result%nfe > 0, "Newton-failure result records evaluations")
       result = solver%restart()
@@ -961,10 +961,10 @@ contains
       callbacks%rho => lost_curve_rho
       callbacks%rhojac => lost_curve_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+      call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Lost-curve initialize")
       result = solver%solve([zero], a=[zero])
-      call assert_nf_status(result%status, HOMPACK_NF_LOST_CURVE, "nf_solver.solve", "Lost curve")
+      call assert_nf_status(result%status, HOMPACK_LOST_CURVE, "nf_solver.solve", "Lost curve")
       call assert_true(result%lambda < zero, "Lost-curve result has negative lambda")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
@@ -975,9 +975,9 @@ contains
       !! Verify that a nonzero error flag from any callback aborts the solve.
       integer :: i, j, ptype, dima
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
       character(len=80) :: label
 
       do i = 1, 7
@@ -1030,7 +1030,7 @@ contains
             write (label, "(a,a,i0)") trim(label), " failing at call ", fail_f_at + fail_jac_at
 
             status = solver%initialize(ptype, callbacks, 1, dima=dima)
-            call assert_nf_status(status, HOMPACK_NF_SUCCESS, "nf_solver.initialize", &
+            call assert_nf_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                                   trim(label)//" initialize")
 
             if (ptype /= HOMPACK_PROBLEM_CURVE_TRACK) then
@@ -1038,7 +1038,7 @@ contains
             else
                result = solver%solve([zero], a=[zero, one])
             end if
-            call assert_nf_status(result%status, HOMPACK_NF_CALLBACK_ERROR, "nf_solver.solve", &
+            call assert_nf_status(result%status, HOMPACK_CALLBACK_ERROR, "nf_solver.solve", &
                                   trim(label))
             call assert_true(result%nfe > 0, trim(label)//" records evaluations")
             if (i == 1 .or. i == 3 .or. i >= 6) then
@@ -1059,7 +1059,7 @@ contains
             else
                result = solver%solve([zero], a=[zero, one])
             end if
-            call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", &
+            call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", &
                                   trim(label)//" control solve")
          end do
       end do
@@ -1068,13 +1068,13 @@ contains
    subroutine test_status_reporting()
       !! Verify message formatting and ok flags for every nf status class.
       integer :: code
-      integer, parameter :: codes(*) = [HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS, &
-                                        HOMPACK_NF_TOL_INCREASED, HOMPACK_NF_ITER_LIMIT, &
-                                        HOMPACK_NF_RANK_LOSS, HOMPACK_NF_LOST_CURVE, &
-                                        HOMPACK_NF_NEWTON_FAILED, HOMPACK_NF_INPUT_ERROR, &
-                                        HOMPACK_NF_MEMORY_ERROR, HOMPACK_NF_CALLBACK_ERROR, &
-                                        HOMPACK_NF_INTERNAL_ERROR, HOMPACK_NF_STOPPED, &
-                                        HOMPACK_NF_NONFINITE, 999]
+      integer, parameter :: codes(*) = [HOMPACK_NONE, HOMPACK_SUCCESS, &
+                                        HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+                                        HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, &
+                                        HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, &
+                                        HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
+                                        HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
+                                        HOMPACK_NONFINITE, 999]
       character(len=7), parameter :: levels(*) = [character(len=7) :: &
                                                   "INFO", "INFO", &
                                                   "WARNING", "WARNING", &
@@ -1083,12 +1083,12 @@ contains
                                                   "ERROR", "ERROR", &
                                                   "ERROR", "WARNING", &
                                                   "ERROR", "ERROR"]
-      type(nf_status) :: status
+      type(hompack_status) :: status
       character(len=80) :: label
 
       ! One row per code, plus the row of unknown status. A code added to the library must
       ! also be added to 'codes' and 'levels'
-      call assert_integer_equal(size(NF_STATUS_TABLE), size(codes), "Status table size")
+      call assert_integer_equal(size(HOMPACK_STATUS_TABLE), size(codes), "Status table size")
 
       status%source = "test.status"
       status%text = "test detail"
@@ -1096,7 +1096,7 @@ contains
          status%code = codes(code)
          write (label, "(a,i0)") "Status code ", codes(code)
          if (codes(code) /= 999) then
-            call assert_integer_equal(count(NF_STATUS_TABLE%code == codes(code)), 1, &
+            call assert_integer_equal(count(HOMPACK_STATUS_TABLE%code == codes(code)), 1, &
                                       trim(label)//" has exactly one table row")
          end if
          call assert_true(index(status%message(), "["//trim(levels(code))//",") == 1, &
@@ -1105,7 +1105,7 @@ contains
                           trim(label)//" includes source")
          call assert_true(index(status%message(), "test detail") > 0, &
                           trim(label)//" includes details")
-         call assert_true(status%ok() .eqv. (codes(code) == HOMPACK_NF_SUCCESS), &
+         call assert_true(status%ok() .eqv. (codes(code) == HOMPACK_SUCCESS), &
                           trim(label)//" ok() agrees with success code")
       end do
    end subroutine test_status_reporting
@@ -1115,16 +1115,16 @@ contains
       integer(c_int), target :: counter
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(nf_result) :: result, partial
+      type(hompack_result) :: result, partial
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       ! Without a monitor, nothing is reported
       call reset_monitor()
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "No monitor")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "No monitor")
       call assert_integer_equal(n_mon, 0, "Monitor is optional")
 
       ! The monitor sees every step, with consistent progress data and user data
@@ -1134,7 +1134,7 @@ contains
       callbacks%data = c_loc(counter)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.solve", "Monitored solve")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Monitored solve")
       call assert_true(n_mon > 0, "Monitor is called")
       call assert_integer_equal(int(counter), n_mon, "Monitor receives the user data")
       call assert_true(.not. bad_progress, "Monitor progress is consistent")
@@ -1147,7 +1147,7 @@ contains
       stop_mon_at = 2
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_STOPPED, "nf_solver.solve", "Stopped solve")
+      call assert_nf_status(result%status, HOMPACK_STOPPED, "nf_solver.solve", "Stopped solve")
       call assert_integer_equal(n_mon, 2, "No monitor call after the stop")
       call assert_real_close(result%x(1), last_x_seen, zero, zero, "Stopped solve returns current x")
       call assert_real_close(result%lambda, last_lambda_seen, zero, zero, &
@@ -1162,11 +1162,11 @@ contains
       callbacks%data = c_null_ptr
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
       partial = solver%solve([zero])
-      call assert_nf_status(partial%status, HOMPACK_NF_ITER_LIMIT, "nf_solver.solve", "Limited solve")
+      call assert_nf_status(partial%status, HOMPACK_ITER_LIMIT, "nf_solver.solve", "Limited solve")
       call assert_integer_equal(n_mon, 1, "One step before the iteration limit")
       solver%config%max_steps = 100
       result = solver%restart()
-      call assert_nf_status(result%status, HOMPACK_NF_SUCCESS, "nf_solver.restart", "Monitored restart")
+      call assert_nf_status(result%status, HOMPACK_SUCCESS, "nf_solver.restart", "Monitored restart")
       call assert_true(n_mon > 1, "Monitor continues after restart")
       call assert_true(.not. bad_progress, "Step numbers continue across restart")
    end subroutine test_monitor
@@ -1174,15 +1174,15 @@ contains
    subroutine test_nonfinite_callbacks()
       !! Verify the handling of non-finite values returned by the callbacks.
       type(xf_callbacks) :: callbacks
-      type(nf_result) :: result
+      type(hompack_result) :: result
       type(nf_solver) :: solver
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       ! At the initial point, a non-finite value cannot be avoided and is reported at once
       callbacks%f => nan_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       result = solver%solve([zero, zero])
-      call assert_nf_status(result%status, HOMPACK_NF_NONFINITE, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_NONFINITE, "nf_solver.solve", &
                             "NaN at the initial point")
       call assert_integer_equal(result%nfe, 1, "NaN at the initial point is detected at once")
       call assert_integer_equal(result%steps, 0, "No step is taken from a NaN initial point")
@@ -1191,7 +1191,7 @@ contains
       callbacks%f => cubic_nan_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%solve([zero])
-      call assert_nf_status(result%status, HOMPACK_NF_NONFINITE, "nf_solver.solve", &
+      call assert_nf_status(result%status, HOMPACK_NONFINITE, "nf_solver.solve", &
                             "NaN along the curve")
       call assert_true(result%x(1) <= 0.3_dp .and. result%steps > 0, &
                        "NaN along the curve stops at the last defined point")

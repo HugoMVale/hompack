@@ -61,8 +61,8 @@ program nf_zero_find
 !! Find a zero of Brown's almost-linear function with the normal-flow (`nf`) solver.
 
    use hompack_kinds, only: dp, zero
-   use hompack_nf, only: xf_callbacks, nf_config, nf_result, nf_solver, nf_status
-   use hompack_nf, only: HOMPACK_NF_ITER_LIMIT, HOMPACK_NF_TOL_INCREASED, &
+   use hompack_nf, only: xf_callbacks, nf_config, hompack_result, nf_solver, hompack_status
+   use hompack_nf, only: HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
                          HOMPACK_PROBLEM_ZERO_FIND
    use nf_zero_find_problem, only: brown_f, brown_fjac
    implicit none
@@ -73,8 +73,8 @@ program nf_zero_find
    type(xf_callbacks) :: callbacks
    type(nf_config) :: config
    type(nf_solver) :: solver
-   type(nf_status) :: status
-   type(nf_result) :: result
+   type(hompack_status) :: status
+   type(hompack_result) :: result
    real(dp) :: x0(n), v(n)
    integer :: i, ierr
 
@@ -98,8 +98,8 @@ program nf_zero_find
 
    ! These two outcomes are not failures: the solve can be continued where it stopped
    do i = 1, max_restarts
-      if (result%status%code /= HOMPACK_NF_ITER_LIMIT .and. &
-          result%status%code /= HOMPACK_NF_TOL_INCREASED) exit
+      if (result%status%code /= HOMPACK_ITER_LIMIT .and. &
+          result%status%code /= HOMPACK_TOL_INCREASED) exit
       result = solver%restart()
    end do
 

@@ -2,97 +2,30 @@ module hompack_nf
 !! Specific routines for the [[fixpnf]] solver.
 
    use ieee_arithmetic, only: ieee_is_finite
-   use iso_c_binding, only: c_ptr, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: xf_callbacks, fdjac_f, fdjac_rho
+   use hompack_core, only: xf_callbacks, hompack_status, HOMPACK_STATUS_TABLE, &
+                           homotopy_jacobian, factor_jacobian, kernel_tangent
    use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
+   use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
+                           HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, &
+                           HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
+                           HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
+                           HOMPACK_NONFINITE
+   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
    implicit none
    private
 
-   public :: nf_status, nf_state, sspar_t, nf_config, nf_result, nf_solver, nf_status_row
-   public :: xf_callbacks
+   public :: nf_state, sspar_t, nf_config, nf_solver
+
+   ! Shared entities, re-exported so that users of this solver need no other module
+   public :: xf_callbacks, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
-
-   integer, parameter, public :: HOMPACK_NF_NONE = 0
-   integer, parameter, public :: HOMPACK_NF_SUCCESS = 1
-   integer, parameter, public :: HOMPACK_NF_TOL_INCREASED = 2
-   integer, parameter, public :: HOMPACK_NF_ITER_LIMIT = 3
-   integer, parameter, public :: HOMPACK_NF_RANK_LOSS = 4
-   integer, parameter, public :: HOMPACK_NF_LOST_CURVE = 5
-   integer, parameter, public :: HOMPACK_NF_NEWTON_FAILED = 6
-   integer, parameter, public :: HOMPACK_NF_INPUT_ERROR = 7
-   integer, parameter, public :: HOMPACK_NF_MEMORY_ERROR = 8
-   integer, parameter, public :: HOMPACK_NF_CALLBACK_ERROR = 9
-   integer, parameter, public :: HOMPACK_NF_INTERNAL_ERROR = 10
-   integer, parameter, public :: HOMPACK_NF_STOPPED = 11
-   integer, parameter, public :: HOMPACK_NF_NONFINITE = 12
-   integer, parameter         :: HOMPACK_NF_STATUS_UNKNOWN = -1
-
-   integer, parameter, public :: NF_STATUS_TEXT_LEN = 160
-   integer, parameter, public :: NF_MESSAGE_LEN = 512
-
-   type, public :: nf_status_info
-   !! Log level and generic description of a status code.
-      integer :: code
-         !! Status code.
-      character(len=7) :: level
-         !! Log level: `INFO`, `WARNING` or `ERROR`.
-      character(len=NF_STATUS_TEXT_LEN) :: text
-         !! Generic description.
-   end type
-
-   type(nf_status_info), parameter, public :: NF_STATUS_TABLE(*) = [ &
-      nf_status_info(HOMPACK_NF_NONE, "INFO", &
-         "No operation has been performed."), &
-      nf_status_info(HOMPACK_NF_SUCCESS, "INFO", &
-         "Successful completion."), &
-      nf_status_info(HOMPACK_NF_TOL_INCREASED, "WARNING", &
-         "Requested tolerances cannot be achieved; tolerances have been increased and the &
-         &routine may be called again."), &
-      nf_status_info(HOMPACK_NF_ITER_LIMIT, "WARNING", &
-         "Iteration limit reached; call again to continue."), &
-      nf_status_info(HOMPACK_NF_RANK_LOSS, "ERROR", &
-         "Jacobian matrix lost full rank."), &
-      nf_status_info(HOMPACK_NF_LOST_CURVE, "ERROR", &
-         "Tracking algorithm lost the zero curve and is not making progress; the tolerances &
-         &`arc?e` and `ans?e` were too lenient. Retry with smaller tolerances."), &
-      nf_status_info(HOMPACK_NF_NEWTON_FAILED, "ERROR", &
-         "Normal flow Newton iteration failed to converge; tolerances `ans?e` may be too &
-         &stringent."), &
-      nf_status_info(HOMPACK_NF_INPUT_ERROR, "ERROR", &
-         "Invalid input parameters."), &
-      nf_status_info(HOMPACK_NF_MEMORY_ERROR, "ERROR", &
-         "Memory allocation failed."), &
-      nf_status_info(HOMPACK_NF_CALLBACK_ERROR, "ERROR", &
-         "A user callback returned a nonzero error flag."), &
-      nf_status_info(HOMPACK_NF_INTERNAL_ERROR, "ERROR", &
-         "Internal error: a BLAS or LAPACK routine rejected an argument. This is a bug in &
-         &HOMPACK."), &
-      nf_status_info(HOMPACK_NF_STOPPED, "WARNING", &
-         "Stopped by the user: the `monitor` callback returned a nonzero flag."), &
-      nf_status_info(HOMPACK_NF_NONFINITE, "ERROR", &
-         "A callback returned a non-finite value (NaN or Inf), at the initial point or at &
-         &points that could not be avoided by reducing the step size."), &
-      nf_status_info(HOMPACK_NF_STATUS_UNKNOWN, "ERROR", &
-         "Unknown status.") &
-      ]
-      !! Description of each status code. Rows are found by their `code` (see
-      !! [[nf_status_row]]), so neither their order nor the values of the codes matter.
-
-   type :: nf_status
-   !! Status information for [[nf_solver]] operations.
-      integer :: code = HOMPACK_NF_NONE
-         !! Status code indicating the result of the operation.
-      character(len=128) :: source = ""
-         !! Source of the status message, typically the name of the routine that generated it.
-      character(len=256) :: text = ""
-         !! Detailed status message.
-   contains
-      procedure :: ok => nf_status_ok
-      procedure :: message => nf_status_message
-   end type
+   public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+             HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
+             HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
+             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE
 
    type :: nf_workspace
    !! Linear-algebra workspace for [[nf_solver]].
@@ -116,7 +49,7 @@ module hompack_nf
       procedure :: alloc => nf_workspace_alloc
    end type
 
-   type :: nf_state
+   type, extends(curve_state) :: nf_state
    !! State variables for [[nf_solver]].
       real(dp) :: abserr
          !! Absolute error tolerance.
@@ -128,43 +61,10 @@ module hompack_nf
          !! Optimal step size for the next step to be attempted by [[stepnf]].
       real(dp) :: hold
          !! ||yp - ypold|| at the previous step.
-      real(dp) :: s
-         !! Total arc length of the solution path followed by the algorithm.
-      integer :: problem_type
-         !! Problem type, set at the start of a solve.
-      integer :: status
-         !! Status of the last call to [[stepnf]], [[rootnf]] or [[tangnf]]:
-         !! `HOMPACK_NF_NONE` if no error occurred, otherwise an error code.
-      integer :: last_code = HOMPACK_NF_NONE
-         !! Last solver status flag returned by [[fixpnf]].
-      integer :: limit = 0
-         !! Number of steps still allowed in the main loop of [[fixpnf]].
-      integer :: n = 0
-         !! Problem dimension.
-      integer :: steps
-         !! Cumulative number of steps taken along the zero curve, across restarts.
-      integer :: nfe
-         !! Number of homotopy/Jacobian evaluations performed.
-         !! This counter is incremented once for each call to `tangnf`, where the
-         !! homotopy map and its Jacobian are assembled and used to compute a tangent
-         !! vector and Newton correction.
-         !! If the Jacobian is approximated by finite differences, each count also
-         !! involves `n` (or `n+1`) extra evaluations of `f` (or `rho`).
       logical :: start
          !! Flag to indicate the first call to [[stepnf]].
       logical :: crash
          !! Flag to indicate that the return state of [[stepnf]] is a crash.
-      real(dp), allocatable :: a(:)
-         !! Parameter vector \(a\) for curve-tracking problems, or initial point for the
-         !! fixed-point and zero-finding problems.
-      real(dp), allocatable :: y(:)
-         !! Current point on the zero curve.
-      real(dp), allocatable :: yold(:)
-         !! Previous point found on the zero curve.
-      real(dp), allocatable :: yp(:)
-         !! Unit tangent vector to the zero curve at `y`.
-      real(dp), allocatable :: ypold(:)
-         !! Unit tangent vector to the zero curve at `yold`.
       type(nf_workspace) :: workspace
          !! Linear-algebra workspace.
    contains
@@ -214,38 +114,19 @@ module hompack_nf
          !! Maximum number of steps allowed in the main loop.
    end type
 
-   type :: nf_solver
+   type, extends(hompack_solver_base) :: nf_solver
    !! Container to hold the state variables and user-supplied callbacks for [[fixpnf]].
-      integer :: problem_type = HOMPACK_PROBLEM_NONE
-      logical :: initialized = .false.
       type(nf_state) :: state
       type(nf_config) :: config
-      type(xf_callbacks) :: callbacks
    contains
       procedure :: initialize => nf_solver_initialize
       procedure :: solve => nf_solver_solve
       procedure :: restart => nf_solver_restart
    end type
 
-   type :: nf_result
-   !! Container to hold the results of a call to [[nf_solver]].
-      real(dp) :: arc_length = zero
-         !! Arc length of the zero curve until the solution was found.
-      real(dp) :: lambda = zero
-         !! Final value of the homotopy parameter \(\lambda\) at the solution.
-      real(dp), allocatable :: x(:)
-         !! Final value of the independent variable \(x\) at the solution.
-      integer :: nfe = 0
-         !! Number of homotopy/Jacobian evaluations.
-      integer :: steps = 0
-         !! Cumulative number of steps taken along the zero curve, across restarts.
-      type(nf_status) :: status
-         !! Status.
-   end type
-
 contains
 
-   type(nf_status) function nf_solver_initialize( &
+   type(hompack_status) function nf_solver_initialize( &
       self, problem_type, callbacks, n, dima, config) result(status)
    !! This function initializes a [[nf_solver]] object for a specified problem type,
    !! user-supplied callbacks, and configuration parameters.
@@ -286,55 +167,14 @@ contains
       status%source = "nf_solver.initialize"
       self%initialized = .false.
 
-      ! Validate 'problem_type'
-      if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &
-          problem_type /= HOMPACK_PROBLEM_ZERO_FIND .and. &
-          problem_type /= HOMPACK_PROBLEM_CURVE_TRACK) then
-         status%code = HOMPACK_NF_INPUT_ERROR
-         status%text = "`problem_type` must be `HOMPACK_PROBLEM_FIX_POINT`, &
-         &`HOMPACK_PROBLEM_ZERO_FIND`, or `HOMPACK_PROBLEM_CURVE_TRACK`."
-         return
-      end if
-
-      ! Validate 'n'
-      if (n <= 0) then
-         status%code = HOMPACK_NF_INPUT_ERROR
-         status%text = "`n` must be greater or equal than one."
-         return
-      end if
-
-      ! Validate callbacks and parameter vector 'a'
-      if (problem_type == HOMPACK_PROBLEM_FIX_POINT .or. problem_type == HOMPACK_PROBLEM_ZERO_FIND) then
-         if (.not. associated(callbacks%f)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Callback `f` must be provided for fixed-point and zero-finding problems."
-            return
-         end if
-         dima_ = n
-      else if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-         if (.not. associated(callbacks%rho)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Callback `rho` must be provided for curve-tracking problems."
-            return
-         end if
-         if (.not. present(dima)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Parameter vector dimension `dima` must be provided for curve-tracking problems."
-            return
-         end if
-         if (dima <= 0) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Parameter vector dimension `dima` must be greater than zero."
-            return
-         end if
-         dima_ = dima
-      end if
+      call self%check_problem(problem_type, callbacks, n, dima, dima_, status)
+      if (status%code /= HOMPACK_NONE) return
 
       if (present(config)) config_ = config
 
       ! Validate configuration parameters
       if (config_%max_steps < 1) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.max_steps` must be greater than zero."
          return
       end if
@@ -345,22 +185,22 @@ contains
                      config_%cursw, config_%sspar%lideal, config_%sspar%rideal, &
                      config_%sspar%dideal, config_%sspar%hmin, config_%sspar%hmax, &
                      config_%sspar%bmin, config_%sspar%bmax, config_%sspar%p]))) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.arcre`, `arcae`, `ansre`, `ansae`, `cursw` and `sspar` must be finite."
          return
       end if
       if (config_%ansre <= zero) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.ansre` must be greater than zero."
          return
       end if
       if (config_%ansae < zero) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.ansae` must be greater or equal than zero."
          return
       end if
       if (config_%cursw < zero) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.cursw` must be greater or equal than zero."
          return
       end if
@@ -369,12 +209,12 @@ contains
       ! in the solver is the one in effect, and check the consistency of the result
       call resolve_config(config_, n)
       if (config_%sspar%hmin > config_%sspar%hmax) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.sspar.hmin` must not exceed `config.sspar.hmax`."
          return
       end if
       if (config_%sspar%bmin > one .or. config_%sspar%bmax < one) then
-         status%code = HOMPACK_NF_INPUT_ERROR
+         status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.sspar.bmin` must not exceed one, and `config.sspar.bmax` &
          &must not be less than one."
          return
@@ -382,26 +222,28 @@ contains
 
       ! Allocate the state in place, to avoid a second, unchecked allocation. The scalar
       ! fields are reset at the start of each solve.
-      self%state%last_code = HOMPACK_NF_NONE
+      self%state%last_code = HOMPACK_NONE
       call self%state%alloc(n, dima_, stat=ierr)
       if (ierr /= 0) then
-         status%code = HOMPACK_NF_MEMORY_ERROR
+         status%code = HOMPACK_MEMORY_ERROR
          return
       end if
 
       ! Update object fields now that initialization is successful
       self%problem_type = problem_type
+      self%n = n
+      self%dima = dima_
       self%callbacks = callbacks ! copy is intentional
       self%config = config_
       self%initialized = .true.
 
       ! Finalize
-      status%code = HOMPACK_NF_SUCCESS
+      status%code = HOMPACK_SUCCESS
       status%text = "Initialization successful."
 
    end function nf_solver_initialize
 
-   type(nf_result) function nf_solver_solve(self, x0, a) result(result)
+   function nf_solver_solve(self, x0, a) result(result)
    !! Solve an initialized problem from the supplied initial point. It can be called only once
    !! after [[nf_solver_initialize]]; use [[nf_solver_restart]] to continue.
 
@@ -414,139 +256,43 @@ contains
       real(dp), intent(in), optional :: a(:)
          !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
          !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
+      type(hompack_result) :: result
 
-      integer :: code, n
-
-      n = self%state%n
+      integer :: code
 
       result%status%source = "nf_solver.solve"
-
-      associate (status => result%status)
-
-         ! Validate that the solver has been initialized
-         if (.not. self%initialized) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Solver has not been initialized. Call `initialize` before `solve`."
-            return
-         end if
-
-         ! Validate that 'solve' has not been called since the last initialization. The
-         ! tolerances and step-size parameters in 'config' may have been modified by the
-         ! previous run, so they are only meant to be reused by 'restart'.
-         if (self%state%last_code /= HOMPACK_NF_NONE) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "`solve` can only be called once after `initialize`. Use `restart`, &
-            &or call `initialize` again."
-            return
-         end if
-
-         ! Validate the initial point 'x0'
-         if (size(x0) /= n) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Length of `x0` must be equal to `n` specified during initialization."
-            return
-         end if
-         if (.not. all(ieee_is_finite(x0))) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "All elements of `x0` must be finite."
-            return
-         end if
-
-         ! Validate the parameter vector 'a' for curve-tracking problems
-         if (self%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-            if (.not. present(a)) then
-               status%code = HOMPACK_NF_INPUT_ERROR
-               status%text = "Parameter vector `a` must be provided for curve-tracking problems."
-               return
-            end if
-            if (size(a) /= size(self%state%a)) then
-               status%code = HOMPACK_NF_INPUT_ERROR
-               status%text = "Length of parameter vector `a` must match the dimension specified during initialization."
-               return
-            end if
-            if (.not. all(ieee_is_finite(a))) then
-               status%code = HOMPACK_NF_INPUT_ERROR
-               status%text = "All elements of parameter vector `a` must be finite."
-               return
-            end if
-         else if (present(a)) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Parameter vector `a` must not be provided for fixed-point and &
-            &zero-finding problems."
-            return
-         end if
-
-      end associate
+      call self%check_solve(self%state%last_code, x0, a, result%status)
+      if (result%status%code /= HOMPACK_NONE) return
 
       ! Set the start conditions and call the solver
-      if (self%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-         call self%state%reset(self%problem_type, x0, a)
-      else
-         call self%state%reset(self%problem_type, x0, x0)
-      end if
+      call self%state%reset(self%problem_type, x0, a)
       self%state%limit = self%config%max_steps
       call fixpnf(self%state, self%callbacks, self%config, code)
 
-      ! Persist the last solver status flag in the state object
-      self%state%last_code = code
-
-      ! Populate the result object
-      result%arc_length = self%state%s
-      result%lambda = self%state%y(1)
-      result%x = self%state%y(2:n + 1)
-      result%nfe = self%state%nfe
-      result%steps = self%state%steps
-      result%status%code = code
+      call self%state%result(code, result)
 
    end function nf_solver_solve
 
-   type(nf_result) function nf_solver_restart(self) result(result)
+   function nf_solver_restart(self) result(result)
    !! Continue a solve whose previous status permits restart.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
+      type(hompack_result) :: result
 
-      integer :: code, n
-
-      n = self%state%n
+      integer :: code
 
       result%status%source = "nf_solver.restart"
-
-      associate (status => result%status)
-
-         ! Validate that the solver has been initialized
-         if (.not. self%initialized) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Solver has not been initialized. Call `initialize`, then `solve`."
-            return
-         end if
-
-         ! Validate the flag to restart
-         code = self%state%last_code
-         if (code /= HOMPACK_NF_TOL_INCREASED .and. code /= HOMPACK_NF_ITER_LIMIT) then
-            status%code = HOMPACK_NF_INPUT_ERROR
-            status%text = "Restart is only allowed if previous `solve` or `restart` ended &
-            &with status code `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`."
-            return
-         end if
-
-      end associate
+      call self%check_restart(self%state%last_code, result%status)
+      if (result%status%code /= HOMPACK_NONE) return
 
       ! Call the solver. After an iteration limit, a full budget of steps is granted; after a
       ! tolerance increase, the remaining steps of the interrupted call are used.
-      if (code == HOMPACK_NF_ITER_LIMIT) self%state%limit = self%config%max_steps
+      code = self%state%last_code
+      if (code == HOMPACK_ITER_LIMIT) self%state%limit = self%config%max_steps
       call fixpnf(self%state, self%callbacks, self%config, code)
 
-      ! Persist the last solver status flag in the state object
-      self%state%last_code = code
-
-      ! Populate the result object
-      result%arc_length = self%state%s
-      result%lambda = self%state%y(1)
-      result%x = self%state%y(2:n + 1)
-      result%nfe = self%state%nfe
-      result%steps = self%state%steps
-      result%status%code = code
+      call self%state%result(code, result)
 
    end function nf_solver_restart
 
@@ -647,33 +393,33 @@ contains
 
       type(nf_state), intent(inout) :: state
          !! State for [[fixpnf]], set to the start conditions by [[nf_state_reset]]. On a restart
-         !! (after `HOMPACK_NF_TOL_INCREASED` or `HOMPACK_NF_ITER_LIMIT`), the state left by
+         !! (after `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`), the state left by
          !! the previous call. `state%limit` is the number of steps allowed in this call.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       type(nf_config), intent(inout) :: config
          !! Configuration parameters for the solver, with defaults already substituted (see
          !! [[resolve_config]]). The tolerances are increased on output if `code` is
-         !! `HOMPACK_NF_TOL_INCREASED`.
+         !! `HOMPACK_TOL_INCREASED`.
       integer, intent(out) :: code
          !! Status flag:
          !!
-         !! * `HOMPACK_NF_SUCCESS` : normal return.
-         !! * `HOMPACK_NF_TOL_INCREASED` : requested tolerances cannot be achieved; tolerances
+         !! * `HOMPACK_SUCCESS` : normal return.
+         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; tolerances
          !!   have been increased and the routine may be called again.
-         !! * `HOMPACK_NF_ITER_LIMIT` : iteration limit reached; call again to continue.
-         !! * `HOMPACK_NF_RANK_LOSS` : Jacobian matrix lost full rank.
-         !! * `HOMPACK_NF_LOST_CURVE` : tracking algorithm lost the zero curve and is not
+         !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
+         !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
+         !! * `HOMPACK_LOST_CURVE` : tracking algorithm lost the zero curve and is not
          !!   making progress; the tolerances `arc?e` and `ans?e` were too lenient. Retry with
          !!   smaller tolerances.
-         !! * `HOMPACK_NF_NEWTON_FAILED` : normal flow Newton iteration failed to converge;
+         !! * `HOMPACK_NEWTON_FAILED` : normal flow Newton iteration failed to converge;
          !!   tolerances `ans?e` may be too stringent.
-         !! * `HOMPACK_NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
-         !! * `HOMPACK_NF_NONFINITE` : a callback returned a non-finite value that could not
+         !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
+         !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not
          !!   be avoided by reducing the step size.
-         !! * `HOMPACK_NF_STOPPED` : the `monitor` callback returned a nonzero flag; the solve
+         !! * `HOMPACK_STOPPED` : the `monitor` callback returned a nonzero flag; the solve
          !!   was stopped at the current point, and cannot be restarted.
-         !! * `HOMPACK_NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument;
+         !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument;
          !!   this indicates a bug in the library.
 
       integer :: iter, n, np1, ierr
@@ -686,7 +432,7 @@ contains
 
          ! Tracking algorithm lost the zero curve
          if (state%y(1) < zero) then
-            code = HOMPACK_NF_LOST_CURVE
+            code = HOMPACK_LOST_CURVE
             return
          end if
 
@@ -704,7 +450,7 @@ contains
          call stepnf(state, callbacks, config%sspar)
 
          ! Check if the step failed
-         if (state%status /= HOMPACK_NF_NONE) then
+         if (state%status /= HOMPACK_NONE) then
             code = state%status
             return
          end if
@@ -712,7 +458,7 @@ contains
          ! No step was taken, because the step size or the error tolerances were too small
          if (state%crash) then
             ! Return code for error tolerance too small
-            code = HOMPACK_NF_TOL_INCREASED
+            code = HOMPACK_TOL_INCREASED
             ! Change error tolerances
             if (config%arcre < state%relerr) config%arcre = state%relerr
             if (config%ansre < state%relerr) config%ansre = state%relerr
@@ -730,7 +476,7 @@ contains
                                    state%y(2:np1), ierr, callbacks%data)
             ! The user asked to stop; the current point is returned as is
             if (ierr /= 0) then
-               code = HOMPACK_NF_STOPPED
+               code = HOMPACK_STOPPED
                return
             end if
          end if
@@ -743,11 +489,11 @@ contains
                ! Save 'yold' for arc length calculation later
                ws%z0 = state%yold
                call rootnf(state, callbacks, config%ansre, config%ansae)
-               code = HOMPACK_NF_SUCCESS
+               code = HOMPACK_SUCCESS
 
                ! Set error flag if 'rootnf' could not get the point on the zero curve at
                ! lambda=1
-               if (state%status /= HOMPACK_NF_NONE) code = state%status
+               if (state%status /= HOMPACK_NONE) code = state%status
 
                ! Calculate final arc length
                ws%w = state%y - ws%z0
@@ -762,7 +508,7 @@ contains
 
       ! Lambda has not reached 1 in 'state%limit' steps
       state%limit = 0
-      code = HOMPACK_NF_ITER_LIMIT
+      code = HOMPACK_ITER_LIMIT
 
    end subroutine fixpnf
 
@@ -794,7 +540,7 @@ contains
       rerr = max(relerr, eps64)
       aerr = max(abserr, zero)
       np1 = state%n + 1
-      state%status = HOMPACK_NF_NONE
+      state%status = HOMPACK_NONE
 
       ! The limit on the number of iterations allowed may be changed by changing the
       ! following parameter statement
@@ -820,7 +566,7 @@ contains
 
          ! If lambda=1 were bracketed, root cannot fail
          if (iflag_root > 2) then
-            state%status = HOMPACK_NF_NEWTON_FAILED
+            state%status = HOMPACK_NEWTON_FAILED
             return
          end if
 
@@ -846,7 +592,7 @@ contains
             call tangnf(callbacks, state%problem_type, &
                         state%n, ws%w, ws%wp, state%ypold, state%a, state%nfe, state%status, &
                         ws%qr, ws%alpha, ws%tz, ws%pivot)
-            if (state%status /= HOMPACK_NF_NONE) return
+            if (state%status /= HOMPACK_NONE) return
 
             ! Next point = current point + Newton step
             ws%w = ws%w + ws%tz
@@ -905,7 +651,7 @@ contains
 
          ! The alternating secant estimation and Newton iteration has not converged in
          ! 'limit' iterations
-         state%status = HOMPACK_NF_NEWTON_FAILED
+         state%status = HOMPACK_NEWTON_FAILED
 
       end associate
 
@@ -937,7 +683,7 @@ contains
       integer, parameter:: max_newton = 4
 
       np1 = state%n + 1
-      state%status = HOMPACK_NF_NONE
+      state%status = HOMPACK_NONE
       state%crash = .true.
       nonfinite = .false.
 
@@ -980,7 +726,7 @@ contains
             call tangnf(callbacks, state%problem_type, state%n, state%y, state%yp, &
                         state%ypold, state%a, state%nfe, state%status, &
                         ws%qr, ws%alpha, ws%tz, ws%pivot)
-            if (state%status /= HOMPACK_NF_NONE) return
+            if (state%status /= HOMPACK_NONE) return
 
             do
 
@@ -995,10 +741,10 @@ contains
                               state%n, ws%w, ws%wp, state%ypold, state%a, &
                               state%nfe, state%status, &
                               ws%qr, ws%alpha, ws%tz, ws%pivot, rholen)
-                  nonfinite = (state%status == HOMPACK_NF_NONFINITE)
-                  if (nonfinite) state%status = HOMPACK_NF_NONE
+                  nonfinite = (state%status == HOMPACK_NONFINITE)
+                  if (nonfinite) state%status = HOMPACK_NONE
                   if (nonfinite) exit
-                  if (state%status /= HOMPACK_NF_NONE) return
+                  if (state%status /= HOMPACK_NONE) return
 
                   ! Take Newton step and check convergence
                   ws%w = ws%w + ws%tz
@@ -1023,7 +769,7 @@ contains
 
                ! No convergence in 'max_newton' iterations. Reduce h and try again.
                if (state%h <= fouru*(one + state%s)) then
-                  state%status = merge(HOMPACK_NF_NONFINITE, HOMPACK_NF_NEWTON_FAILED, nonfinite)
+                  state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
                   return
                end if
                state%h = state%h/2
@@ -1055,10 +801,10 @@ contains
                call tangnf(callbacks, state%problem_type, &
                            state%n, ws%w, ws%wp, state%yp, state%a, state%nfe, &
                            state%status, ws%qr, ws%alpha, ws%tz, ws%pivot, rholen)
-               nonfinite = (state%status == HOMPACK_NF_NONFINITE)
-               if (nonfinite) state%status = HOMPACK_NF_NONE
+               nonfinite = (state%status == HOMPACK_NONFINITE)
+               if (nonfinite) state%status = HOMPACK_NONE
                if (nonfinite) exit
-               if (state%status /= HOMPACK_NF_NONE) return
+               if (state%status /= HOMPACK_NONE) return
 
                ! Take Newton step and check convergence
                ws%w = ws%w + ws%tz
@@ -1088,7 +834,7 @@ contains
             hfail = state%h
 
             if (state%h <= fouru*(one + state%s)) then
-               state%status = merge(HOMPACK_NF_NONFINITE, HOMPACK_NF_NEWTON_FAILED, nonfinite)
+               state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
                return
             end if
 
@@ -1166,7 +912,7 @@ contains
    !! decomposition of that matrix, and then calculates the (unit) tangent vector and the
    !! Newton step.
 
-      use lapack_interfaces, only: dgeqpf, dormqr
+      use lapack_interfaces, only: dormqr
 
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
@@ -1193,11 +939,11 @@ contains
       integer, intent(out) :: status
          !! Status:
          !!
-         !! * `HOMPACK_NF_NONE` : normal return.
-         !! * `HOMPACK_NF_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
-         !! * `HOMPACK_NF_NONFINITE` : the homotopy map or its Jacobian is not finite at `y`.
-         !! * `HOMPACK_NF_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument.
-         !! * `HOMPACK_NF_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration
+         !! * `HOMPACK_NONE` : normal return.
+         !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
+         !! * `HOMPACK_NONFINITE` : the homotopy map or its Jacobian is not finite at `y`.
+         !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument.
+         !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration
          !!   not completed.
       real(dp), intent(inout), contiguous :: qr(:, :)
          !! Workspace containing the Jacobian matrix and its QR factorization.
@@ -1214,134 +960,33 @@ contains
       real(dp), intent(out), optional :: rholen
          !! Norm of the homotopy map at `y`, `||rho(a, lambda, x)||`, if present.
 
-      real(dp) :: lambda, sigma, ypnorm
-      integer :: i, j, k, np1, np2, info, ierr
+      real(dp) :: sigma
+      integer :: i, j, np1, np2, info
 
-      lambda = y(1)
       np1 = n + 1
       np2 = n + 2
       nfe = nfe + 1
-      status = HOMPACK_NF_NONE
 
-      ! Compute the jacobian matrix, store it and homotopy map in QR. If the user did not
-      ! supply the jacobian callback, it is approximated by forward finite differences.
-      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-
-         ! QR = [ d rho(a,lambda,x)/d lambda , d rho(a,lambda,x)/dx , rho(a,lambda,x) ]
-         call callbacks%rho(n, size(a), a, lambda, y(2:np1), qr(:, np2), ierr, callbacks%data)
-         if (ierr /= 0) then
-            status = HOMPACK_NF_CALLBACK_ERROR
-            return
-         end if
-
-         if (associated(callbacks%rhojac)) then
-            call callbacks%rhojac(n, size(a), a, lambda, y(2:np1), qr(:, 1:np1), ierr, &
-                                  callbacks%data)
-            if (ierr /= 0) then
-               status = HOMPACK_NF_CALLBACK_ERROR
-               return
-            end if
-         else
-            call fdjac_rho(callbacks%rho, n, size(a), a, lambda, y(2:np1), qr(:, np2), &
-                           qr(:, 1:np1), ierr, callbacks%data)
-            if (ierr /= 0) then
-               status = HOMPACK_NF_CALLBACK_ERROR
-               return
-            end if
-         end if
-
-      else
-
-         call callbacks%f(n, y(2:np1), tz(1:n), ierr, callbacks%data)
-         if (ierr /= 0) then
-            status = HOMPACK_NF_CALLBACK_ERROR
-            return
-         end if
-
-         ! First and last columns of QR
-         if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
-            ! QR = [ a - f(x), ... , x - a + lambda(a - f(x)) ]
-            qr(:, 1) = a - tz(1:n)
-         else
-            ! QR = [ f(x) - x + a, ... , x - a + lambda(f(x) - x + a) ]
-            qr(:, 1) = tz(1:n) - y(2:np1) + a
-         end if
-         qr(:, np2) = y(2:np1) - a + lambda*qr(:, 1)
-
-         ! Columns 2 to n+1 of QR: first df(x)/dx, then the homotopy jacobian
-         if (associated(callbacks%fjac)) then
-            call callbacks%fjac(n, y(2:np1), qr(:, 2:np1), ierr, callbacks%data)
-            if (ierr /= 0) then
-               status = HOMPACK_NF_CALLBACK_ERROR
-               return
-            end if
-         else
-            call fdjac_f(callbacks%f, n, y(2:np1), tz(1:n), qr(:, 2:np1), ierr, callbacks%data)
-            if (ierr /= 0) then
-               status = HOMPACK_NF_CALLBACK_ERROR
-               return
-            end if
-         end if
-
-         if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
-            ! i - lambda*df(x)
-            qr(:, 2:np1) = -lambda*qr(:, 2:np1)
-            do k = 1, n
-               qr(k, k + 1) = one + qr(k, k + 1)
-            end do
-         else
-            ! lambda*df(x) + (1 - lambda)*i
-            qr(:, 2:np1) = lambda*qr(:, 2:np1)
-            do k = 1, n
-               qr(k, k + 1) = one - lambda + qr(k, k + 1)
-            end do
-         end if
-
-      end if
-
-      ! A non-finite homotopy map or Jacobian would propagate silently through the QR
-      ! factorization, and only surface later as a misleading Newton failure
-      if (.not. all(ieee_is_finite(qr))) then
-         status = HOMPACK_NF_NONFINITE
-         return
-      end if
+      ! QR = [ d rho/d lambda , d rho/dx , rho ]
+      call homotopy_jacobian(callbacks, problem_type, n, a, y(1), y(2:np1), qr(:, 1:np1), &
+                             status, rho=qr(:, np2))
+      if (status /= HOMPACK_NONE) return
 
       ! Compute the norm of the homotopy map if it was requested
       if (present(rholen)) rholen = norm2(qr(:, np2))
 
       ! Reduce the Jacobian matrix to upper triangular form
-      pivot = 0
-      call dgeqpf(n, np1, qr, n, pivot, yp, alpha, info)
-      if (info /= 0) then
-         ! Illegal argument; not possible with the dimensions used here
-         status = HOMPACK_NF_INTERNAL_ERROR
-         return
-      end if
-
-      if (abs(qr(n, n)) <= abs(qr(1, 1))*eps64) then
-         status = HOMPACK_NF_RANK_LOSS
-         return
-      end if
+      call factor_jacobian(n, qr(:, 1:np1), pivot, yp, alpha, status)
+      if (status /= HOMPACK_NONE) return
 
       call dormqr('L', 'T', n, 1, n, qr, n, yp, qr(:, np2), n, alpha, 3*n + 3, info)
       if (info /= 0) then
-         status = HOMPACK_NF_INTERNAL_ERROR
+         status = HOMPACK_INTERNAL_ERROR
          return
       end if
 
-      do i = 1, n
-         alpha(i) = qr(i, i)
-      end do
-
       ! Compute kernel of Jacobian, which specifies yp=dy/ds.
-      tz(np1) = one
-      do i = n, 1, -1
-         j = i + 1
-         tz(i) = -dot_product(qr(i, j:np1), tz(j:np1))/alpha(i)
-      end do
-      ypnorm = norm2(tz)
-      yp(pivot) = tz/ypnorm
-      if (dot_product(yp, ypold) < zero) yp = -yp
+      call kernel_tangent(n, qr(:, 1:np1), pivot, ypold, tz, yp)
 
       ! 'yp' is the unit tangent vector in the correct direction
       !
@@ -1351,7 +996,7 @@ contains
       alpha(np1) = one
       do i = n, 1, -1
          j = i + 1
-         alpha(i) = -(dot_product(qr(i, j:np1), alpha(j:np1)) + qr(i, np2))/alpha(i)
+         alpha(i) = -(dot_product(qr(i, j:np1), alpha(j:np1)) + qr(i, np2))/qr(i, i)
       end do
       tz(pivot) = alpha(1:np1)
 
@@ -1419,35 +1064,17 @@ contains
       integer, intent(out) :: stat
          !! Error status of the allocation.
 
-      integer :: ierr(6)
+      integer :: ierr(2)
 
-      ! Deallocate any previously allocated arrays
-      self%n = 0
-      if (allocated(self%y)) deallocate (self%y)
-      if (allocated(self%yold)) deallocate (self%yold)
-      if (allocated(self%yp)) deallocate (self%yp)
-      if (allocated(self%ypold)) deallocate (self%ypold)
-      if (allocated(self%a)) deallocate (self%a)
-
-      ! Allocate/initialize state arrays
-      allocate (self%y(n + 1), source=zero, stat=ierr(1))
-      allocate (self%yold(n + 1), source=zero, stat=ierr(2))
-      allocate (self%yp(n + 1), source=zero, stat=ierr(3))
-      allocate (self%ypold(n + 1), source=zero, stat=ierr(4))
-      allocate (self%a(dima), source=zero, stat=ierr(5))
-
-      ! Initialize workspace
-      call self%workspace%alloc(n, stat=ierr(6))
+      call self%alloc_curve(n, dima, stat=ierr(1))
+      call self%workspace%alloc(n, stat=ierr(2))
 
       if (any(ierr /= 0)) then
          stat = ierr(findloc(ierr /= 0, .true., dim=1))
+         self%n = 0
          return
-      else
-         stat = 0
       end if
-
-      ! Set problem dimension now that allocation is successful
-      self%n = n
+      stat = 0
 
    end subroutine nf_state_alloc
 
@@ -1461,75 +1088,18 @@ contains
          !! Problem type.
       real(dp), intent(in) :: x0(:)
          !! Initial point at \(\lambda=0\), of size `self%n`.
-      real(dp), intent(in) :: a(:)
-         !! Parameter vector of the homotopy, of size `size(self%a)`. For fixed-point and
-         !! zero-finding problems, it is the initial point `x0`.
+      real(dp), intent(in), optional :: a(:)
+         !! Parameter vector of the homotopy, for curve-tracking problems.
 
-      self%problem_type = problem_type
-      self%status = HOMPACK_NF_NONE
+      call self%reset_curve(problem_type, x0, a)
       self%abserr = zero
       self%relerr = zero
       self%curtol = zero
       self%h = 0.1_dp
       self%hold = one
-      self%s = zero
-      self%nfe = 0
-      self%steps = 0
       self%start = .true.
       self%crash = .false.
 
-      self%y = zero
-      self%yold = zero
-      self%yp = zero
-      self%ypold = zero
-      self%y(2:) = x0
-      self%yp(1) = one
-      self%ypold(1) = one
-      self%a(:) = a
-
    end subroutine nf_state_reset
-
-   logical pure function nf_status_ok(self) result(result)
-   !! This function checks if the status code indicates success.
-
-      class(nf_status), intent(in) :: self
-         !! Status object.
-
-      result = (self%code == HOMPACK_NF_SUCCESS)
-
-   end function nf_status_ok
-
-   pure integer function nf_status_row(code) result(row)
-   !! This function returns the row of [[NF_STATUS_TABLE]] that describes a status code.
-   !! Unrecognized codes map to the row of unknown status.
-
-      integer, intent(in) :: code
-         !! Status code.
-
-      row = findloc(NF_STATUS_TABLE%code, code, dim=1)
-      if (row == 0) row = findloc(NF_STATUS_TABLE%code, HOMPACK_NF_STATUS_UNKNOWN, dim=1)
-
-   end function nf_status_row
-
-   pure function nf_status_message(self) result(result)
-   !! This function returns the message associated with the status object.
-
-      class(nf_status), intent(in) :: self
-         !! Status object.
-      character(len=NF_MESSAGE_LEN) :: result
-
-      type(nf_status_info) :: info
-      character(len=:), allocatable :: text
-
-      info = NF_STATUS_TABLE(nf_status_row(self%code))
-
-      text = trim(info%text)
-      if (len_trim(self%text) > 0) then
-         text = text//" "//trim(self%text)
-      end if
-
-      result = "["//trim(info%level)//", `"//trim(self%source)//"`] "//text
-
-   end function nf_status_message
 
 end module hompack_nf

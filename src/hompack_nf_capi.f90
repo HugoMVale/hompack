@@ -11,10 +11,12 @@ module hompack_nf_capi
                             c_funptr, c_int, c_loc, c_null_char, c_null_ptr, c_ptr
    use hompack_kinds, only: dp
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
-                           HOMPACK_PROBLEM_ZERO_FIND, xf_callbacks
-   use hompack_nf, only: HOMPACK_NF_INPUT_ERROR, HOMPACK_NF_NONE, HOMPACK_NF_SUCCESS, &
-                         NF_MESSAGE_LEN, NF_STATUS_TABLE, NF_STATUS_TEXT_LEN
-   use hompack_nf, only: nf_config, nf_result, nf_solver, nf_status, nf_status_row
+                           HOMPACK_PROBLEM_ZERO_FIND, xf_callbacks, hompack_status, &
+                           hompack_status_row, HOMPACK_STATUS_TABLE, HOMPACK_STATUS_TEXT_LEN, &
+                           HOMPACK_MESSAGE_LEN, HOMPACK_INPUT_ERROR, HOMPACK_NONE, &
+                           HOMPACK_SUCCESS
+   use hompack_nf, only: nf_config, nf_solver
+   use hompack_solver, only: hompack_result
    implicit none
    private
 
@@ -36,11 +38,11 @@ module hompack_nf_capi
    integer :: k_
       !! Implied-do variable of the initialization of [[status_strings]].
 
-   character(kind=c_char, len=NF_STATUS_TEXT_LEN + 1), target :: &
-      status_strings(size(NF_STATUS_TABLE)) = &
-      [character(kind=c_char, len=NF_STATUS_TEXT_LEN + 1) :: &
-       (trim(NF_STATUS_TABLE(k_)%text)//c_null_char, k_=1, size(NF_STATUS_TABLE))]
-      !! NUL-terminated copies of the texts of [[NF_STATUS_TABLE]], row by row. Never
+   character(kind=c_char, len=HOMPACK_STATUS_TEXT_LEN + 1), target :: &
+      status_strings(size(HOMPACK_STATUS_TABLE)) = &
+      [character(kind=c_char, len=HOMPACK_STATUS_TEXT_LEN + 1) :: &
+       (trim(HOMPACK_STATUS_TABLE(k_)%text)//c_null_char, k_=1, size(HOMPACK_STATUS_TABLE))]
+      !! NUL-terminated copies of the texts of [[HOMPACK_STATUS_TABLE]], row by row. Never
       !! modified, hence thread-safe.
 
    character(kind=c_char, len=*), parameter :: &
@@ -211,9 +213,7 @@ module hompack_nf_capi
          !! User callback `monitor`.
       type(c_ptr) :: user_data = c_null_ptr
          !! User data forwarded to the C callbacks.
-      integer :: dima = 0
-         !! Dimension of the parameter vector `a`.
-      character(kind=c_char, len=NF_MESSAGE_LEN + 1) :: message = c_null_char
+      character(kind=c_char, len=HOMPACK_MESSAGE_LEN + 1) :: message = c_null_char
          !! NUL-terminated message of the most recent operation.
    end type nf_solver_c
 
@@ -241,7 +241,7 @@ contains
       type(c_ptr) :: string
          !! Pointer to a NUL-terminated string with static storage; never null.
 
-      string = c_loc(status_strings(nf_status_row(int(code))))
+      string = c_loc(status_strings(hompack_status_row(int(code))))
 
    end function hompack_nf_status_string
 
@@ -263,7 +263,7 @@ contains
       allocate (context, stat=ierr)
       if (ierr /= 0) return
 
-      code = set_status(context, HOMPACK_NF_NONE, "hompack_nf_create", "Solver object created.")
+      code = set_status(context, HOMPACK_NONE, "hompack_nf_create", "Solver object created.")
       handle = c_loc(context)
 
    end function hompack_nf_create
@@ -328,14 +328,14 @@ contains
       type(xf_callbacks) :: callbacks
 
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         code = HOMPACK_INPUT_ERROR
          return
       end if
       call reset_context(context)
 
       if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &
           problem_type /= HOMPACK_PROBLEM_ZERO_FIND) then
-         code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+         code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                            "`problem_type` must be `HOMPACK_PROBLEM_FIX_POINT` or &
                            &`HOMPACK_PROBLEM_ZERO_FIND`. Use `hompack_nf_init_rho` for &
                            &curve tracking.")
@@ -384,7 +384,7 @@ contains
       type(xf_callbacks) :: callbacks
 
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         code = HOMPACK_INPUT_ERROR
          return
       end if
       call reset_context(context)
@@ -429,32 +429,32 @@ contains
       character(len=*), parameter :: source = "hompack_nf_solve"
       real(c_double), pointer :: a(:), x0(:)
       type(nf_solver_c), pointer :: context
-      type(nf_result) :: result
+      type(hompack_result) :: result
 
       call clear_result(result_ptr)
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         code = HOMPACK_INPUT_ERROR
          return
       end if
       if (.not. check_ready(context, source, x_ptr, code)) return
       if (.not. c_associated(x0_ptr)) then
-         code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+         code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                            "Argument `x0` must not be null.")
          return
       end if
 
-      call c_f_pointer(x0_ptr, x0, [context%solver%state%n])
+      call c_f_pointer(x0_ptr, x0, [context%solver%n])
       if (context%solver%problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
          if (.not. c_associated(a_ptr)) then
-            code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+            code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                               "Argument `a` must not be null for curve tracking.")
             return
          end if
-         call c_f_pointer(a_ptr, a, [context%dima])
+         call c_f_pointer(a_ptr, a, [context%solver%dima])
          result = context%solver%solve(x0, a)
       else
          if (c_associated(a_ptr)) then
-            code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+            code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                               "Argument `a` must be null for fixed-point and zero-finding &
                               &problems.")
             return
@@ -479,11 +479,11 @@ contains
          !! Status code.
 
       type(nf_solver_c), pointer :: context
-      type(nf_result) :: result
+      type(hompack_result) :: result
 
       call clear_result(result_ptr)
       if (.not. get_context(handle, context)) then
-         code = HOMPACK_NF_INPUT_ERROR
+         code = HOMPACK_INPUT_ERROR
          return
       end if
       if (.not. check_ready(context, "hompack_nf_restart", x_ptr, code)) return
@@ -506,18 +506,18 @@ contains
       type(c_ptr), value :: config_ptr
          !! Pointer to a `hompack_nf_config`.
       integer(c_int) :: code
-         !! `HOMPACK_NF_SUCCESS`, or `HOMPACK_NF_INPUT_ERROR` if an argument is null or the
+         !! `HOMPACK_SUCCESS`, or `HOMPACK_INPUT_ERROR` if an argument is null or the
          !! solver is not initialized.
 
       type(nf_solver_c), pointer :: context
 
-      code = HOMPACK_NF_INPUT_ERROR
+      code = HOMPACK_INPUT_ERROR
       if (.not. get_context(handle, context)) return
       if (.not. c_associated(config_ptr)) return
       if (.not. context%solver%initialized) return
 
       call config_to_c(context%solver%config, config_ptr)
-      code = HOMPACK_NF_SUCCESS
+      code = HOMPACK_SUCCESS
 
    end function hompack_nf_get_config
 
@@ -705,7 +705,6 @@ contains
       context%rhojac => null()
       context%monitor => null()
       context%user_data = c_null_ptr
-      context%dima = 0
 
    end subroutine reset_context
 
@@ -748,7 +747,7 @@ contains
          !! Pointer to a `hompack_nf_config`, or null to use the defaults.
 
       type(nf_config) :: config
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       if (c_associated(config_ptr)) call config_from_c(config_ptr, config)
       if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
@@ -756,7 +755,6 @@ contains
       else
          status = context%solver%initialize(problem_type, callbacks, n, config=config)
       end if
-      if (status%code == HOMPACK_NF_SUCCESS) context%dima = dima
       code = store_status(context, status)
 
    end function finish_init
@@ -771,21 +769,21 @@ contains
       type(c_ptr), intent(in) :: x_ptr
          !! Pointer to the solution array.
       integer(c_int), intent(out) :: code
-         !! `HOMPACK_NF_SUCCESS` if ready, `HOMPACK_NF_INPUT_ERROR` otherwise.
+         !! `HOMPACK_SUCCESS` if ready, `HOMPACK_INPUT_ERROR` otherwise.
 
       ready = .false.
       if (.not. context%solver%initialized) then
-         code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+         code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                            "Solver has not been initialized. Call `hompack_nf_init_f` or &
                            &`hompack_nf_init_rho` first.")
          return
       end if
       if (.not. c_associated(x_ptr)) then
-         code = set_status(context, HOMPACK_NF_INPUT_ERROR, source, &
+         code = set_status(context, HOMPACK_INPUT_ERROR, source, &
                            "Argument `x` must not be null.")
          return
       end if
-      code = HOMPACK_NF_SUCCESS
+      code = HOMPACK_SUCCESS
       ready = .true.
 
    end function check_ready
@@ -795,7 +793,7 @@ contains
 
       type(nf_solver_c), intent(inout) :: context
          !! Solver context.
-      type(nf_result), intent(in) :: result
+      type(hompack_result), intent(in) :: result
          !! Result of the Fortran solver.
       type(c_ptr), intent(in) :: x_ptr
          !! Pointer to the solution array, `n` values.
@@ -844,7 +842,7 @@ contains
       character(len=*), intent(in) :: text
          !! Detailed status message.
 
-      type(nf_status) :: status
+      type(hompack_status) :: status
 
       status%code = code
       status%source = source
@@ -858,7 +856,7 @@ contains
 
       type(nf_solver_c), intent(inout) :: context
          !! Solver context.
-      type(nf_status), intent(in) :: status
+      type(hompack_status), intent(in) :: status
          !! Status to store.
 
       context%message = trim(status%message())//c_null_char
