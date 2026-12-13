@@ -265,7 +265,7 @@ contains
    subroutine fixpdf(state, callbacks, config, code)
    !! This subroutine finds a fixed point or zero of the N-dimensional vector function
    !! \( F(x) \), or tracks a zero curve of a general homotopy map \( \rho(a,\lambda,x) \).
-   !! The homotopy maps and the assumptions on them are those of `fixpnf`.
+   !! The homotopy maps and the assumptions on them are those of [[track_curve]].
    !!
    !! The zero curve is parameterized by arc length \(s\), and is followed by solving the
    !! ordinary differential equation \( d\rho(a,\lambda(s),x(s))/ds = 0 \) for
@@ -277,7 +277,7 @@ contains
    !!
    !! This code is based on the algorithm in L. T. Watson, "A globally convergent algorithm
    !! for computing fixed points of C2 maps", Appl. Math. Comput., 5 (1979) 297-311. It is
-   !! generally more robust than `fixpnf`, but may be slower by a factor of two.
+   !! generally more robust than the `nf` solver, but may be slower by a factor of two.
 
       type(df_state), intent(inout), target :: state
          !! State, set to the start conditions by [[df_state_reset]]. On a restart, the

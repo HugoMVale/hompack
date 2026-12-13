@@ -1,10 +1,13 @@
 module hompack_nf
-!! Specific routines for the [[fixpnf]] solver.
+!! The normal-flow solver: a predictor-corrector algorithm whose corrector returns to the
+!! zero curve along the flow normal to the Davidenko flow (which consists of the integral
+!! curves of \( d \rho/ d s \)). The problem formulations and the parts shared with other
+!! predictor-corrector solvers are in [[hompack_predictor_corrector]].
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_core, only: xf_callbacks, hompack_status, HOMPACK_STATUS_TABLE, &
-                           homotopy_jacobian, factor_jacobian, kernel_tangent
+                           homotopy_jacobian, factor_jacobian, kernel_tangent, qofs
    use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
@@ -12,7 +15,10 @@ module hompack_nf
                            HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
                            HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
                            HOMPACK_NONFINITE, HOMPACK_INACCURATE
-   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
+   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_predictor_corrector, only: step_bounds_t, pc_config, pc_state, &
+                                          check_pc_config, check_step_bounds, &
+                                          resolve_pc_config, resolve_step_bounds, track_curve
    implicit none
    private
 
@@ -49,30 +55,7 @@ module hompack_nf
       procedure :: alloc => nf_workspace_alloc
    end type
 
-   type, extends(curve_state) :: nf_state
-   !! State variables for [[nf_solver]].
-      real(dp) :: abserr
-         !! Absolute error tolerance.
-      real(dp) :: relerr
-         !! Relative error tolerance.
-      real(dp) :: curtol
-         !! Curvature-based error tolerance.
-      real(dp) :: h
-         !! Optimal step size for the next step to be attempted by [[stepnf]].
-      real(dp) :: hold
-         !! ||yp - ypold|| at the previous step.
-      logical :: start
-         !! Flag to indicate the first call to [[stepnf]].
-      logical :: crash
-         !! Flag to indicate that the return state of [[stepnf]] is a crash.
-      type(nf_workspace) :: workspace
-         !! Linear-algebra workspace.
-   contains
-      procedure :: alloc => nf_state_alloc
-      procedure :: reset => nf_state_reset
-   end type
-
-   type :: sspar_t
+   type, extends(step_bounds_t) :: sspar_t
    !! Step-size control parameters for [[nf_solver]].
       real(dp) :: lideal = zero
          !! Ideal contraction factor of the Newton iteration.
@@ -80,42 +63,36 @@ module hompack_nf
          !! Ideal residual reduction factor.
       real(dp) :: dideal = zero
          !! Ideal distance factor.
-      real(dp) :: hmin = zero
-         !! Minimum step size.
-      real(dp) :: hmax = zero
-         !! Maximum step size.
-      real(dp) :: bmin = zero
-         !! Minimum step-size reduction factor.
-      real(dp) :: bmax = zero
-         !! Maximum step-size expansion factor.
       real(dp) :: p = zero
          !! Assumed operating order of the step-size estimate.
    end type
 
-   type :: nf_config
+   type, extends(pc_config) :: nf_config
    !! Container to hold the configuration for a call to [[nf_solver]].
-      real(dp) :: arcre = zero
-         !! Relative error tolerance for the normal-flow iteration used while tracking the
-         !! zero curve. If nonpositive, the default value `arcre=0.5*sqrt(ansre)` is used.
-      real(dp) :: arcae = zero
-         !! Absolute error tolerance for the normal-flow iteration used while tracking the
-         !! zero curve. If nonpositive, the default value `arcae=0.5*sqrt(ansae)` is used.
-      real(dp) :: ansre = 1e-10_dp
-         !! Relative error tolerance required of the final solution at `lambda=1`.
-      real(dp) :: ansae = 1e-10_dp
-         !! Absolute error tolerance required of the final solution at `lambda=1`.
       real(dp) :: cursw = 10.0_dp
          !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
          !! tolerances for the normal-flow iteration are switched from `arcre` and `arcae` to
          !! the finer tolerances `ansre` and `ansae`, respectively.
       type(sspar_t) :: sspar = sspar_t()
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
-      integer :: max_steps = 1000
-         !! Maximum number of steps allowed in the main loop.
+   end type
+
+   type, extends(pc_state) :: nf_state
+   !! State variables for [[nf_solver]].
+      real(dp) :: cursw = zero
+         !! Curvature switch in effect, see [[nf_config]].
+      type(sspar_t) :: sspar
+         !! Step-size control parameters in effect.
+      type(nf_workspace) :: workspace
+         !! Linear-algebra workspace.
+   contains
+      procedure :: alloc => nf_state_alloc
+      procedure :: take_step => nf_state_take_step
+      procedure :: correct => nf_state_correct
    end type
 
    type, extends(hompack_solver_base) :: nf_solver
-   !! Container to hold the state variables and user-supplied callbacks for [[fixpnf]].
+   !! Container to hold the state variables and user-supplied callbacks of the solver.
       type(nf_state) :: state
       type(nf_config) :: config
    contains
@@ -173,30 +150,16 @@ contains
       if (present(config)) config_ = config
 
       ! Validate configuration parameters
-      if (config_%max_steps < 1) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.max_steps` must be greater than zero."
-         return
-      end if
+      call check_pc_config(config_, status)
+      if (status%code /= HOMPACK_NONE) return
 
       ! Check finiteness first: comparisons with NaN are always false
       if (.not. all(ieee_is_finite( &
-                    [config_%arcre, config_%arcae, config_%ansre, config_%ansae, &
-                     config_%cursw, config_%sspar%lideal, config_%sspar%rideal, &
+                    [config_%cursw, config_%sspar%lideal, config_%sspar%rideal, &
                      config_%sspar%dideal, config_%sspar%hmin, config_%sspar%hmax, &
                      config_%sspar%bmin, config_%sspar%bmax, config_%sspar%p]))) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.arcre`, `arcae`, `ansre`, `ansae`, `cursw` and `sspar` must be finite."
-         return
-      end if
-      if (config_%ansre <= zero) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.ansre` must be greater than zero."
-         return
-      end if
-      if (config_%ansae < zero) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.ansae` must be greater or equal than zero."
+         status%text = "`config.cursw` and `sspar` must be finite."
          return
       end if
       if (config_%cursw < zero) then
@@ -208,17 +171,8 @@ contains
       ! Substitute the defaults of the optional parameters, so that the configuration stored
       ! in the solver is the one in effect, and check the consistency of the result
       call resolve_config(config_, n)
-      if (config_%sspar%hmin > config_%sspar%hmax) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.sspar.hmin` must not exceed `config.sspar.hmax`."
-         return
-      end if
-      if (config_%sspar%bmin > one .or. config_%sspar%bmax < one) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.sspar.bmin` must not exceed one, and `config.sspar.bmax` &
-         &must not be less than one."
-         return
-      end if
+      call check_step_bounds(config_%sspar, status)
+      if (status%code /= HOMPACK_NONE) return
 
       ! Allocate the state in place, to avoid a second, unchecked allocation. The scalar
       ! fields are reset at the start of each solve.
@@ -265,9 +219,9 @@ contains
       if (result%status%code /= HOMPACK_NONE) return
 
       ! Set the start conditions and call the solver
-      call self%state%reset(self%problem_type, x0, a)
+      call self%state%reset_pc(self%problem_type, x0, a)
       self%state%limit = self%config%max_steps
-      call fixpnf(self%state, self%callbacks, self%config, code)
+      call run(self, code)
 
       call self%state%result(code, result)
 
@@ -290,28 +244,41 @@ contains
       ! tolerance increase, the remaining steps of the interrupted call are used.
       code = self%state%last_code
       if (code == HOMPACK_ITER_LIMIT) self%state%limit = self%config%max_steps
-      call fixpnf(self%state, self%callbacks, self%config, code)
+      call run(self, code)
 
       call self%state%result(code, result)
 
    end function nf_solver_restart
 
+   subroutine run(self, code)
+   !! Track the zero curve from the current state of the solver.
+
+      class(nf_solver), intent(inout) :: self
+         !! Solver object.
+      integer, intent(out) :: code
+         !! Status code, see [[track_curve]].
+
+      self%state%cursw = self%config%cursw
+      self%state%sspar = self%config%sspar
+      call track_curve(self%state, self%callbacks, self%config, code)
+
+   end subroutine run
+
    pure subroutine resolve_config(config, n)
    !! Substitute the default values of the optional (nonpositive) parameters of a
-   !! configuration. The arc tolerances default to `0.5*sqrt(ans?e)`.
+   !! configuration.
 
       type(nf_config), intent(inout) :: config
          !! Configuration.
       integer, intent(in) :: n
          !! Problem dimension, on which the default `hmin` depends.
 
-      ! Default arc tolerances
-      if (config%arcre <= zero) config%arcre = sqrt(config%ansre)/2
-      if (config%arcae <= zero) config%arcae = sqrt(config%ansae)/2
+      call resolve_pc_config(config)
 
       ! Set optimal step size estimation parameters
       ! 'z[k]' denote the Newton iterates along the flow normal to the Davidenko flow
       ! and 'y' their limit
+      call resolve_step_bounds(config%sspar, n, bmax=3.0_dp)
 
       associate (sspar => config%sspar)
          ! Ideal contraction factor: ||z[2] - z[1]|| / ||z[1] - z[0]||
@@ -320,351 +287,67 @@ contains
          if (sspar%rideal <= zero) sspar%rideal = 0.01_dp
          ! Ideal distance factor: ||z[1] - y|| / ||z[0] - y||
          if (sspar%dideal <= zero) sspar%dideal = 0.5_dp
-         ! Minimum step size 'hmin'
-         if (sspar%hmin <= zero) sspar%hmin = (sqrt(real(n + 1, dp)) + 4.0_dp)*eps64
-         ! Maximum step size 'hmax'
-         if (sspar%hmax <= zero) sspar%hmax = one
-         ! Minimum step size reduction factor 'bmin'
-         if (sspar%bmin <= zero) sspar%bmin = 0.1_dp
-         ! Maximum step size expansion factor 'bmax'
-         if (sspar%bmax <= zero) sspar%bmax = 3.0_dp
          ! Assumed operating order 'p'
          if (sspar%p <= zero) sspar%p = 2.0_dp
       end associate
 
    end subroutine resolve_config
 
-   subroutine fixpnf(state, callbacks, config, code)
-   !! This subroutine finds a fixed point or zero of the N-dimensional vector function
-   !! \( F(x) \), or tracks a zero curve of a general homotopy map \( \rho(a,\lambda,x) \).
-   !!
-   !! For the fixed-point problem, \( F(x) \) is assumed to be a \(C^2\) map of some ball
-   !! into itself. The equation \( x = F(x) \) is solved by following the zero curve of
-   !! the homotopy map
-   !!
-   !! $$ \rho_a(\lambda, x) = \lambda (x - F(x)) + (1 - \lambda) (x - a) $$
-   !!
-   !! starting from \( \lambda=0, x=a \). The curve is parameterized by arc length \(s\),
-   !! and is followed by solving the ordinary differential equation \( d \rho/ d s = 0 \)
-   !! for \( y(s) = (\lambda(s), x(s)) \) using a Hermite cubic predictor and a corrector
-   !! which returns to the zero curve along the flow normal to the Davidenko flow (which
-   !! consists of the integral curves of \( d \rho/ d s \)).
-   !!
-   !! For the zero-finding problem, \( F(x) \) is assumed to be a \(C^2\) map such that
-   !! for some \(r > 0\),  \(x F(x) \ge 0\) whenever \( ||x|| = r \). The equation
-   !! \( F(x) = 0 \) is solved by following the zero curve of the homotopy map
-   !!
-   !! $$ \rho_a(\lambda, x) = \lambda F(x) + (1 - \lambda) (x - a) $$
-   !!
-   !! emanating from \( \lambda = 0 \), \(x = a \). Parameter \(a\)  must be an interior
-   !! point of the above mentioned balls.
-   !!
-   !! For the curve tracking problem, \( \rho(a,\lambda,x) \) is assumed to be a \(C^2\)
-   !! map from \( E^m \times [0,1) \times E^n \) into \( E^n \), which for almost all
-   !! parameter vectors \( a \) in some nonempty open subset of \( E^m \) satisfies
-   !!
-   !!  $$\operatorname{rank} \left[ \frac{\partial \rho(a,\lambda,x)}{\partial \lambda}, \frac{\partial \rho(a,\lambda,x)}{\partial x} \right] = N$$
-   !!
-   !! for all points \( (\lambda,x) \) such that \( \rho(a,\lambda,x)=0 \). It is further
-   !! assumed that
-   !!
-   !! $$\operatorname{rank} \left[ \frac{\partial \rho(a,0,x_0)}{\partial x} \right] = N $$
-   !!
-   !! With \(a\) fixed, the zero curve of \( \rho(a,\lambda,x) \) emanating from
-   !! \( \lambda=0 \), \( x=x_0 \) is tracked until \( \lambda=1 \) by solving the
-   !! ordinary differential equation \( d\rho(a,\lambda(s),x(s))/ds = 0 \) for
-   !! \( y(s) = (\lambda(s), x(s)) \), where \(s\) is the arc length along the zero curve.
-   !! Also the homotopy map \( \rho(a,\lambda,x) \) is assumed to be constructed such that
-   !! \( d\lambda(0) / ds > 0 \).
-   !!
-   !! For the fixed point and zero finding problems, the user must supply a subroutine
-   !! `f(x,v)` which evaluates \(F(x)\) at \(x\) and returns the vector \(F(x)\) in `v`,
-   !! and, optionally, a subroutine `fjac(x,jac)` which returns in `jac` the full
-   !! \( N \times N \) Jacobian matrix of \(F(x)\) evaluated at \(x\). If `fjac` is not
-   !! supplied, the Jacobian is approximated by forward finite differences.
-   !!
-   !! For the curve tracking problem, the user must supply a subroutine `rho(a,lambda,x,v)`
-   !! which evaluates the homotopy map \(\rho\) at \( (a,\lambda,x) \) and returns the
-   !! corresponding vector in `v`, and, optionally, a subroutine `rhojac(a,lambda,x,jac)` which
-   !! returns in `jac` the full \( N \times (N+1) \) Jacobian matrix
-   !! \( [\partial \rho/\partial \lambda, \partial \rho/\partial x] \) evaluated
-   !! at \( (a,\lambda,x) \). If `rhojac` is not supplied, the Jacobian is approximated by
-   !! forward finite differences.
+   subroutine nf_state_take_step(self, callbacks, config)
+   !! Take one step along the zero curve with [[stepnf]].
 
-      type(nf_state), intent(inout) :: state
-         !! State for [[fixpnf]], set to the start conditions by [[nf_state_reset]]. On a restart
-         !! (after `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`), the state left by
-         !! the previous call. `state%limit` is the number of steps allowed in this call.
+      class(nf_state), intent(inout) :: self
+         !! State object.
       type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied function and Jacobian evaluation subroutines.
-      type(nf_config), intent(inout) :: config
-         !! Configuration parameters for the solver, with defaults already substituted (see
-         !! [[resolve_config]]). The tolerances are increased on output if `code` is
-         !! `HOMPACK_TOL_INCREASED`.
-      integer, intent(out) :: code
-         !! Status flag:
-         !!
-         !! * `HOMPACK_SUCCESS` : normal return.
-         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; tolerances
-         !!   have been increased and the routine may be called again.
-         !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
-         !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
-         !! * `HOMPACK_LOST_CURVE` : tracking algorithm lost the zero curve and is not
-         !!   making progress; the tolerances `arc?e` and `ans?e` were too lenient. Retry with
-         !!   smaller tolerances.
-         !! * `HOMPACK_NEWTON_FAILED` : normal flow Newton iteration failed to converge;
-         !!   tolerances `ans?e` may be too stringent.
-         !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
-         !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not
-         !!   be avoided by reducing the step size.
-         !! * `HOMPACK_STOPPED` : the `monitor` callback returned a nonzero flag; the solve
-         !!   was stopped at the current point, and cannot be restarted.
-         !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument;
-         !!   this indicates a bug in the library.
+         !! User-supplied callbacks.
+      class(pc_config), intent(in) :: config
+         !! Configuration, from which the tolerances of the step are taken.
 
-      integer :: iter, n
-      logical :: stop_requested
+      ! Set different error tolerance if the trajectory y(s) has any high curvature
+      ! components
+      self%relerr = config%arcre
+      self%abserr = config%arcae
+      if (any(abs(self%yp - self%ypold) > self%cursw*self%hold)) then
+         self%relerr = config%ansre
+         self%abserr = config%ansae
+      end if
 
-      n = state%n
+      call stepnf(self, callbacks, self%sspar)
 
-      ! Main loop
-      do iter = 1, state%limit
+   end subroutine nf_state_take_step
 
-         ! Tracking algorithm lost the zero curve
-         if (state%y(1) < zero) then
-            code = HOMPACK_LOST_CURVE
-            return
-         end if
+   subroutine nf_state_correct(self, callbacks, z, dz)
+   !! Compute the Newton step at `z`, used to find the point at \(\lambda=1\).
 
-         ! Set different error tolerance if the trajectory y(s) has any high curvature
-         ! components
-         state%curtol = config%cursw*state%hold
-         state%relerr = config%arcre
-         state%abserr = config%arcae
-         if (any(abs(state%yp - state%ypold) > state%curtol)) then
-            state%relerr = config%ansre
-            state%abserr = config%ansae
-         end if
+      class(nf_state), intent(inout) :: self
+         !! State object.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
+      real(dp), intent(in), contiguous :: z(:)
+         !! Current estimate. `Shape: (n+1)`.
+      real(dp), intent(out), contiguous :: dz(:)
+         !! Newton step. `Shape: (n+1)`.
 
-         ! Take a step along the curve
-         call stepnf(state, callbacks, config%sspar)
+      associate (ws => self%workspace)
 
-         ! Check if the step failed
-         if (state%status /= HOMPACK_NONE) then
-            code = state%status
-            return
-         end if
+         call tangnf(callbacks, self%problem_type, self%n, z, ws%wp, self%ypold, self%a, &
+                     self%nfe, self%status, ws%qr, ws%alpha, dz, ws%pivot)
 
-         ! No step was taken, because the step size or the error tolerances were too small
-         if (state%crash) then
-            ! Return code for error tolerance too small
-            code = HOMPACK_TOL_INCREASED
-            ! Change error tolerances
-            if (config%arcre < state%relerr) config%arcre = state%relerr
-            if (config%ansre < state%relerr) config%ansre = state%relerr
-            if (config%arcae < state%abserr) config%arcae = state%abserr
-            if (config%ansae < state%abserr) config%ansae = state%abserr
-            ! Change limit on number of iterations
-            state%limit = state%limit - iter
-            return
-         end if
-
-         ! Report the new point on the curve to the user, if requested
-         call state%report_step(callbacks, stop_requested)
-         ! The user asked to stop; the current point is returned as is
-         if (stop_requested) then
-            code = HOMPACK_STOPPED
-            return
-         end if
-
-         ! Use Hermite cubic interpolation and Newton iteration to get the answer at lambda=1
-         if (state%y(1) >= one) then
-
-            associate (ws => state%workspace)
-
-               ! Save 'yold' for arc length calculation later
-               ws%z0 = state%yold
-               call rootnf(state, callbacks, config%ansre, config%ansae)
-               code = HOMPACK_SUCCESS
-
-               ! Set error flag if 'rootnf' could not get the point on the zero curve at
-               ! lambda=1
-               if (state%status /= HOMPACK_NONE) code = state%status
-
-               ! Calculate final arc length
-               ws%w = state%y - ws%z0
-               state%s = state%s - state%hold + norm2(ws%w)
-               return
-
-            end associate
-
-         end if
-
-      end do
-
-      ! Lambda has not reached 1 in 'state%limit' steps
-      state%limit = 0
-      code = HOMPACK_ITER_LIMIT
-
-   end subroutine fixpnf
-
-   subroutine rootnf(state, callbacks, relerr, abserr)
-   !! This subroutine finds the point `ybar = (1, xbar)` on the zero curve of the homotopy
-   !! map. It starts with two points `yold = (lambdaold, xold)` and `y = (lambda, x)` such
-   !! that `lambdaold < 1 <= lambda` , and alternates between secant estimates of `ybar`
-   !! and Newton iteration until convergence.
-
-      use hompack_core, only: root, root_state, qofs
-
-      type(nf_state), intent(inout) :: state
-         !! State variables for [[fixpnf]].
-      type(xf_callbacks) :: callbacks
-         !! User-supplied function and Jacobian evaluation subroutines.
-      real(dp), intent(in) :: relerr
-         !! Relative convergence tolerance.
-         !! Iteration is considered converged when `|y(1) - 1| <= relerr + abserr` and the
-         !! Newton correction satisfies `||z|| <= relerr*||x|| + abserr`.
-      real(dp), intent(in) :: abserr
-         !! Absolute convergence tolerance.
-         !! Used together with `relerr` in the convergence criteria.
-
-      real(dp) :: dels, qsout, aerr, rerr, sa, sb, sout
-      integer :: judy, jw, limit, np1, iflag_root
-      logical :: bracket
-      type(root_state) :: state_root
-
-      rerr = max(relerr, eps64)
-      aerr = max(abserr, zero)
-      np1 = state%n + 1
-      state%status = HOMPACK_NONE
-
-      ! The limit on the number of iterations allowed may be changed by changing the
-      ! following parameter statement
-      limit = 2*(int(abs(log10(aerr + rerr))) + 1)
-
-      associate (ws => state%workspace)
-
-         ws%tz = state%y - state%yold
-         dels = norm2(ws%tz)
-
-         ! Using two points and tangents on the homotopy zero curve, construct the Hermite
-         ! cubic interpolant q(s). Then use 'root' to find the 's' corresponding to
-         ! 'lambda=1'. The two points on the zero curve are always chosen to bracket
-         ! 'lambda=1', with the bracketing interval always being [0, dels].
-         sa = zero
-         sb = dels
-         iflag_root = 1 ! forces initialization of 'root'
-         do
-            call root(sout, qsout, sa, sb, rerr, aerr, iflag_root, state_root)
-            if (iflag_root > 0) exit
-            qsout = qofs(state%yold(1), state%ypold(1), state%y(1), state%yp(1), dels, sout) - one
-         end do
-
-         ! If lambda=1 were bracketed, root cannot fail
-         if (iflag_root > 2) then
-            state%status = HOMPACK_NEWTON_FAILED
-            return
-         end if
-
-         ! Calculate 'q(sa)' as the initial point for a Newton iteration
-         do jw = 1, np1
-            ws%w(jw) = qofs(state%yold(jw), state%ypold(jw), state%y(jw), state%yp(jw), dels, sa)
-         end do
-
-         ! Tangent information 'yp' is no longer needed. Hereafter, 'yp' represents the most
-         ! recent point which is on the opposite side of the hyperplane 'lambda=1' from 'y'
-
-         ! Prepare for main loop
-         state%yp = state%yold
-
-         ! Initialize bracket to indicate that the points 'y' and 'yold' bracket 'lambda=1',
-         ! thus 'yold = yp'
-         bracket = .true.
-
-         ! Main loop
-         do judy = 1, limit
-
-            ! Calculate Newton step at current estimate 'w'
-            call tangnf(callbacks, state%problem_type, &
-                        state%n, ws%w, ws%wp, state%ypold, state%a, state%nfe, state%status, &
-                        ws%qr, ws%alpha, ws%tz, ws%pivot)
-            if (state%status /= HOMPACK_NONE) return
-
-            ! Next point = current point + Newton step
-            ws%w = ws%w + ws%tz
-
-            ! Check for convergence
-            if ((abs(ws%w(1) - one) <= rerr + aerr) .and. &
-                (norm2(ws%tz) <= rerr*norm2(ws%w(2:np1)) + aerr)) then
-               state%y = ws%w
-               return
-            end if
-
-            ! Prepare for next iteration
-            if (abs(ws%w(1) - one) <= rerr + aerr) then
-               state%ypold = ws%wp
-               cycle
-            end if
-
-            ! Update 'y' and 'yold'
-            state%yold = state%y
-            state%y = ws%w
-
-            ! Update 'yp' such that 'yp' is the most recent point opposite of 'lambda=1'
-            ! from 'y'. Set bracket=.true. iff 'y' and 'yold' bracket 'lambda=1' so that
-            ! yp = yold .
-            if ((state%y(1) - one)*(state%yold(1) - one) > 0) then
-               bracket = .false.
-            else
-               bracket = .true.
-               state%yp = state%yold
-            end if
-
-            ! Compute dels=||y-yp||
-            ws%tz = state%y - state%yp
-            dels = norm2(ws%tz)
-
-            ! Compute tz for the linear predictor w = y + tz, where tz = sa*(yold-y).
-            sa = (one - state%y(1))/(state%yold(1) - state%y(1))
-            ws%tz = sa*(state%yold - state%y)
-
-            ! To insure stability, the linear prediction must be no farther from y than
-            ! yp is. This is guaranteed if bracket=true. If linear prediction is too far
-            ! away, use bracketing points to compute linear prediction.
-            if (.not. bracket) then
-               if (norm2(ws%tz) > dels) then
-                  ! Compute tz = sa*(yp-y)
-                  sa = (one - state%y(1))/(state%yp(1) - state%y(1))
-                  ws%tz = sa*(state%yp - state%y)
-               end if
-            end if
-
-            ! Compute estimate w = y + tz  and save old tangent vector.
-            ws%w = ws%w + ws%tz
-            state%ypold = ws%wp
-
-         end do
-
-         ! The alternating secant estimation and Newton iteration has not converged in
-         ! 'limit' iterations
-         state%status = HOMPACK_NEWTON_FAILED
+         ! The tangent at 'z' orients the next one
+         if (self%status == HOMPACK_NONE) self%ypold = ws%wp
 
       end associate
 
-   end subroutine rootnf
+   end subroutine nf_state_correct
 
    subroutine stepnf(state, callbacks, sspar)
    !! This subroutine takes one step along the zero curve of the homotopy map using a
    !! predictor-corrector algorithm. The predictor uses a Hermite cubic interpolant, and
    !! the corrector returns to the zero curve along the flow normal to the Davidenko flow.
    !! [[stepnf]] also estimates a step size `h` for the next step along the zero curve.
-   !! Normally, [[stepnf]] is used indirectly through [[fixpnf]], and should be called
-   !! directly only if it is necessary to modify the stepping algorithm's parameters.
-
-      use hompack_core, only: qofs
 
       type(nf_state), intent(inout) :: state
-         !! State variables for [[fixpnf]].
+         !! State variables of the solver.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       type(sspar_t), intent(in) :: sspar
@@ -1073,29 +756,5 @@ contains
       stat = 0
 
    end subroutine nf_state_alloc
-
-   pure subroutine nf_state_reset(self, problem_type, x0, a)
-   !! Reset the scalar and vector fields of [[nf_state]] to the start conditions of a new
-   !! solve. The arrays must have been allocated with `alloc`.
-
-      class(nf_state), intent(inout) :: self
-         !! State object.
-      integer, intent(in) :: problem_type
-         !! Problem type.
-      real(dp), intent(in) :: x0(:)
-         !! Initial point at \(\lambda=0\), of size `self%n`.
-      real(dp), intent(in), optional :: a(:)
-         !! Parameter vector of the homotopy, for curve-tracking problems.
-
-      call self%reset_curve(problem_type, x0, a)
-      self%abserr = zero
-      self%relerr = zero
-      self%curtol = zero
-      self%h = 0.1_dp
-      self%hold = one
-      self%start = .true.
-      self%crash = .false.
-
-   end subroutine nf_state_reset
 
 end module hompack_nf
