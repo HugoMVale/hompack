@@ -288,4 +288,25 @@ contains
       ierr = 0
    end subroutine lost_curve_rhojac
 
+   subroutine constant_rhojac(n, dima, a, lambda, x, jac, ierr, data)
+   !! Return `[0, I]`, which is not the Jacobian of [[newton_failure_rho]]: the augmented
+   !! matrix is regular, but no correction reduces the residual.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: k
+
+      jac = zero
+      do k = 1, n
+         jac(k, k + 1) = one
+      end do
+      ierr = 0
+   end subroutine constant_rhojac
+
 end module test_callbacks

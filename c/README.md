@@ -1,15 +1,15 @@
 # C interface
 
 The public header is [`include/hompack/hompack.h`](include/hompack/hompack.h).
-The currently supported interfaces are the object interfaces of the normal-flow (`nf`) and
-ordinary differential equation (`df`) solvers.
+The currently supported interfaces are the object interfaces of the normal-flow (`nf`),
+ordinary differential equation (`df`) and augmented Jacobian matrix (`qf`) solvers.
 It is designed to be used directly from C or C++, and as the base of bindings for other
 languages through their C foreign-function interface (for example, Python's `ctypes`).
 
 Status codes (`hompack_status_code`), callback types (`hompack_f_fn`, ...) and the result
 structure (`hompack_result`) are shared by all solvers; the handle, the configuration and the
-functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`). The text below
-uses `nf`; unless noted otherwise, it applies to `df` with the names changed.
+functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`, `hompack_qf_*`). The
+text below uses `nf`; unless noted otherwise, it applies to `df` and `qf` with the names changed.
 
 Complete programs are in [`example/nf_zero_find.c`](example/nf_zero_find.c) (zero finding
 with `nf`) and [`example/df_curve_track.c`](example/df_curve_track.c) (curve tracking with
@@ -117,6 +117,10 @@ tolerances increased by the solver.
 Populate a `hompack_nf_config` with `hompack_nf_config_defaults` and change only the fields
 of interest. A zero-initialized configuration is rejected, because its tolerances and
 `max_steps` are zero. Passing `NULL` selects the defaults.
+
+`hompack_qf_config` has the same fields as `hompack_nf_config`; the default of `bmax` differs.
+The `qf` solver updates an approximation of the Jacobian instead of evaluating it at every
+step, so it suits problems whose Jacobian is expensive; `nfe` counts Jacobian evaluations.
 
 `hompack_df_config` has three fields: `anstol`, the tolerance of the solution; `arctol`, the
 tolerance while following the curve (nonpositive: chosen from `anstol`); and `max_steps`.

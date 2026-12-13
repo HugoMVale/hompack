@@ -18,6 +18,8 @@ module test_problems
    public :: blend_rho
    public :: blend_rhojac
    public :: blend_rhoa
+   public :: watson_f
+   public :: watson_fjac
 
    real(dp), parameter, public :: fixed_point_solution = 0.5_dp
    real(dp), parameter, public :: blend_target = 30.0_dp
@@ -250,5 +252,37 @@ contains
       a = x + lambda*(x - 0.5_dp*sin(x) - blend_target)/(one - lambda)
       ierr = 0
    end subroutine blend_rhoa
+
+   subroutine watson_f(n, x, v, ierr, data)
+   !! Evaluate Watson's fixed-point map, whose zero curve is long and has many turns.
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: i
+
+      do i = 1, n
+         v(i) = exp(cos(i*sum(x)))
+      end do
+      ierr = 0
+   end subroutine watson_f
+
+   subroutine watson_fjac(n, x, jac, ierr, data)
+   !! Evaluate the Jacobian of [[watson_f]].
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: i
+
+      do i = 1, n
+         jac(i, :) = -i*sin(i*sum(x))*exp(cos(i*sum(x)))
+      end do
+      ierr = 0
+   end subroutine watson_fjac
 
 end module test_problems

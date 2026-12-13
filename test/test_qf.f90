@@ -5,7 +5,7 @@ program test_qf
 !! finite-difference Jacobians) is tested with the normal-flow solver, in `test_nf`.
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
-   use iso_c_binding, only: c_int, c_loc, c_null_ptr, c_ptr
+   use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, eps64
    use hompack_qf
    use test_assertions
@@ -33,59 +33,6 @@ program test_qf
    write (*, "(a)") "All qf object-interface tests passed."
 
 contains
-
-   subroutine watson_f(n, x, v, ierr, data)
-   !! Evaluate Watson's fixed-point map, whose zero curve is long and has many turns.
-      integer, intent(in) :: n
-      real(dp), intent(in) :: x(n)
-      real(dp), intent(out) :: v(n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      integer :: i
-
-      do i = 1, n
-         v(i) = exp(cos(i*sum(x)))
-      end do
-      ierr = 0
-   end subroutine watson_f
-
-   subroutine watson_fjac(n, x, jac, ierr, data)
-   !! Evaluate the Jacobian of [[watson_f]].
-      integer, intent(in) :: n
-      real(dp), intent(in) :: x(n)
-      real(dp), intent(out) :: jac(n, n)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      integer :: i
-
-      do i = 1, n
-         jac(i, :) = -i*sin(i*sum(x))*exp(cos(i*sum(x)))
-      end do
-      ierr = 0
-   end subroutine watson_fjac
-
-   subroutine constant_rhojac(n, dima, a, lambda, x, jac, ierr, data)
-   !! Return `[0, I]`, which is not the Jacobian of [[newton_failure_rho]]: the augmented
-   !! matrix is regular, but no correction reduces the residual.
-      integer, intent(in) :: n
-      integer, intent(in) :: dima
-      real(dp), intent(in) :: a(dima)
-      real(dp), intent(in) :: lambda
-      real(dp), intent(in) :: x(n)
-      real(dp), intent(out) :: jac(n, n + 1)
-      integer, intent(out) :: ierr
-      type(c_ptr), value :: data
-
-      integer :: k
-
-      jac = zero
-      do k = 1, n
-         jac(k, k + 1) = one
-      end do
-      ierr = 0
-   end subroutine constant_rhojac
 
    subroutine test_zero_find()
       !! Verify zero finding with Brown's multidimensional function.

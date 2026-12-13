@@ -142,6 +142,7 @@ hompack_source = files(
   'src/hompack_qf.f90',
   'src/hompack_nf_capi.f90',
   'src/hompack_df_capi.f90',
+  'src/hompack_qf_capi.f90',
 #  'src/hompack_ns.f',
 #  'src/hompack_ds.f',
 #  'src/hompack_qs.f',
@@ -204,7 +205,7 @@ endif
 
 # Tests
 if get_option('build_tests')
-  foreach method : ['df', 'nf']
+  foreach method : ['df', 'nf', 'qf']
     test(
       'test_@0@_capi.c'.format(method),
       executable(

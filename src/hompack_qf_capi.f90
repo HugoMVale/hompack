@@ -1,0 +1,305 @@
+module hompack_qf_capi
+!! C bindings for the [[hompack_qf]] object interface. Everything that does not depend on
+!! the method is in [[hompack_capi]].
+
+   use iso_c_binding, only: c_associated, c_double, c_f_pointer, c_funptr, c_int, c_ptr
+   use hompack_capi, only: capi_context, create_handle, destroy_handle, get_context, &
+                           prepare_f_init, prepare_rho_init, solve_handle, restart_handle, &
+                           message_handle, store_status
+   use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_INPUT_ERROR, &
+                           HOMPACK_SUCCESS, hompack_status, xf_callbacks
+   use hompack_qf, only: qf_config, qf_solver
+   implicit none
+   private
+
+   public :: hompack_qf_create
+   public :: hompack_qf_destroy
+   public :: hompack_qf_config_defaults
+   public :: hompack_qf_init_f
+   public :: hompack_qf_init_rho
+   public :: hompack_qf_solve
+   public :: hompack_qf_restart
+   public :: hompack_qf_get_config
+   public :: hompack_qf_message
+
+   type, bind(C) :: qf_config_c
+   !! Mirror of `hompack_qf_config`.
+      real(c_double) :: arcre
+         !! Relative error tolerance used while tracking the curve.
+      real(c_double) :: arcae
+         !! Absolute error tolerance used while tracking the curve.
+      real(c_double) :: ansre
+         !! Relative error tolerance for the final solution.
+      real(c_double) :: ansae
+         !! Absolute error tolerance for the final solution.
+      real(c_double) :: hmin
+         !! Minimum step size.
+      real(c_double) :: hmax
+         !! Maximum step size.
+      real(c_double) :: bmin
+         !! Minimum step-size reduction factor.
+      real(c_double) :: bmax
+         !! Maximum step-size expansion factor.
+      integer(c_int) :: max_steps
+         !! Maximum number of steps allowed in the main loop.
+   end type qf_config_c
+
+contains
+
+   function hompack_qf_create() result(handle) bind(C)
+   !! Create an uninitialized solver object. It must be released with [[hompack_qf_destroy]].
+
+      type(c_ptr) :: handle
+         !! Opaque solver handle, or null if the allocation fails.
+
+      type(qf_solver) :: solver
+
+      handle = create_handle("hompack_qf", solver)
+
+   end function hompack_qf_create
+
+   subroutine hompack_qf_destroy(handle) bind(C)
+   !! Release a solver object and all its state.
+
+      type(c_ptr), value :: handle
+         !! Solver handle. A null handle is ignored.
+
+      call destroy_handle(handle)
+
+   end subroutine hompack_qf_destroy
+
+   subroutine hompack_qf_config_defaults(config_ptr) bind(C)
+   !! Populate a C configuration with the default values.
+
+      type(c_ptr), value :: config_ptr
+         !! Pointer to a `hompack_qf_config`. A null pointer is ignored.
+
+      type(qf_config) :: config
+
+      if (.not. c_associated(config_ptr)) return
+      call config_to_c(config, config_ptr)
+
+   end subroutine hompack_qf_config_defaults
+
+   function hompack_qf_init_f(handle, problem_type, n, f, fjac, monitor, data, config_ptr) &
+      result(code) bind(C)
+   !! Initialize or reinitialize a solver for a fixed-point or zero-finding problem.
+   !! A failed call leaves the solver uninitialized.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]].
+      integer(c_int), value :: problem_type
+         !! `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+      integer(c_int), value :: n
+         !! Problem dimension, at least 1.
+      type(c_funptr), value :: f
+         !! C function of type `hompack_f_fn`.
+      type(c_funptr), value :: fjac
+         !! C function of type `hompack_fjac_fn`, or null to use finite differences.
+      type(c_funptr), value :: monitor
+         !! C function of type `hompack_monitor_fn`, or null.
+      type(c_ptr), value :: data
+         !! User data forwarded unchanged to every callback.
+      type(c_ptr), value :: config_ptr
+         !! Pointer to a `hompack_qf_config`, or null to use the defaults.
+      integer(c_int) :: code
+         !! Status code.
+
+      type(capi_context), pointer :: context
+      type(xf_callbacks) :: callbacks
+
+      code = HOMPACK_INPUT_ERROR
+      if (.not. prepare_f_init(handle, problem_type, f, fjac, monitor, data, context, &
+                               callbacks)) return
+      code = finish_init(context, callbacks, int(problem_type), int(n), int(n), config_ptr)
+
+   end function hompack_qf_init_f
+
+   function hompack_qf_init_rho(handle, n, dima, rho, rhojac, monitor, data, config_ptr) &
+      result(code) bind(C)
+   !! Initialize or reinitialize a solver for tracking the zero curve of a homotopy
+   !! map. A failed call leaves the solver uninitialized.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]].
+      integer(c_int), value :: n
+         !! Problem dimension, at least 1.
+      integer(c_int), value :: dima
+         !! Dimension of the parameter vector `a`, at least 1.
+      type(c_funptr), value :: rho
+         !! C function of type `hompack_rho_fn`.
+      type(c_funptr), value :: rhojac
+         !! C function of type `hompack_rhojac_fn`, or null to use finite differences.
+      type(c_funptr), value :: monitor
+         !! C function of type `hompack_monitor_fn`, or null.
+      type(c_ptr), value :: data
+         !! User data forwarded unchanged to every callback.
+      type(c_ptr), value :: config_ptr
+         !! Pointer to a `hompack_qf_config`, or null to use the defaults.
+      integer(c_int) :: code
+         !! Status code.
+
+      type(capi_context), pointer :: context
+      type(xf_callbacks) :: callbacks
+
+      code = HOMPACK_INPUT_ERROR
+      if (.not. prepare_rho_init(handle, rho, rhojac, monitor, data, context, callbacks)) return
+      code = finish_init(context, callbacks, HOMPACK_PROBLEM_CURVE_TRACK, int(n), int(dima), &
+                         config_ptr)
+
+   end function hompack_qf_init_rho
+
+   function hompack_qf_solve(handle, x0_ptr, a_ptr, x_ptr, result_ptr) result(code) bind(C)
+   !! Solve an initialized problem from the supplied initial point. It can be called
+   !! only once after each initialization.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]].
+      type(c_ptr), value :: x0_ptr
+         !! Pointer to the initial point, `n` values.
+      type(c_ptr), value :: a_ptr
+         !! Pointer to the parameter vector `a`, `dima` values, for curve tracking; null
+         !! otherwise.
+      type(c_ptr), value :: x_ptr
+         !! Pointer to the solution, `n` values. Left untouched on an input error.
+      type(c_ptr), value :: result_ptr
+         !! Pointer to a `hompack_result`, or null.
+      integer(c_int) :: code
+         !! Status code.
+
+      code = solve_handle(handle, x0_ptr, a_ptr, x_ptr, result_ptr)
+
+   end function hompack_qf_solve
+
+   function hompack_qf_restart(handle, x_ptr, result_ptr) result(code) bind(C)
+   !! Continue a solve that ended with `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]].
+      type(c_ptr), value :: x_ptr
+         !! Pointer to the solution, `n` values. Left untouched on an input error.
+      type(c_ptr), value :: result_ptr
+         !! Pointer to a `hompack_result`, or null.
+      integer(c_int) :: code
+         !! Status code.
+
+      code = restart_handle(handle, x_ptr, result_ptr)
+
+   end function hompack_qf_restart
+
+   function hompack_qf_get_config(handle, config_ptr) result(code) bind(C)
+   !! Copy the configuration currently in effect. It does not change the status message of
+   !! the solver.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]].
+      type(c_ptr), value :: config_ptr
+         !! Pointer to a `hompack_qf_config`.
+      integer(c_int) :: code
+         !! `HOMPACK_SUCCESS`, or `HOMPACK_INPUT_ERROR` if an argument is null or the
+         !! solver is not initialized.
+
+      type(capi_context), pointer :: context
+
+      code = HOMPACK_INPUT_ERROR
+      if (.not. get_context(handle, context)) return
+      if (.not. c_associated(config_ptr)) return
+      if (.not. context%solver%initialized) return
+
+      select type (solver => context%solver)
+      type is (qf_solver)
+         call config_to_c(solver%config, config_ptr)
+         code = HOMPACK_SUCCESS
+      end select
+
+   end function hompack_qf_get_config
+
+   function hompack_qf_message(handle) result(message) bind(C)
+   !! Return the message of the most recent operation on a solver.
+
+      type(c_ptr), value :: handle
+         !! Solver handle returned by [[hompack_qf_create]]. May be null.
+      type(c_ptr) :: message
+         !! Pointer to a NUL-terminated string owned by the solver, or to a static message
+         !! if `handle` is null.
+
+      message = message_handle(handle)
+
+   end function hompack_qf_message
+
+   ! --------------------------------------------------------------------------------------
+   ! Helpers
+   ! --------------------------------------------------------------------------------------
+
+   integer(c_int) function finish_init(context, callbacks, problem_type, n, dima, config_ptr) &
+      result(code)
+   !! Initialize the Fortran solver and store the resulting status.
+
+      type(capi_context), intent(inout) :: context
+         !! Solver context.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! Fortran callbacks of the solver.
+      integer, intent(in) :: problem_type
+         !! Problem type.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: dima
+         !! Dimension of the parameter vector `a`.
+      type(c_ptr), intent(in) :: config_ptr
+         !! Pointer to a `hompack_qf_config`, or null to use the defaults.
+
+      type(qf_config) :: config
+      type(hompack_status) :: status
+
+      if (c_associated(config_ptr)) call config_from_c(config_ptr, config)
+
+      code = HOMPACK_INPUT_ERROR
+      select type (solver => context%solver)
+      type is (qf_solver)
+         status = solver%initialize(problem_type, callbacks, n, dima=dima, config=config)
+         code = store_status(context, status)
+      end select
+
+   end function finish_init
+
+   subroutine config_from_c(config_ptr, config)
+   !! Convert a C configuration into a Fortran [[qf_config]].
+
+      type(c_ptr), intent(in) :: config_ptr
+         !! Pointer to a `hompack_qf_config`.
+      type(qf_config), intent(out) :: config
+         !! Fortran configuration.
+
+      type(qf_config_c), pointer :: c
+
+      call c_f_pointer(config_ptr, c)
+      config%arcre = c%arcre
+      config%arcae = c%arcae
+      config%ansre = c%ansre
+      config%ansae = c%ansae
+      config%sspar%hmin = c%hmin
+      config%sspar%hmax = c%hmax
+      config%sspar%bmin = c%bmin
+      config%sspar%bmax = c%bmax
+      config%max_steps = int(c%max_steps)
+
+   end subroutine config_from_c
+
+   subroutine config_to_c(config, config_ptr)
+   !! Copy a Fortran [[qf_config]] into a C configuration.
+
+      type(qf_config), intent(in) :: config
+         !! Fortran configuration.
+      type(c_ptr), intent(in) :: config_ptr
+         !! Pointer to a `hompack_qf_config`.
+
+      type(qf_config_c), pointer :: c
+
+      call c_f_pointer(config_ptr, c)
+      c = qf_config_c(arcre=config%arcre, arcae=config%arcae, ansre=config%ansre, &
+                      ansae=config%ansae, hmin=config%sspar%hmin, &
+                      hmax=config%sspar%hmax, bmin=config%sspar%bmin, &
+                      bmax=config%sspar%bmax, max_steps=int(config%max_steps, c_int))
+   end subroutine config_to_c
+
+end module hompack_qf_capi

@@ -638,4 +638,205 @@ HOMPACK_EXTERN int hompack_df_get_config(
 HOMPACK_EXTERN const char* hompack_df_message(
     const hompack_df_solver* solver);
 
+/*
+ * Augmented Jacobian matrix (qf) solver
+ * -------------------------------------
+ *
+ * It corrects each predicted point with a quasi-Newton iteration, which updates a
+ * factorization of the Jacobian instead of evaluating it anew, so it suits problems whose
+ * Jacobian is expensive. It is used like the `nf` solver.
+ */
+
+/**
+ * @brief Opaque qf solver handle.
+ *
+ * Distinct handles are independent and can be used concurrently from different threads. A
+ * single handle must not be used by two threads at the same time.
+ */
+typedef struct hompack_qf_solver hompack_qf_solver;
+
+/**
+ * @brief Configuration for the qf solver.
+ *
+ * Populate it with hompack_qf_config_defaults() and change only the fields of interest. The
+ * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive; the
+ * values in effect can be read with hompack_qf_get_config() after initialization. The
+ * step-size parameters must satisfy `hmin <= hmax`, `bmin <= 1` and `bmax >= 1`.
+ */
+typedef struct hompack_qf_config {
+    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansre)`. */
+    double arcre;
+    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansae)`. */
+    double arcae;
+    /** Relative error tolerance for the final solution; must be positive. */
+    double ansre;
+    /** Absolute error tolerance for the final solution; must be nonnegative. */
+    double ansae;
+    /** Minimum step size; nonpositive: `(sqrt(n + 1) + 4)*epsilon`. */
+    double hmin;
+    /** Maximum step size; nonpositive: 1. */
+    double hmax;
+    /** Minimum step-size reduction factor; nonpositive: 0.1. */
+    double bmin;
+    /** Maximum step-size expansion factor; nonpositive: 7. */
+    double bmax;
+    /** Maximum number of tracking steps per solve, or per restart after
+     *  `HOMPACK_ITER_LIMIT`. A restart after `HOMPACK_TOL_INCREASED` continues with the
+     *  steps left by the interrupted call. */
+    int max_steps;
+} hompack_qf_config;
+
+/**
+ * @brief Create an uninitialized solver object.
+ *
+ * @return Opaque solver handle, or `NULL` when allocation fails. Release it with
+ * hompack_qf_destroy().
+ */
+HOMPACK_EXTERN hompack_qf_solver* hompack_qf_create(
+    void);
+
+/**
+ * @brief Release a solver object and all its state. A null pointer is allowed.
+ *
+ * @param solver `==>` Opaque solver handle.
+ */
+HOMPACK_EXTERN void hompack_qf_destroy(
+    hompack_qf_solver* solver);
+
+/**
+ * @brief Populate a configuration with the default values. A null pointer is allowed.
+ *
+ * @param config `<==` Configuration populated with default values.
+ */
+HOMPACK_EXTERN void hompack_qf_config_defaults(
+    hompack_qf_config* config);
+
+/**
+ * @brief Initialize or reinitialize a solver for a fixed-point or zero-finding problem.
+ *
+ * `f` is required. `fjac` is optional: if null, the Jacobian is approximated by forward
+ * finite differences (accuracy of about `sqrt(epsilon)`, at a cost of `n` extra evaluations
+ * of `f` per Jacobian). `monitor` is optional.
+ *
+ * The callbacks and `data` must stay valid until the solver is destroyed or reinitialized.
+ * A failed call leaves the solver uninitialized.
+ *
+ * @param solver       `<=>` Opaque solver handle.
+ * @param problem_type `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+ * @param n            `==>` Problem dimension, at least 1.
+ * @param f            `==>` Function callback.
+ * @param fjac         `==>` Optional Jacobian callback, or `NULL`.
+ * @param monitor      `==>` Optional progress monitor, or `NULL`.
+ * @param data         `==>` User data forwarded unchanged to every callback.
+ * @param config       `==>` Optional configuration, or `NULL` for the defaults.
+ *
+ * @return One of the `hompack_status_code` values.
+ */
+HOMPACK_EXTERN int hompack_qf_init_f(
+    hompack_qf_solver* solver,
+    int problem_type,
+    int n,
+    hompack_f_fn f,
+    hompack_fjac_fn fjac,
+    hompack_monitor_fn monitor,
+    void* data,
+    const hompack_qf_config* config);
+
+/**
+ * @brief Initialize or reinitialize a solver for tracking the zero curve of a homotopy.
+ *
+ * `rho` is required. `rhojac` is optional: if null, the Jacobian is approximated by forward
+ * finite differences (`n + 1` extra evaluations of `rho` per Jacobian). `monitor` is
+ * optional.
+ *
+ * The callbacks and `data` must stay valid until the solver is destroyed or reinitialized.
+ * A failed call leaves the solver uninitialized.
+ *
+ * @param solver  `<=>` Opaque solver handle.
+ * @param n       `==>` Problem dimension, at least 1.
+ * @param dima    `==>` Dimension of the parameter vector `a`, at least 1.
+ * @param rho     `==>` Homotopy callback.
+ * @param rhojac  `==>` Optional homotopy Jacobian callback, or `NULL`.
+ * @param monitor `==>` Optional progress monitor, or `NULL`.
+ * @param data    `==>` User data forwarded unchanged to every callback.
+ * @param config  `==>` Optional configuration, or `NULL` for the defaults.
+ *
+ * @return One of the `hompack_status_code` values.
+ */
+HOMPACK_EXTERN int hompack_qf_init_rho(
+    hompack_qf_solver* solver,
+    int n,
+    int dima,
+    hompack_rho_fn rho,
+    hompack_rhojac_fn rhojac,
+    hompack_monitor_fn monitor,
+    void* data,
+    const hompack_qf_config* config);
+
+/**
+ * @brief Solve an initialized problem. Can be called once after each initialization.
+ *
+ * Array sizes are not checked: `x0` and `x` must hold `n` values and, for curve tracking,
+ * `a` must hold `dima` values. `x` may alias `x0`. On an input error, `x` is left untouched.
+ *
+ * @param solver `<=>` Opaque solver handle.
+ * @param x0     `==>` Initial point: the starting point for fixed-point and zero-finding
+ *                     problems, or the solution at `lambda = 0` for curve tracking.
+ * @param a      `==>` Parameter vector for curve tracking; must be `NULL` otherwise.
+ * @param x      `<==` Final value of the independent variable.
+ * @param result `<==` Optional result metadata, or `NULL`. Zeroed on an input error.
+ *
+ * @return One of the `hompack_status_code` values.
+ */
+HOMPACK_EXTERN int hompack_qf_solve(
+    hompack_qf_solver* solver,
+    const double* x0,
+    const double* a,
+    double* x,
+    hompack_result* result);
+
+/**
+ * @brief Continue a solve that ended with `HOMPACK_TOL_INCREASED` or
+ * `HOMPACK_ITER_LIMIT`.
+ *
+ * @param solver `<=>` Opaque solver handle.
+ * @param x      `<==` Final value of the independent variable, `n` values.
+ * @param result `<==` Optional result metadata, or `NULL`. Zeroed on an input error.
+ *
+ * @return One of the `hompack_status_code` values.
+ */
+HOMPACK_EXTERN int hompack_qf_restart(
+    hompack_qf_solver* solver,
+    double* x,
+    hompack_result* result);
+
+/**
+ * @brief Copy the configuration currently in effect.
+ *
+ * After initialization, it reflects the defaults substituted for nonpositive inputs. After a
+ * solve or restart, it also reflects the tolerances increased by the solver
+ * (`HOMPACK_TOL_INCREASED`). Does not change the status message.
+ *
+ * @param solver `==>` Opaque solver handle.
+ * @param config `<==` Configuration in effect.
+ *
+ * @return `HOMPACK_SUCCESS`, or `HOMPACK_INPUT_ERROR` if `solver` or `config` is null
+ * or the solver is not initialized.
+ */
+HOMPACK_EXTERN int hompack_qf_get_config(
+    const hompack_qf_solver* solver,
+    hompack_qf_config* config);
+
+/**
+ * @brief Return the message of the most recent operation on a solver.
+ *
+ * The string is owned by the solver and is overwritten by the next create, init, solve or
+ * restart call on it; copy it to keep it. Queries do not change it.
+ *
+ * @param solver `==>` Opaque solver handle. A null handle returns a static message.
+ * @return NUL-terminated string; never null.
+ */
+HOMPACK_EXTERN const char* hompack_qf_message(
+    const hompack_qf_solver* solver);
+
 #endif
