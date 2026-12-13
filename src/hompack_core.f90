@@ -10,7 +10,7 @@ module hompack_core
    public :: xf_callbacks
    public :: root_state, root, qofs
    public :: fdjac_f, fdjac_rho
-   public :: homotopy_jacobian, factor_jacobian, kernel_tangent
+   public :: homotopy_map, homotopy_jacobian, factor_jacobian, kernel_tangent
 
    ! Problem-type "enum"
    integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
@@ -330,6 +330,80 @@ contains
 
    end function status_message
 
+   subroutine evaluate_f(callbacks, problem_type, n, a, lambda, x, v, rho, drho_dlambda, ierr)
+   !! Evaluate `f` for a fixed-point or zero-finding problem, and build from it the
+   !! homotopy map and its derivative with respect to `lambda`.
+
+      type(xf_callbacks), intent(in) :: callbacks
+      integer, intent(in) :: problem_type
+      integer, intent(in) :: n
+      real(dp), intent(in) :: a(n)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+         !! Value of `f(x)`.
+      real(dp), intent(out) :: rho(n)
+         !! Value of the homotopy map. Undefined if `ierr` is not zero.
+      real(dp), intent(out) :: drho_dlambda(n)
+         !! `d rho/d lambda`. Undefined if `ierr` is not zero.
+      integer, intent(out) :: ierr
+         !! Error flag of the callback.
+
+      call callbacks%f(n, x, v, ierr, callbacks%data)
+      if (ierr /= 0) return
+
+      if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
+         ! d rho/d lambda = a - f(x)
+         drho_dlambda = a - v
+      else
+         ! d rho/d lambda = f(x) - x + a
+         drho_dlambda = v - x + a
+      end if
+      rho = x - a + lambda*drho_dlambda
+
+   end subroutine evaluate_f
+
+   subroutine homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, status)
+   !! This subroutine evaluates the homotopy map at \( (a,\lambda,x) \), without its
+   !! Jacobian. The arguments are those of [[homotopy_jacobian]].
+
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied function evaluation subroutines.
+      integer, intent(in) :: problem_type
+         !! Problem type: `HOMPACK_PROBLEM_FIX_POINT`, `HOMPACK_PROBLEM_ZERO_FIND` or
+         !! `HOMPACK_PROBLEM_CURVE_TRACK`.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      real(dp), intent(in), contiguous :: a(:)
+         !! Parameter vector of the homotopy.
+      real(dp), intent(in) :: lambda
+         !! Homotopy parameter.
+      real(dp), intent(in) :: x(n)
+         !! Independent variable.
+      real(dp), intent(out) :: rho(n)
+         !! Value of the homotopy map.
+      integer, intent(out) :: status
+         !! `HOMPACK_NONE`, `HOMPACK_CALLBACK_ERROR` or `HOMPACK_NONFINITE`.
+
+      real(dp) :: v(n), drho_dlambda(n)
+      integer :: ierr
+
+      status = HOMPACK_NONE
+
+      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
+         call callbacks%rho(n, size(a), a, lambda, x, rho, ierr, callbacks%data)
+      else
+         call evaluate_f(callbacks, problem_type, n, a, lambda, x, v, rho, drho_dlambda, ierr)
+      end if
+
+      if (ierr /= 0) then
+         status = HOMPACK_CALLBACK_ERROR
+      else if (.not. all(ieee_is_finite(rho))) then
+         status = HOMPACK_NONFINITE
+      end if
+
+   end subroutine homotopy_map
+
    subroutine homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, status, rho)
    !! This subroutine assembles the Jacobian \( [\partial\rho/\partial\lambda,
    !! \partial\rho/\partial x] \) of the homotopy map at \( (a,\lambda,x) \) and,
@@ -358,7 +432,7 @@ contains
       real(dp), intent(out), optional :: rho(n)
          !! Value of the homotopy map.
 
-      real(dp) :: v(n)
+      real(dp) :: v(n), map(n)
       integer :: k, ierr
 
       status = HOMPACK_NONE
@@ -388,21 +462,12 @@ contains
 
       else
 
-         call callbacks%f(n, x, v, ierr, callbacks%data)
+         call evaluate_f(callbacks, problem_type, n, a, lambda, x, v, map, jac(:, 1), ierr)
          if (ierr /= 0) then
             status = HOMPACK_CALLBACK_ERROR
             return
          end if
-
-         ! First column of the jacobian, and homotopy map
-         if (problem_type == HOMPACK_PROBLEM_FIX_POINT) then
-            ! d rho/d lambda = a - f(x)
-            jac(:, 1) = a - v
-         else
-            ! d rho/d lambda = f(x) - x + a
-            jac(:, 1) = v - x + a
-         end if
-         if (present(rho)) rho = x - a + lambda*jac(:, 1)
+         if (present(rho)) rho = map
 
          ! Columns 2 to n+1: first df(x)/dx, then the homotopy jacobian
          if (associated(callbacks%fjac)) then

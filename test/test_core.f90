@@ -1,0 +1,110 @@
+program test_core
+!! Test suite for the homotopy map routines of [[hompack_core]].
+
+   use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+   use iso_c_binding, only: c_ptr
+   use hompack_kinds, only: dp
+   use hompack_core
+   use test_assertions
+   use test_callbacks
+   use test_problems
+   implicit none
+
+   integer, parameter :: n = 3
+   real(dp), parameter :: x(n) = [0.3_dp, -1.2_dp, 2.0_dp]
+   real(dp), parameter :: a(n) = [1.0_dp, 0.5_dp, -0.25_dp]
+   real(dp), parameter :: lambda = 0.4_dp
+   real(dp), parameter :: tol = 1.0e-14_dp
+
+   call test_fixed_point_map()
+   call test_zero_find_map()
+   call test_curve_tracking_map()
+   call test_map_errors()
+
+   write (*, "(a)") "All core tests passed."
+
+contains
+
+   subroutine check_map(callbacks, problem_type, expected, message)
+      !! Verify the map evaluated with and without the Jacobian.
+      type(xf_callbacks), intent(in) :: callbacks
+      integer, intent(in) :: problem_type
+      real(dp), intent(in) :: expected(n)
+      character(len=*), intent(in) :: message
+
+      real(dp) :: rho(n), rho_jac(n), jac(n, n + 1)
+      integer :: status
+
+      call homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, status)
+      call assert_integer_equal(status, HOMPACK_NONE, message//" map status")
+      call assert_vector_close(rho, expected, tol, tol, message//" map")
+
+      call homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, status, rho_jac)
+      call assert_integer_equal(status, HOMPACK_NONE, message//" Jacobian status")
+      call assert_vector_close(rho_jac, expected, tol, tol, message//" Jacobian map")
+   end subroutine check_map
+
+   subroutine test_fixed_point_map()
+      !! rho = x - a + lambda*(a - f(x))
+      type(xf_callbacks) :: callbacks
+      real(dp) :: v(n)
+      integer :: ierr
+
+      callbacks%f => fixed_point_f
+      call fixed_point_f(n, x, v, ierr, callbacks%data)
+
+      call check_map(callbacks, HOMPACK_PROBLEM_FIX_POINT, x - a + lambda*(a - v), &
+                     "fixed point")
+   end subroutine test_fixed_point_map
+
+   subroutine test_zero_find_map()
+      !! rho = lambda*f(x) + (1 - lambda)*(x - a)
+      type(xf_callbacks) :: callbacks
+      real(dp) :: v(n)
+      integer :: ierr
+
+      callbacks%f => brown_f
+      call brown_f(n, x, v, ierr, callbacks%data)
+
+      call check_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, &
+                     lambda*v + (1 - lambda)*(x - a), "zero finding")
+   end subroutine test_zero_find_map
+
+   subroutine test_curve_tracking_map()
+      !! The map is the user's `rho`
+      type(xf_callbacks) :: callbacks
+      real(dp) :: v(n)
+      integer :: ierr
+
+      callbacks%rho => blend_rho
+      call blend_rho(n, n, a, lambda, x, v, ierr, callbacks%data)
+
+      call check_map(callbacks, HOMPACK_PROBLEM_CURVE_TRACK, v, "curve tracking")
+   end subroutine test_curve_tracking_map
+
+   subroutine test_map_errors()
+      !! Callback failures and non-finite values are reported.
+      type(xf_callbacks) :: callbacks
+      real(dp) :: rho(n), bad(n)
+      integer :: status
+
+      callbacks%f => failing_f
+      fail_f_at = 1
+      call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, x, rho, status)
+      call assert_integer_equal(status, HOMPACK_CALLBACK_ERROR, "failing f")
+
+      callbacks%rho => failing_rho
+      n_f = 0
+      call homotopy_map(callbacks, HOMPACK_PROBLEM_CURVE_TRACK, n, a, lambda, x, rho, &
+                        status)
+      call assert_integer_equal(status, HOMPACK_CALLBACK_ERROR, "failing rho")
+
+      callbacks%f => linear_zero_f
+      bad = x
+      bad(2) = ieee_value(bad(2), ieee_quiet_nan)
+      call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, bad, rho, &
+                        status)
+      call assert_integer_equal(status, HOMPACK_NONFINITE, "non-finite map")
+   end subroutine test_map_errors
+
+end program test_core
