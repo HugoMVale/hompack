@@ -10,6 +10,7 @@ tests = [
 	'test_df.f90',
 	'test_nf.f90',
 	'test_ode.f90',
+	'test_qf.f90',
 	'test_qr.f90',
 ]
 
