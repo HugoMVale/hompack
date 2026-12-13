@@ -19,7 +19,7 @@ module hompack_qf
                            HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
                            HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_solver, only: hompack_result, hompack_solver_base
-   use hompack_predictor_corrector, only: step_bounds_t, pc_config, pc_state, &
+   use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
                                           resolve_pc_config, resolve_step_bounds, &
                                           iteration_limit, track_curve
@@ -27,7 +27,7 @@ module hompack_qf
    implicit none
    private
 
-   public :: qf_state, step_bounds_t, qf_config, qf_solver
+   public :: qf_state, step_bounds, qf_config, qf_solver
 
    ! Shared entities, re-exported so that users of this solver need no other module
    public :: xf_callbacks, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
@@ -40,13 +40,13 @@ module hompack_qf
 
    type, extends(pc_config) :: qf_config
    !! Container to hold the configuration for a call to [[qf_solver]].
-      type(step_bounds_t) :: sspar = step_bounds_t()
+      type(step_bounds) :: sspar = step_bounds()
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
    end type
 
    type, extends(pc_state) :: qf_state
    !! State variables for [[qf_solver]].
-      type(step_bounds_t) :: sspar
+      type(step_bounds) :: sspar
          !! Step-size control parameters in effect.
       real(dp) :: wk = zero
          !! Curvature estimate of the last step.
@@ -424,7 +424,7 @@ contains
          !! State variables of the solver.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
-      type(step_bounds_t), intent(in) :: sspar
+      type(step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
       real(dp), parameter :: twou = 2*eps64, fouru = 4*eps64

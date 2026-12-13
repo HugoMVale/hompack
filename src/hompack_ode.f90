@@ -91,16 +91,16 @@ module hompack_ode
       logical, private :: nornd = .true.
          !! No propagated roundoff control is needed.
    contains
-      procedure :: initialize => adams_initialize
-      procedure :: restart => adams_restart
-      procedure :: step => adams_step
-      procedure :: interpolate => adams_interpolate
-      procedure, private :: coefficients => adams_coefficients
+      procedure :: initialize => adams_integrator_initialize
+      procedure :: restart => adams_integrator_restart
+      procedure :: step => adams_integrator_step
+      procedure :: interpolate => adams_integrator_interpolate
+      procedure, private :: coefficients => adams_integrator_coefficients
    end type
 
 contains
 
-   pure subroutine adams_initialize(self, neqn, t0, h0, stat)
+   pure subroutine adams_integrator_initialize(self, neqn, t0, h0, stat)
    !! Set up a new integration, (re)allocating the arrays.
 
       class(adams_integrator), intent(inout) :: self
@@ -134,9 +134,9 @@ contains
       self%hold = zero
       call self%restart(t0)
 
-   end subroutine adams_initialize
+   end subroutine adams_integrator_initialize
 
-   pure subroutine adams_restart(self, t)
+   pure subroutine adams_integrator_restart(self, t)
    !! Start a new integration at `t`, discarding the solution history. The current step size
    !! is kept as the nominal initial step size.
 
@@ -148,9 +148,9 @@ contains
       self%t = t
       self%start = .true.
 
-   end subroutine adams_restart
+   end subroutine adams_integrator_restart
 
-   subroutine adams_step(self, system, y, wt, tol, crash, status)
+   subroutine adams_integrator_step(self, system, y, wt, tol, crash, status)
    !! Take one step, normally from `t` to `t + h`, with a predict-evaluate-correct-evaluate
    !! Adams formula. The order and step size are adjusted so that the local error per unit
    !! step is controlled: the 2-norm of the vector with components `error(i)/wt(i)` is less
@@ -410,9 +410,9 @@ contains
 
       end associate
 
-   end subroutine adams_step
+   end subroutine adams_integrator_step
 
-   subroutine adams_coefficients(self)
+   subroutine adams_integrator_coefficients(self)
    !! Compute the coefficients of the formulas for the step about to be attempted. Those
    !! that do not change when the step size is unchanged are not recomputed.
 
@@ -524,9 +524,9 @@ contains
 
       end associate
 
-   end subroutine adams_coefficients
+   end subroutine adams_integrator_coefficients
 
-   pure subroutine adams_interpolate(self, tout, y, yout, ypout)
+   pure subroutine adams_integrator_interpolate(self, tout, y, yout, ypout)
    !! Approximate the solution and its derivative at `tout`, by evaluating the polynomial
    !! of the last successful step. It does not change the state of the integration.
 
@@ -621,6 +621,6 @@ contains
 
       end associate
 
-   end subroutine adams_interpolate
+   end subroutine adams_integrator_interpolate
 
 end module hompack_ode

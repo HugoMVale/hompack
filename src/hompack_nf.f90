@@ -16,13 +16,13 @@ module hompack_nf
                            HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
                            HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_solver, only: hompack_result, hompack_solver_base
-   use hompack_predictor_corrector, only: step_bounds_t, pc_config, pc_state, &
+   use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
                                           resolve_pc_config, resolve_step_bounds, track_curve
    implicit none
    private
 
-   public :: nf_state, sspar_t, nf_config, nf_solver
+   public :: nf_state, nf_step_bounds, nf_config, nf_solver
 
    ! Shared entities, re-exported so that users of this solver need no other module
    public :: xf_callbacks, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
@@ -55,7 +55,7 @@ module hompack_nf
       procedure :: alloc => nf_workspace_alloc
    end type
 
-   type, extends(step_bounds_t) :: sspar_t
+   type, extends(step_bounds) :: nf_step_bounds
    !! Step-size control parameters for [[nf_solver]].
       real(dp) :: lideal = zero
          !! Ideal contraction factor of the Newton iteration.
@@ -73,7 +73,7 @@ module hompack_nf
          !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
          !! tolerances for the normal-flow iteration are switched from `arcre` and `arcae` to
          !! the finer tolerances `ansre` and `ansae`, respectively.
-      type(sspar_t) :: sspar = sspar_t()
+      type(nf_step_bounds) :: sspar = nf_step_bounds()
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
    end type
 
@@ -81,7 +81,7 @@ module hompack_nf
    !! State variables for [[nf_solver]].
       real(dp) :: cursw = zero
          !! Curvature switch in effect, see [[nf_config]].
-      type(sspar_t) :: sspar
+      type(nf_step_bounds) :: sspar
          !! Step-size control parameters in effect.
       type(nf_workspace) :: workspace
          !! Linear-algebra workspace.
@@ -350,7 +350,7 @@ contains
          !! State variables of the solver.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
-      type(sspar_t), intent(in) :: sspar
+      type(nf_step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
       real(dp), parameter :: twou = 2*eps64, fouru = 4*eps64

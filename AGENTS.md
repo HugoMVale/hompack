@@ -70,6 +70,8 @@ Optional meson flags:
 - **Fortran standard**: Fortran 2018 target for new/modified code.
 - **Source form**: Free-form (`.f90`) for new files; legacy fixed-form (`.f`) files are being converted.
 - **Case**: Lower case for new/modified Fortran code.
+- **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
+- **Type names**: no `_t` suffix for derived types; it is used only for the abstract interfaces of procedures (e.g. `f_t`).
 - **Implicit typing**: Allowed in legacy files (`HOMPACK90.f`); avoid in new `.f90` files.
 - **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/blas_interfaces.f90` and `src/lapack_interfaces.f90`.
 - **Precision**: Use kinds defined in `src/hompack_kinds.f90` instead of hard-coded precision specifiers.

@@ -48,8 +48,8 @@ module hompack_solver
       real(dp), allocatable :: ypold(:)
          !! Unit tangent vector to the zero curve at `yold`.
    contains
-      procedure :: alloc_curve => curve_state_alloc
-      procedure :: reset_curve => curve_state_reset
+      procedure :: alloc_curve => curve_state_alloc_curve
+      procedure :: reset_curve => curve_state_reset_curve
       procedure :: result => curve_state_result
       procedure :: report_step => curve_state_report_step
    end type
@@ -86,9 +86,9 @@ module hompack_solver
    contains
       procedure(solve_i), deferred :: solve
       procedure(restart_i), deferred :: restart
-      procedure :: check_problem => solver_check_problem
-      procedure :: check_solve => solver_check_solve
-      procedure :: check_restart => solver_check_restart
+      procedure :: check_problem => hompack_solver_base_check_problem
+      procedure :: check_solve => hompack_solver_base_check_solve
+      procedure :: check_restart => hompack_solver_base_check_restart
    end type
 
    abstract interface
@@ -111,7 +111,7 @@ module hompack_solver
 
 contains
 
-   pure subroutine curve_state_alloc(self, n, dima, stat)
+   pure subroutine curve_state_alloc_curve(self, n, dima, stat)
    !! (Re)allocate the arrays of the curve state and set them to zero.
 
       class(curve_state), intent(inout) :: self
@@ -147,9 +147,9 @@ contains
       ! Set problem dimension now that allocation is successful
       self%n = n
 
-   end subroutine curve_state_alloc
+   end subroutine curve_state_alloc_curve
 
-   pure subroutine curve_state_reset(self, problem_type, x0, a)
+   pure subroutine curve_state_reset_curve(self, problem_type, x0, a)
    !! Set the start conditions of a new solve. The arrays must have been allocated.
 
       class(curve_state), intent(inout) :: self
@@ -181,7 +181,7 @@ contains
          self%a(:) = x0
       end if
 
-   end subroutine curve_state_reset
+   end subroutine curve_state_reset_curve
 
    subroutine curve_state_result(self, code, result)
    !! Record the outcome of a solve or restart, and populate its result. The status source
@@ -227,7 +227,8 @@ contains
 
    end subroutine curve_state_report_step
 
-   subroutine solver_check_problem(self, problem_type, callbacks, n, dima, dima_used, status)
+   subroutine hompack_solver_base_check_problem(self, problem_type, callbacks, n, dima, &
+                                                dima_used, status)
    !! Validate the arguments of `initialize` that are common to all solvers.
 
       class(hompack_solver_base), intent(in) :: self
@@ -288,9 +289,9 @@ contains
          dima_used = dima
       end if
 
-   end subroutine solver_check_problem
+   end subroutine hompack_solver_base_check_problem
 
-   subroutine solver_check_solve(self, last_code, x0, a, status)
+   subroutine hompack_solver_base_check_solve(self, last_code, x0, a, status)
    !! Validate a call to `solve`.
 
       class(hompack_solver_base), intent(in) :: self
@@ -354,9 +355,9 @@ contains
          return
       end if
 
-   end subroutine solver_check_solve
+   end subroutine hompack_solver_base_check_solve
 
-   subroutine solver_check_restart(self, last_code, status)
+   subroutine hompack_solver_base_check_restart(self, last_code, status)
    !! Validate a call to `restart`.
 
       class(hompack_solver_base), intent(in) :: self
@@ -379,6 +380,6 @@ contains
          return
       end if
 
-   end subroutine solver_check_restart
+   end subroutine hompack_solver_base_check_restart
 
 end module hompack_solver

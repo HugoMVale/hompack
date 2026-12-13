@@ -28,16 +28,16 @@ module hompack_qr
       real(dp), allocatable, private :: work(:)
          !! LAPACK workspace.
    contains
-      procedure :: alloc => qr_alloc
-      procedure :: factorize
-      procedure :: update
-      procedure :: broyden
-      procedure :: solve
+      procedure :: alloc => qr_factorization_alloc
+      procedure :: factorize => qr_factorization_factorize
+      procedure :: update => qr_factorization_update
+      procedure :: broyden => qr_factorization_broyden
+      procedure :: solve => qr_factorization_solve
    end type qr_factorization
 
 contains
 
-   pure subroutine qr_alloc(self, n, stat)
+   pure subroutine qr_factorization_alloc(self, n, stat)
    !! (Re)allocate the factorization of a matrix of order `n`.
 
       class(qr_factorization), intent(inout) :: self
@@ -56,9 +56,9 @@ contains
                 stat=stat)
       if (stat == 0) self%n = n
 
-   end subroutine qr_alloc
+   end subroutine qr_factorization_alloc
 
-   subroutine factorize(self, a, status)
+   subroutine qr_factorization_factorize(self, a, status)
    !! Compute the factorization of `a`, and check that the matrix has full rank.
 
       class(qr_factorization), intent(inout) :: self
@@ -98,9 +98,9 @@ contains
 
       if (diag_min <= diag_max*eps64) status = HOMPACK_RANK_LOSS
 
-   end subroutine factorize
+   end subroutine qr_factorization_factorize
 
-   pure subroutine update(self, u, v)
+   pure subroutine qr_factorization_update(self, u, v)
    !! Replace the factorization of \(A\) by that of \( A + u v^T \).
    !!
    !! The update is \( Q(R + t v^T) \), with \( t = Q^T u \). Plane rotations first reduce
@@ -136,9 +136,9 @@ contains
          call rotate(c, s, self%q(:, i), self%q(:, i + 1))
       end do
 
-   end subroutine update
+   end subroutine qr_factorization_update
 
-   pure subroutine broyden(self, s, f0, f1)
+   pure subroutine qr_factorization_broyden(self, s, f0, f1)
    !! Apply Broyden's update to the factorization of an approximate Jacobian \(A\) of a
    !! function `f`, given a step `s` along which `f` changed from `f0` to `f1`:
    !!
@@ -173,9 +173,9 @@ contains
       ! Dividing both factors by the step length avoids the underflow of s^T s
       call self%update(w/snorm, s/snorm)
 
-   end subroutine broyden
+   end subroutine qr_factorization_broyden
 
-   pure subroutine solve(self, b, x, status)
+   pure subroutine qr_factorization_solve(self, b, x, status)
    !! Solve \( QRx = b \).
 
       class(qr_factorization), intent(in) :: self
@@ -196,7 +196,7 @@ contains
       status = HOMPACK_NONE
       if (.not. all(ieee_is_finite(x))) status = HOMPACK_RANK_LOSS
 
-   end subroutine solve
+   end subroutine qr_factorization_solve
 
    pure subroutine givens(a, b, c, s)
    !! Construct the plane rotation that maps `(a, b)`, with nonzero `b`, onto `(r, 0)`.

@@ -16,11 +16,11 @@ module hompack_predictor_corrector
    implicit none
    private
 
-   public :: step_bounds_t, pc_config, pc_state
+   public :: step_bounds, pc_config, pc_state
    public :: check_pc_config, check_step_bounds, resolve_pc_config, resolve_step_bounds
    public :: iteration_limit, track_curve
 
-   type :: step_bounds_t
+   type :: step_bounds
    !! Bounds on the step size along the zero curve.
       real(dp) :: hmin = zero
          !! Minimum step size.
@@ -65,7 +65,7 @@ module hompack_predictor_corrector
          !! Set by `take_step` if no step was taken because the step size or the error
          !! tolerances were too small.
    contains
-      procedure :: reset_pc => pc_state_reset
+      procedure :: reset_pc => pc_state_reset_pc
       procedure(take_step_i), deferred :: take_step
       procedure(correct_i), deferred :: correct
       procedure :: begin_end_game => pc_state_begin_end_game
@@ -92,7 +92,7 @@ module hompack_predictor_corrector
 
 contains
 
-   pure subroutine pc_state_reset(self, problem_type, x0, a)
+   pure subroutine pc_state_reset_pc(self, problem_type, x0, a)
    !! Set the start conditions of a new solve. The arrays must have been allocated.
 
       class(pc_state), intent(inout) :: self
@@ -112,7 +112,7 @@ contains
       self%start = .true.
       self%crash = .false.
 
-   end subroutine pc_state_reset
+   end subroutine pc_state_reset_pc
 
    subroutine pc_state_begin_end_game(self, callbacks)
    !! Prepare the corrector for the search of the point at \(\lambda=1\), which starts at
@@ -163,7 +163,7 @@ contains
    subroutine check_step_bounds(sspar, status)
    !! Check the consistency of the step-size bounds, after the defaults are substituted.
 
-      class(step_bounds_t), intent(in) :: sspar
+      class(step_bounds), intent(in) :: sspar
          !! Step-size bounds.
       type(hompack_status), intent(inout) :: status
          !! Set to `HOMPACK_INPUT_ERROR`, with a description, if the bounds are invalid.
@@ -197,7 +197,7 @@ contains
    pure subroutine resolve_step_bounds(sspar, n, bmax)
    !! Substitute the default values of the optional (nonpositive) step-size bounds.
 
-      class(step_bounds_t), intent(inout) :: sspar
+      class(step_bounds), intent(inout) :: sspar
          !! Step-size bounds.
       integer, intent(in) :: n
          !! Problem dimension, on which the default `hmin` depends.

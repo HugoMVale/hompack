@@ -99,8 +99,8 @@ module hompack_core
       character(len=256) :: text = ""
          !! Detailed status message.
    contains
-      procedure :: ok => status_ok
-      procedure :: message => status_message
+      procedure :: ok => hompack_status_ok
+      procedure :: message => hompack_status_message
    end type
 
    abstract interface
@@ -287,7 +287,7 @@ module hompack_core
 
 contains
 
-   logical pure function status_ok(self) result(result)
+   logical pure function hompack_status_ok(self) result(result)
    !! This function checks if the status code indicates success.
 
       class(hompack_status), intent(in) :: self
@@ -295,7 +295,7 @@ contains
 
       result = (self%code == HOMPACK_SUCCESS)
 
-   end function status_ok
+   end function hompack_status_ok
 
    pure integer function hompack_status_row(code) result(row)
    !! This function returns the row of [[HOMPACK_STATUS_TABLE]] that describes a status code.
@@ -309,7 +309,7 @@ contains
 
    end function hompack_status_row
 
-   pure function status_message(self) result(result)
+   pure function hompack_status_message(self) result(result)
    !! This function returns the message associated with the status object.
 
       class(hompack_status), intent(in) :: self
@@ -328,7 +328,7 @@ contains
 
       result = "["//trim(info%level)//", `"//trim(self%source)//"`] "//text
 
-   end function status_message
+   end function hompack_status_message
 
    subroutine evaluate_f(callbacks, problem_type, n, a, lambda, x, v, rho, drho_dlambda, ierr)
    !! Evaluate `f` for a fixed-point or zero-finding problem, and build from it the
