@@ -132,7 +132,7 @@ hompack_source = files(
 # 'src/hompack_global_legacy.f90',
 # 'src/hompack_core_legacy.f',
   'src/hompack_core.f90',
-  'src/hompack_qr.f90',
+  'src/hompack_qr_factorization.f90',
   'src/hompack_solver.f90',
   'src/hompack_ode.f90',
   'src/hompack_capi.f90',

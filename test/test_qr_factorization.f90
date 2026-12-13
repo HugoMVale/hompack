@@ -1,9 +1,9 @@
-program test_qr
-!! Test suite for the updatable QR factorization of [[hompack_qr]].
+program test_qr_factorization
+!! Test suite for the updatable QR factorization of [[hompack_qr_factorization]].
 
    use hompack_kinds, only: dp, zero, one
    use hompack_core, only: HOMPACK_NONE, HOMPACK_RANK_LOSS
-   use hompack_qr, only: qr_factorization
+   use hompack_qr_factorization, only: qr_factorization
    use test_assertions
    implicit none
 
@@ -207,4 +207,4 @@ contains
       end do
    end subroutine test_rank_loss
 
-end program test_qr
+end program test_qr_factorization

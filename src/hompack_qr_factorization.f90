@@ -1,4 +1,4 @@
-module hompack_qr
+module hompack_qr_factorization
 !! QR factorization of a square matrix that can be updated after a rank-one change of the
 !! matrix, at a cost of \( O(n^2) \) operations instead of the \( O(n^3) \) of a new
 !! factorization. It is the basis of the quasi-Newton methods.
@@ -236,4 +236,4 @@ contains
 
    end subroutine rotate
 
-end module hompack_qr
+end module hompack_qr_factorization

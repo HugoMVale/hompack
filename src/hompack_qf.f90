@@ -2,8 +2,9 @@ module hompack_qf
 !! The augmented Jacobian matrix solver: a predictor-corrector algorithm whose corrector is a
 !! quasi-Newton iteration on the homotopy map augmented with one linear equation, which keeps
 !! the iterates on a hyperplane normal to the predictor. The QR factorization of the
-!! augmented Jacobian is updated with Broyden's formula (see [[hompack_qr]]), so that the
-!! Jacobian is usually evaluated only once per step, which pays off if it is expensive.
+!! augmented Jacobian is updated with Broyden's formula (see
+!! [[hompack_qr_factorization]]), so that the Jacobian is usually evaluated only once per
+!! step, which pays off if it is expensive.
 !! The problem formulations and the parts shared with other predictor-corrector solvers are
 !! in [[hompack_predictor_corrector]].
 
@@ -23,7 +24,7 @@ module hompack_qf
                                           check_pc_config, check_step_bounds, &
                                           resolve_pc_config, resolve_step_bounds, &
                                           iteration_limit, track_curve
-   use hompack_qr, only: qr_factorization
+   use hompack_qr_factorization, only: qr_factorization
    implicit none
    private
 
