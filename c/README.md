@@ -12,8 +12,8 @@ functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`, `hompac
 text below uses `nf`; unless noted otherwise, it applies to `df` and `qf` with the names changed.
 
 Complete programs are in [`example/nf_zero_find.c`](example/nf_zero_find.c) (zero finding
-with `nf`) and [`example/df_curve_track.c`](example/df_curve_track.c) (curve tracking with
-`df`).
+with `nf`), [`example/df_curve_track.c`](example/df_curve_track.c) (curve tracking with
+`df`) and [`example/qf_fixed_point.c`](example/qf_fixed_point.c) (fixed point with `qf`).
 
 ## Overview
 
@@ -120,7 +120,7 @@ of interest. A zero-initialized configuration is rejected, because its tolerance
 
 `hompack_qf_config` has the same fields as `hompack_nf_config`; the default of `bmax` differs.
 The `qf` solver updates an approximation of the Jacobian instead of evaluating it at every
-step, so it suits problems whose Jacobian is expensive; `nfe` counts Jacobian evaluations.
+iteration, so it suits problems whose Jacobian is expensive; `nfe` counts Jacobian evaluations.
 
 `hompack_df_config` has three fields: `anstol`, the tolerance of the solution; `arctol`, the
 tolerance while following the curve (nonpositive: chosen from `anstol`); and `max_steps`.

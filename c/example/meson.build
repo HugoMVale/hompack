@@ -1,6 +1,6 @@
 m_dep = cc.find_library('m', required: false)
 
-foreach name : ['df_curve_track', 'nf_zero_find']
+foreach name : ['df_curve_track', 'nf_zero_find', 'qf_fixed_point']
   executable(
     '@0@_c'.format(name),
     sources: ['@0@.c'.format(name)],
