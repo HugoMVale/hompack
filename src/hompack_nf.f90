@@ -5,7 +5,7 @@ module hompack_nf
 !! predictor-corrector solvers are in [[hompack_predictor_corrector]].
 
    use ieee_arithmetic, only: ieee_is_finite
-   use hompack_kinds, only: dp, zero, one, eps64
+   use hompack_kinds, only: dp, zero, one
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_NEWTON_FAILED, &
@@ -21,6 +21,9 @@ module hompack_nf
    private
 
    public :: nf_step_bounds, nf_config, nf_solver
+
+   integer, parameter :: MAX_NEWTON = 4
+      !! Newton iterations allowed in a step before the step size is reduced.
 
    type :: nf_workspace
    !! Linear-algebra workspace for [[nf_solver]].
@@ -299,188 +302,66 @@ contains
       type(nf_step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
-      real(dp), parameter :: twou = 2*eps64, fouru = 4*eps64
-      real(dp) :: dcalc, hfail, ht, lcalc, rcalc, rholen, temp
-      integer :: itnum, j, judy, np1
-      logical :: fail, nonfinite
+      real(dp) :: dcalc, hfail, ht, lcalc, rcalc
+      integer :: itnum
+      logical :: first, failed, converged, nonfinite
 
-      ! Newton iterations allowed before reducing the step size 'h'
-      integer, parameter:: max_newton = 4
+      call state%begin_step()
+      if (state%crash) return
 
-      np1 = state%n + 1
-      state%status = HOMPACK_NONE
-      state%crash = .true.
-      nonfinite = .false.
+      first = state%start
+      state%start = .false.
+      failed = .false.
 
       associate (ws => state%workspace)
 
-         ! The arclength 's' must be nonnegative
-         if (state%s < zero) return
+         if (first) then
+            ! Determine a suitable initial step size
+            state%h = min(state%h, 0.1_dp, &
+                          sqrt(sqrt(state%relerr*(norm2(state%y) + one) + state%abserr)))
 
-         ! If step size is too small, determine an acceptable one
-         if (state%h < fouru*(one + state%s)) then
-            state%h = fouru*(one + state%s)
-            return
-         end if
-
-         ! If error tolerances are too small, increase them to acceptable values
-         temp = norm2(state%y) + one
-         if (0.5_dp*(state%relerr*temp + state%abserr) < twou*temp) then
-            if (state%relerr /= zero) then
-               state%relerr = fouru*(one + fouru)
-               state%abserr = max(state%abserr, zero)
-            else
-               state%abserr = fouru*temp
-            end if
-            return
-         end if
-
-         ! STARTUP SECTION (FIRST STEP ALONG ZERO CURVE)
-
-         state%crash = .false.
-         if (state%start) then
-            fail = .false.
-            state%start = .false.
-
-            ! Determine suitable initial step size
-            state%h = min(state%h, 0.1_dp, sqrt(sqrt(state%relerr*temp + state%abserr)))
-
-            ! Use linear predictor along tangent direction to start Newton iteration
+            ! Compute the tangent at the initial point, oriented towards increasing lambda
+            state%ypold = zero
             state%ypold(1) = one
-            state%ypold(2:np1) = zero
             call tangnf(callbacks, state%problem_type, state%n, state%y, state%yp, &
                         state%ypold, state%a, state%nfe, state%status, &
                         ws%qr, ws%alpha, ws%tz, ws%pivot)
             if (state%status /= HOMPACK_NONE) return
-
-            do
-
-               ws%w = state%y + state%h*state%yp
-               ws%z0 = ws%w
-
-               do judy = 1, max_newton
-
-                  ! Calculate the Newton step 'tz' at the current point 'w'. A non-finite
-                  ! value is treated as a failure to converge, so that 'h' is reduced.
-                  call tangnf(callbacks, state%problem_type, &
-                              state%n, ws%w, ws%wp, state%ypold, state%a, &
-                              state%nfe, state%status, &
-                              ws%qr, ws%alpha, ws%tz, ws%pivot, rholen)
-                  nonfinite = (state%status == HOMPACK_NONFINITE)
-                  if (nonfinite) state%status = HOMPACK_NONE
-                  if (nonfinite) exit
-                  if (state%status /= HOMPACK_NONE) return
-
-                  ! Take Newton step and check convergence
-                  ws%w = ws%w + ws%tz
-                  itnum = judy
-
-                  ! Compute quantities used for optimal step size estimation
-                  if (judy == 1) then
-                     lcalc = norm2(ws%tz)
-                     rcalc = rholen
-                     ws%z1 = ws%w
-                  else if (judy == 2) then
-                     lcalc = norm2(ws%tz)/lcalc
-                     rcalc = rholen/rcalc
-                  end if
-
-                  ! Go to mop-up section after convergence
-                  if (norm2(ws%tz) <= state%relerr*norm2(ws%w) + state%abserr) then
-                     go to 600
-                  end if
-
-               end do
-
-               ! No convergence in 'max_newton' iterations. Reduce h and try again.
-               if (state%h <= fouru*(one + state%s)) then
-                  state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
-                  return
-               end if
-               state%h = state%h/2
-
-            end do
-
          end if
 
-         ! PREDICTOR SECTION
-
-         fail = .false.
-
          do
+            ! Predict with a linear extrapolation on the first step, and with the Hermite
+            ! cubic interpolant afterwards, then correct. The tangents computed by the
+            ! corrector are oriented like the latest accepted one
+            if (first) then
+               ws%w = state%y + state%h*state%yp
+               ws%z0 = ws%w
+               call newton_corrector(state, callbacks, state%ypold, converged, nonfinite, &
+                                     itnum, lcalc, rcalc)
+            else
+               ws%w = qofs(state%yold, state%ypold, state%y, state%yp, state%hold, &
+                           state%hold + state%h)
+               ws%z0 = ws%w
+               call newton_corrector(state, callbacks, state%yp, converged, nonfinite, &
+                                     itnum, lcalc, rcalc)
+            end if
+            if (state%status /= HOMPACK_NONE) return
+            if (converged) exit
 
-            ! Compute point predicted by Hermite interpolant. Use step size 'h' computed on
-            ! last call to 'stepnf'.
-            do j = 1, np1
-               ws%w(j) = qofs(state%yold(j), state%ypold(j), state%y(j), state%yp(j), &
-                              state%hold, state%hold + state%h)
-            end do
-
-            ws%z0 = ws%w
-
-            ! CORRECTOR SECTION
-            do judy = 1, max_newton
-
-               ! Calculate the Newton step 'tz' at the current point 'w'. A non-finite
-               ! value is treated as a failure to converge, so that 'h' is reduced.
-               call tangnf(callbacks, state%problem_type, &
-                           state%n, ws%w, ws%wp, state%yp, state%a, state%nfe, &
-                           state%status, ws%qr, ws%alpha, ws%tz, ws%pivot, rholen)
-               nonfinite = (state%status == HOMPACK_NONFINITE)
-               if (nonfinite) state%status = HOMPACK_NONE
-               if (nonfinite) exit
-               if (state%status /= HOMPACK_NONE) return
-
-               ! Take Newton step and check convergence
-               ws%w = ws%w + ws%tz
-               itnum = judy
-
-               ! Compute quantities used for optimal step size estimation.
-               if (judy == 1) then
-                  lcalc = norm2(ws%tz)
-                  rcalc = rholen
-                  ws%z1 = ws%w
-               else if (judy == 2) then
-                  lcalc = norm2(ws%tz)/lcalc
-                  rcalc = rholen/rcalc
-               end if
-
-               ! Go to mop-up section after convergence
-               if (norm2(ws%tz) <= state%relerr*norm2(ws%w) + state%abserr) then
-                  go to 600
-               end if
-
-            end do
-
-            ! No convergence in 'max_newton' iterations. Record failure at calculated 'h'
-            ! Save this step size, reduce 'h' and try again.
-
-            fail = .true.
-            hfail = state%h
-
-            if (state%h <= fouru*(one + state%s)) then
+            ! No convergence: reduce 'h' and try again
+            if (state%h <= state%min_step()) then
                state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
                return
             end if
-
+            ! Record the step size that failed, except on the first step
+            if (.not. first) then
+               failed = .true.
+               hfail = state%h
+            end if
             state%h = state%h/2
-
          end do
 
-         ! MOP-UP SECTION
-
-         ! 'yold'  and  'y'  always contain the last two points found on the zero curve of
-         ! the homotopy map. 'ypold' and 'yp' contain the tangent vectors to the zero curve
-         ! at  'yold'  and  'y' , respectively.
-600      state%ypold = state%yp
-         state%yold = state%y
-         state%y = ws%w
-         state%yp = ws%wp
-         ws%w = state%y - state%yold
-
-         ! Update arc length
-         state%hold = norm2(ws%w)
-         state%s = state%s + state%hold
+         call state%accept_point(ws%w, ws%wp)
 
          ! OPTIMAL STEP SIZE ESTIMATION SECTION
 
@@ -509,27 +390,96 @@ contains
          end if
 
          ! 'ht' contains the estimated optimal step size. Put it within reasonable bounds
-         state%h = min( &
-                   max(ht, sspar%bmin*state%hold, sspar%hmin), &
-                   sspar%bmax*state%hold, &
-                   sspar%hmax &
-                   )
+         state%h = sspar%clamp(ht, state%hold)
 
          if (itnum == 1) then
             ! If convergence had occurred after 1 iteration, don't decrease 'h'.
             state%h = max(state%h, state%hold)
-         else if (itnum == max_newton) then
-            ! If convergence required the maximum 'max_newton' iterations, don't increase 'h'.
+         else if (itnum == MAX_NEWTON) then
+            ! If convergence required all the iterations, don't increase 'h'.
             state%h = min(state%h, state%hold)
          end if
 
-         ! If convergence did not occur in 'max_newton' iterations for a particular
-         ! 'h = hfail', don't choose the new step size larger than 'hfail'.
-         if (fail) state%h = min(state%h, hfail)
+         ! Don't choose a step size larger than one that failed
+         if (failed) state%h = min(state%h, hfail)
 
       end associate
 
    end subroutine stepnf
+
+   subroutine newton_corrector(state, callbacks, orientation, converged, nonfinite, itnum, &
+                               lcalc, rcalc)
+   !! Return the predicted point `workspace%w` to the zero curve with at most `MAX_NEWTON`
+   !! Newton iterations. On convergence, `workspace%w` is the corrected point,
+   !! `workspace%wp` the tangent there, and `workspace%z1` the first iterate.
+   !! `state%status` is set if an evaluation fails, except for non-finite values.
+
+      type(nf_state), intent(inout) :: state
+         !! State variables of the solver.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
+      real(dp), intent(in), contiguous :: orientation(:)
+         !! Tangent vector that orients the ones computed along the iteration.
+      logical, intent(out) :: converged
+         !! Whether the iteration converged.
+      logical, intent(out) :: nonfinite
+         !! Whether it was abandoned because of a non-finite value, which is treated as a
+         !! failure to converge, so that the step size is reduced.
+      integer, intent(out) :: itnum
+         !! Number of iterations performed.
+      real(dp), intent(out) :: lcalc
+         !! Contraction factor: ratio of the lengths of the second and first Newton steps.
+      real(dp), intent(out) :: rcalc
+         !! Residual factor: ratio of the norms of the map at the second and first iterates.
+
+      real(dp) :: rholen
+      integer :: iter
+
+      converged = .false.
+      nonfinite = .false.
+      itnum = 0
+      lcalc = zero
+      rcalc = zero
+
+      associate (ws => state%workspace)
+
+         do iter = 1, MAX_NEWTON
+
+            ! Calculate the Newton step 'tz' at the current point 'w'
+            call tangnf(callbacks, state%problem_type, state%n, ws%w, ws%wp, orientation, &
+                        state%a, state%nfe, state%status, ws%qr, ws%alpha, ws%tz, &
+                        ws%pivot, rholen)
+            if (state%status == HOMPACK_NONFINITE) then
+               state%status = HOMPACK_NONE
+               nonfinite = .true.
+               return
+            end if
+            if (state%status /= HOMPACK_NONE) return
+
+            ! Take the Newton step
+            ws%w = ws%w + ws%tz
+            itnum = iter
+
+            ! Compute quantities used for optimal step size estimation
+            if (iter == 1) then
+               lcalc = norm2(ws%tz)
+               rcalc = rholen
+               ws%z1 = ws%w
+            else if (iter == 2) then
+               lcalc = norm2(ws%tz)/lcalc
+               rcalc = rholen/rcalc
+            end if
+
+            if (norm2(ws%tz) <= state%relerr*norm2(ws%w) + state%abserr) then
+               converged = .true.
+               return
+            end if
+
+         end do
+
+      end associate
+
+   end subroutine newton_corrector
 
    subroutine tangnf( &
       callbacks, problem_type, n, y, yp, ypold, a, nfe, status, qr, alpha, tz, pivot, rholen)

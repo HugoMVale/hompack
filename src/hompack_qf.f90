@@ -9,7 +9,7 @@ module hompack_qf
 !! in [[hompack_predictor_corrector]].
 
    use ieee_arithmetic, only: ieee_is_finite
-   use hompack_kinds, only: dp, zero, one, eps64
+   use hompack_kinds, only: dp, zero, one
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_RANK_LOSS, HOMPACK_NEWTON_FAILED, &
@@ -392,37 +392,12 @@ contains
       type(step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
-      real(dp), parameter :: twou = 2*eps64, fouru = 4*eps64
-      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr, temp, wkold
+      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr, wkold
       real(dp) :: z(state%n + 1), yp(state%n + 1), rho(state%n)
-      integer :: j
       logical :: failed, accepted
 
-      state%status = HOMPACK_NONE
-      state%crash = .true.
-
-      ! The arclength 's' must be nonnegative
-      if (state%s < zero) return
-
-      ! If step size is too small, determine an acceptable one
-      if (state%h < fouru*(one + state%s)) then
-         state%h = fouru*(one + state%s)
-         return
-      end if
-
-      ! If error tolerances are too small, increase them to acceptable values
-      temp = norm2(state%y) + one
-      if (0.5_dp*(state%relerr*temp + state%abserr) < twou*temp) then
-         if (state%relerr /= zero) then
-            state%relerr = fouru*(one + fouru)
-            state%abserr = max(state%abserr, zero)
-         else
-            state%abserr = fouru*temp
-         end if
-         return
-      end if
-
-      state%crash = .false.
+      call state%begin_step()
+      if (state%crash) return
 
       ! On the first step, compute the tangent at the initial point. 'reset' sets 'yp'
       ! and 'ypold' to the direction of increasing lambda, which orients it
@@ -439,10 +414,8 @@ contains
          if (state%start) then
             z = state%y + state%h*state%yp
          else
-            do j = 1, state%n + 1
-               z(j) = qofs(state%yold(j), state%ypold(j), state%y(j), state%yp(j), &
-                           state%hold, state%hold + state%h)
-            end do
+            z = qofs(state%yold, state%ypold, state%y, state%yp, state%hold, &
+                     state%hold + state%h)
          end if
 
          call correct_prediction(state, callbacks, failed, z, accepted)
@@ -458,7 +431,7 @@ contains
 
          ! Failures to converge and non-finite values are cured by reducing 'h'
          if (state%status /= HOMPACK_NONE .and. state%status /= HOMPACK_NONFINITE) return
-         if (state%h <= fouru*(one + state%s)) then
+         if (state%h <= state%min_step()) then
             if (state%status == HOMPACK_NONE) state%status = HOMPACK_NEWTON_FAILED
             return
          end if
@@ -472,15 +445,9 @@ contains
       ! Accept the step
       alpha = acos(min(dot_product(yp, state%yp), one))
 
-      state%yold = state%y
-      state%y = z
-      state%ypold = state%yp
-      state%yp = yp
-      state%rho = rho
-
       hprev = state%hold
-      state%hold = norm2(state%y - state%yold)
-      state%s = state%s + state%hold
+      call state%accept_point(z, yp)
+      state%rho = rho
 
       ! Optimal step size, from the ideal error of the predictor and an estimate of the
       ! curvature of the zero curve
@@ -497,9 +464,7 @@ contains
       gamma = max(gamma, 0.01_dp)
 
       hnew = sqrt(2*idlerr/gamma)
-      state%h = min(max(sspar%hmin, sspar%bmin*state%hold, hnew), &
-                    sspar%bmax*state%hold, &
-                    sspar%hmax)
+      state%h = sspar%clamp(hnew, state%hold)
 
       ! Don't choose a step size larger than one that failed
       if (failed) state%h = min(state%h, hfail)

@@ -12,7 +12,7 @@ module hompack_df
                                    HOMPACK_CALLBACK_ERROR, &
                                    HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
-   use hompack_numerics, only: root, root_state
+   use hompack_numerics, only: root_finder, ROOT_RUNNING
    use hompack_ode, only: ode_system, adams_integrator
    use hompack_solver, only: solver_config, check_solver_config, curve_state, &
                              hompack_result, hompack_solver_base
@@ -498,25 +498,20 @@ contains
       integer, intent(out) :: code
          !! `HOMPACK_SUCCESS` or `HOMPACK_INACCURATE`.
 
-      real(dp) :: sa, sb, sout, residual
-      integer :: flag
-      type(root_state) :: state_root
+      real(dp) :: sa
+      type(root_finder) :: finder
 
       associate (ws => state%workspace, integrator => state%integrator)
 
-         sa = integrator%t - integrator%hold
-         sb = integrator%t
-         residual = zero
-         flag = 1 ! forces initialization of 'root'
-         do
-            call root(sout, residual, sa, sb, tol, tol, flag, state_root)
-            if (flag > 0) exit
-            call integrator%interpolate(sout, state%y, ws%yi, ws%ypi)
-            residual = ws%yi(1) - one
+         call finder%start(integrator%t - integrator%hold, integrator%t, tol, tol)
+         do while (finder%outcome == ROOT_RUNNING)
+            call integrator%interpolate(finder%t, state%y, ws%yi, ws%ypi)
+            call finder%update(ws%yi(1) - one)
          end do
 
          code = HOMPACK_SUCCESS
-         if (flag > 2) code = HOMPACK_INACCURATE
+         if (.not. finder%converged()) code = HOMPACK_INACCURATE
+         sa = finder%b
 
          ! lambda(sa) = 1
          call integrator%interpolate(sa, state%y, ws%yi, ws%ypi)

@@ -22,6 +22,7 @@ program test_core
    call test_zero_find_map()
    call test_curve_tracking_map()
    call test_map_errors()
+   call test_root_finder()
 
    write (*, "(a)") "All core tests passed."
 
@@ -108,5 +109,46 @@ contains
                         status)
       call assert_integer_equal(status, HOMPACK_NONFINITE, "non-finite map")
    end subroutine test_map_errors
+
+   subroutine test_root_finder()
+      !! Each outcome of the root finder.
+      type(root_finder) :: finder
+      integer :: evaluations
+
+      ! Root of x**3 - 2 in (0, 2)
+      call finder%start(0.0_dp, 2.0_dp, tol, tol)
+      evaluations = 0
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(finder%t**3 - 2)
+         evaluations = evaluations + 1
+      end do
+      call assert_true(finder%converged(), "root is found")
+      call assert_real_close(finder%b, 2.0_dp**(1.0_dp/3), tol, tol, "root value")
+      call assert_true(evaluations < 20, "faster than bisection")
+
+      ! A finder can be started again
+      call finder%start(0.0_dp, 2.0_dp, tol, tol)
+      call assert_integer_equal(finder%outcome, ROOT_RUNNING, "restarted finder runs")
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(finder%t - 1)
+      end do
+      call assert_integer_equal(finder%outcome, ROOT_EXACT, "exact root")
+      call assert_true(finder%converged(), "exact root converged")
+
+      ! Sign change across a pole
+      call finder%start(0.0_dp, 3.0_dp, tol, tol)
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(1/(finder%t - 1))
+      end do
+      call assert_integer_equal(finder%outcome, ROOT_POLE, "pole")
+      call assert_true(.not. finder%converged(), "pole is not a root")
+
+      ! No sign change
+      call finder%start(0.0_dp, 3.0_dp, tol, tol)
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update((finder%t - 1)**2 + 1)
+      end do
+      call assert_integer_equal(finder%outcome, ROOT_NO_SIGN_CHANGE, "no sign change")
+   end subroutine test_root_finder
 
 end program test_core

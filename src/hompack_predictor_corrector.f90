@@ -13,7 +13,7 @@ module hompack_predictor_corrector
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_STOPPED
-   use hompack_numerics, only: root, root_state, qofs
+   use hompack_numerics, only: root_finder, ROOT_RUNNING, qofs
    use hompack_solver, only: curve_state, solver_config, check_solver_config
    implicit none
    private
@@ -32,6 +32,8 @@ module hompack_predictor_corrector
          !! Minimum step-size reduction factor.
       real(dp) :: bmax = zero
          !! Maximum step-size expansion factor.
+   contains
+      procedure :: clamp => step_bounds_clamp
    end type
 
    type, abstract, extends(solver_config) :: pc_config
@@ -67,6 +69,9 @@ module hompack_predictor_corrector
    contains
       procedure :: reset => pc_state_reset
       procedure :: set_tolerances => pc_state_set_tolerances
+      procedure :: begin_step => pc_state_begin_step
+      procedure :: min_step => pc_state_min_step
+      procedure :: accept_point => pc_state_accept_point
       procedure(take_step_i), deferred :: take_step
       procedure(correct_i), deferred :: correct
       procedure :: begin_end_game => pc_state_begin_end_game
@@ -131,6 +136,87 @@ contains
       self%abserr = max(abserr, self%atol_min)
 
    end subroutine pc_state_set_tolerances
+
+   pure subroutine pc_state_begin_step(self)
+   !! Check that a step can be attempted with the step size `h` and the tolerances in
+   !! `relerr` and `abserr`. If not, set `crash`, and raise the one that is too small to an
+   !! acceptable value.
+
+      class(pc_state), intent(inout) :: self
+         !! State object.
+
+      real(dp) :: temp
+
+      self%status = HOMPACK_NONE
+      self%crash = .true.
+
+      ! Step size too small
+      if (self%h < self%min_step()) then
+         self%h = self%min_step()
+         return
+      end if
+
+      ! Error tolerances too small
+      temp = norm2(self%y) + one
+      if (0.5_dp*(self%relerr*temp + self%abserr) < 2*eps64*temp) then
+         if (self%relerr /= zero) then
+            self%relerr = 4*eps64*(one + 4*eps64)
+            self%abserr = max(self%abserr, zero)
+         else
+            self%abserr = 4*eps64*temp
+         end if
+         return
+      end if
+
+      self%crash = .false.
+
+   end subroutine pc_state_begin_step
+
+   pure real(dp) function pc_state_min_step(self) result(h)
+   !! Smallest step size that is meaningful at the current arc length.
+
+      class(pc_state), intent(in) :: self
+         !! State object.
+
+      h = 4*eps64*(one + self%s)
+
+   end function pc_state_min_step
+
+   pure subroutine pc_state_accept_point(self, y, yp)
+   !! Make `y`, with tangent `yp`, the current point of the zero curve, and update the
+   !! lengths of the step and of the curve.
+
+      class(pc_state), intent(inout) :: self
+         !! State object.
+      real(dp), intent(in) :: y(:)
+         !! New point `(lambda, x)`.
+      real(dp), intent(in) :: yp(:)
+         !! Unit tangent vector at `y`.
+
+      self%yold = self%y
+      self%ypold = self%yp
+      self%y = y
+      self%yp = yp
+
+      self%hold = norm2(self%y - self%yold)
+      self%s = self%s + self%hold
+
+   end subroutine pc_state_accept_point
+
+   pure real(dp) function step_bounds_clamp(self, h, hold) result(clamped)
+   !! Bring a proposed step size within the bounds, relative to the previous step and
+   !! absolute.
+
+      class(step_bounds), intent(in) :: self
+         !! Step-size bounds.
+      real(dp), intent(in) :: h
+         !! Proposed step size.
+      real(dp), intent(in) :: hold
+         !! Length of the previous step.
+
+      clamped = min(max(h, self%bmin*hold, self%hmin), self%bmax*hold, self%hmax)
+
+   end function step_bounds_clamp
 
    subroutine pc_state_begin_end_game(self, callbacks)
    !! Prepare the corrector for the search of the point at \(\lambda=1\), which starts at
@@ -410,10 +496,10 @@ contains
          !! Absolute convergence tolerance.
          !! Used together with `relerr` in the convergence criteria.
 
-      real(dp) :: dels, qsout, aerr, rerr, sa, sb, sout
-      integer :: iter, iflag_root
+      real(dp) :: dels, aerr, rerr, sa
+      integer :: iter
       logical :: bracket
-      type(root_state) :: state_root
+      type(root_finder) :: finder
       real(dp) :: w(state%n + 1), dw(state%n + 1), yopp(state%n + 1)
 
       rerr = max(relerr, eps64)
@@ -423,23 +509,21 @@ contains
       dels = norm2(state%y - state%yold)
 
       ! Using two points and tangents on the homotopy zero curve, construct the Hermite
-      ! cubic interpolant q(s). Then use 'root' to find the 's' corresponding to
-      ! 'lambda=1'. The two points on the zero curve are always chosen to bracket
-      ! 'lambda=1', with the bracketing interval always being [0, dels].
-      sa = zero
-      sb = dels
-      iflag_root = 1 ! forces initialization of 'root'
-      do
-         call root(sout, qsout, sa, sb, rerr, aerr, iflag_root, state_root)
-         if (iflag_root > 0) exit
-         qsout = qofs(state%yold(1), state%ypold(1), state%y(1), state%yp(1), dels, sout) - one
+      ! cubic interpolant q(s). Then find the 's' corresponding to 'lambda=1'. The two
+      ! points on the zero curve are always chosen to bracket 'lambda=1', with the
+      ! bracketing interval always being [0, dels].
+      call finder%start(zero, dels, rerr, aerr)
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(qofs(state%yold(1), state%ypold(1), state%y(1), state%yp(1), &
+                                 dels, finder%t) - one)
       end do
 
-      ! If lambda=1 were bracketed, root cannot fail
-      if (iflag_root > 2) then
+      ! If lambda=1 were bracketed, the search cannot fail
+      if (.not. finder%converged()) then
          state%status = HOMPACK_NEWTON_FAILED
          return
       end if
+      sa = finder%b
 
       ! Calculate 'q(sa)' as the initial point of the corrector iteration
       w = qofs(state%yold, state%ypold, state%y, state%yp, dels, sa)
