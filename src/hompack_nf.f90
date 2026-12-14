@@ -8,12 +8,12 @@ module hompack_nf
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
-                                   HOMPACK_ITER_LIMIT, HOMPACK_NEWTON_FAILED, &
-                                   HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
-                                   HOMPACK_INTERNAL_ERROR, HOMPACK_NONFINITE
+                                   HOMPACK_NEWTON_FAILED, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
+                                   HOMPACK_NONFINITE
    use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
    use hompack_numerics, only: qofs
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
                                           resolve_pc_config, resolve_step_bounds, track_curve
@@ -68,10 +68,6 @@ module hompack_nf
 
    type, extends(pc_state) :: nf_state
    !! State variables for [[nf_solver]].
-      real(dp) :: cursw = zero
-         !! Curvature switch in effect, see [[nf_config]].
-      type(nf_step_bounds) :: sspar
-         !! Step-size control parameters in effect.
       type(nf_workspace) :: workspace
          !! Linear-algebra workspace.
    contains
@@ -86,8 +82,9 @@ module hompack_nf
       type(nf_config) :: config
    contains
       procedure :: initialize => nf_solver_initialize
-      procedure :: solve => nf_solver_solve
-      procedure :: restart => nf_solver_restart
+      procedure :: type_name => nf_solver_type_name
+      procedure :: reset_state => nf_solver_reset_state
+      procedure :: track => nf_solver_track
    end type
 
 contains
@@ -127,149 +124,104 @@ contains
       type(nf_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
-      integer :: dima_, ierr
+      integer :: stat
       type(nf_config) :: config_
 
-      status%source = "nf_solver.initialize"
-      self%initialized = .false.
-
-      call self%check_problem(problem_type, callbacks, n, dima, dima_, status)
+      call self%begin_initialize(problem_type, callbacks, n, dima, status)
       if (status%code /= HOMPACK_NONE) return
 
       if (present(config)) config_ = config
-
-      ! Validate configuration parameters
-      call check_pc_config(config_, status)
+      call resolve_config(config_, n, status)
       if (status%code /= HOMPACK_NONE) return
 
-      ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite( &
-                    [config_%cursw, config_%sspar%lideal, config_%sspar%rideal, &
-                     config_%sspar%dideal, config_%sspar%hmin, config_%sspar%hmax, &
-                     config_%sspar%bmin, config_%sspar%bmax, config_%sspar%p]))) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.cursw` and `sspar` must be finite."
-         return
-      end if
-      if (config_%cursw < zero) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.cursw` must be greater or equal than zero."
-         return
-      end if
-
-      ! Substitute the defaults of the optional parameters, so that the configuration stored
-      ! in the solver is the one in effect, and check the consistency of the result
-      call resolve_config(config_, n)
-      call check_step_bounds(config_%sspar, status)
-      if (status%code /= HOMPACK_NONE) return
-
-      ! Allocate the state in place, to avoid a second, unchecked allocation. The scalar
-      ! fields are reset at the start of each solve.
-      self%state%last_code = HOMPACK_NONE
-      call self%state%alloc(n, dima_, stat=ierr)
-      if (ierr /= 0) then
-         status%code = HOMPACK_MEMORY_ERROR
-         return
-      end if
-
-      ! Update object fields now that initialization is successful
-      self%problem_type = problem_type
-      self%n = n
-      self%dima = dima_
-      self%callbacks = callbacks ! copy is intentional
-      self%config = config_
-      self%initialized = .true.
-
-      ! Finalize
-      status%code = HOMPACK_SUCCESS
-      status%text = "Initialization successful."
+      ! Allocate the state in place, to avoid a second, unchecked allocation. Its other
+      ! fields are set at the start of each solve.
+      call self%state%alloc(n, self%dima, stat=stat)
+      call self%end_initialize(stat, status)
+      if (status%code == HOMPACK_SUCCESS) self%config = config_
 
    end function nf_solver_initialize
 
-   function nf_solver_solve(self, x0, a) result(result)
-   !! Solve an initialized problem from the supplied initial point. It can be called only once
-   !! after [[nf_solver_initialize]]; use [[nf_solver_restart]] to continue.
+   pure function nf_solver_type_name(self) result(name)
+   !! Name of the solver type.
+
+      class(nf_solver), intent(in) :: self
+         !! Solver object.
+      character(len=:), allocatable :: name
+
+      name = "nf_solver"
+
+   end function nf_solver_type_name
+
+   pure subroutine nf_solver_reset_state(self, x0, a)
+   !! Set the start conditions of a new solve.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
       real(dp), intent(in) :: x0(:)
-         !! Initial point for the solver. For fixed-point and zero-finding problems, this is
-         !! the initial guess \(a\). For curve-tracking problems, this is the initial solution
-         !! \(x_0\) at \(\lambda=0\).
+         !! Initial point.
       real(dp), intent(in), optional :: a(:)
-         !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
-         !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
-      type(hompack_result) :: result
+         !! Parameter vector.
 
-      integer :: code
+      call self%state%reset(self%problem_type, x0, a)
 
-      result%status%source = "nf_solver.solve"
-      call self%check_solve(self%state%last_code, x0, a, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
+   end subroutine nf_solver_reset_state
 
-      ! Set the start conditions and call the solver
-      call self%state%reset_pc(self%problem_type, x0, a)
-      self%state%limit = self%config%max_steps
-      call run(self, code)
-
-      call self%state%result(code, result)
-
-   end function nf_solver_solve
-
-   function nf_solver_restart(self) result(result)
-   !! Continue a solve whose previous status permits restart.
-
-      class(nf_solver), intent(inout) :: self
-         !! Solver object.
-      type(hompack_result) :: result
-
-      integer :: code
-
-      result%status%source = "nf_solver.restart"
-      call self%check_restart(self%state%last_code, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
-
-      ! Call the solver. After an iteration limit, a full budget of steps is granted; after a
-      ! tolerance increase, the remaining steps of the interrupted call are used.
-      code = self%state%last_code
-      if (code == HOMPACK_ITER_LIMIT) self%state%limit = self%config%max_steps
-      call run(self, code)
-
-      call self%state%result(code, result)
-
-   end function nf_solver_restart
-
-   subroutine run(self, code)
+   subroutine nf_solver_track(self, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
-      integer, intent(out) :: code
-         !! Status code, see [[track_curve]].
+      logical, intent(in) :: new_budget
+         !! Whether `config%max_steps` steps are allowed, instead of those left over.
+      type(hompack_result), intent(inout) :: result
+         !! Result of the call.
 
-      self%state%cursw = self%config%cursw
-      self%state%sspar = self%config%sspar
+      integer :: code
+
+      if (new_budget) self%state%limit = self%config%max_steps
       call track_curve(self%state, self%callbacks, self%config, code)
+      call self%state%result(code, result)
 
-   end subroutine run
+   end subroutine nf_solver_track
 
-   pure subroutine resolve_config(config, n)
-   !! Substitute the default values of the optional (nonpositive) parameters of a
-   !! configuration.
+   subroutine resolve_config(config, n, status)
+   !! Validate a configuration, substitute the default values of the optional (nonpositive)
+   !! parameters, and check the consistency of the result.
 
       type(nf_config), intent(inout) :: config
          !! Configuration.
       integer, intent(in) :: n
          !! Problem dimension, on which the default `hmin` depends.
+      type(hompack_status), intent(inout) :: status
+         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if a value is invalid.
 
-      call resolve_pc_config(config)
-
-      ! Set optimal step size estimation parameters
-      ! 'z[k]' denote the Newton iterates along the flow normal to the Davidenko flow
-      ! and 'y' their limit
-      call resolve_step_bounds(config%sspar, n, bmax=3.0_dp)
+      call check_pc_config(config, status)
+      if (status%code /= HOMPACK_NONE) return
 
       associate (sspar => config%sspar)
+
+         ! Check finiteness first: comparisons with NaN are always false
+         if (.not. all(ieee_is_finite( &
+                       [config%cursw, sspar%lideal, sspar%rideal, sspar%dideal, sspar%hmin, &
+                        sspar%hmax, sspar%bmin, sspar%bmax, sspar%p]))) then
+            status%code = HOMPACK_INPUT_ERROR
+            status%text = "`config.cursw` and `sspar` must be finite."
+            return
+         end if
+         if (config%cursw < zero) then
+            status%code = HOMPACK_INPUT_ERROR
+            status%text = "`config.cursw` must be greater or equal than zero."
+            return
+         end if
+
+         call resolve_pc_config(config)
+
+         ! Set optimal step size estimation parameters
+         ! 'z[k]' denote the Newton iterates along the flow normal to the Davidenko flow
+         ! and 'y' their limit
+         call resolve_step_bounds(sspar, n, bmax=3.0_dp)
+
          ! Ideal contraction factor: ||z[2] - z[1]|| / ||z[1] - z[0]||
          if (sspar%lideal <= zero) sspar%lideal = 0.5_dp
          ! Ideal residual factor: ||rho(A, z[1])|| / ||rho(a, z[0])||
@@ -278,6 +230,9 @@ contains
          if (sspar%dideal <= zero) sspar%dideal = 0.5_dp
          ! Assumed operating order 'p'
          if (sspar%p <= zero) sspar%p = 2.0_dp
+
+         call check_step_bounds(sspar, status)
+
       end associate
 
    end subroutine resolve_config
@@ -292,16 +247,18 @@ contains
       class(pc_config), intent(in) :: config
          !! Configuration, from which the tolerances of the step are taken.
 
-      ! Set different error tolerance if the trajectory y(s) has any high curvature
-      ! components
-      self%relerr = config%arcre
-      self%abserr = config%arcae
-      if (any(abs(self%yp - self%ypold) > self%cursw*self%hold)) then
-         self%relerr = config%ansre
-         self%abserr = config%ansae
-      end if
+      select type (config)
+      class is (nf_config)
+         ! Set different error tolerance if the trajectory y(s) has any high curvature
+         ! components
+         call self%set_tolerances(config%arcre, config%arcae)
+         if (any(abs(self%yp - self%ypold) > config%cursw*self%hold)) &
+            call self%set_tolerances(config%ansre, config%ansae)
 
-      call stepnf(self, callbacks, self%sspar)
+         call stepnf(self, callbacks, config%sspar)
+      class default
+         self%status = HOMPACK_INTERNAL_ERROR
+      end select
 
    end subroutine nf_state_take_step
 
@@ -734,7 +691,7 @@ contains
 
       integer :: ierr(2)
 
-      call self%alloc_curve(n, dima, stat=ierr(1))
+      call self%curve_state%alloc(n, dima, stat=ierr(1))
       call self%workspace%alloc(n, stat=ierr(2))
 
       if (any(ierr /= 0)) then

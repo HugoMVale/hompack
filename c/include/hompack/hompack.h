@@ -14,7 +14,7 @@
  * Bindings that mirror the declarations (for example, Python's `ctypes`) should compare it
  * with hompack_abi_version() before calling anything else.
  */
-#define HOMPACK_ABI_VERSION 2
+#define HOMPACK_ABI_VERSION 3
 
 /**
  * @brief Problem types supported by the solvers.
@@ -220,6 +220,12 @@ typedef struct hompack_result {
     int nfe;
     /** Cumulative number of steps taken along the curve, across restarts. */
     int steps;
+    /** Lower bound on the relative tolerances, set by the solver when the requested ones
+     *  cannot be achieved (`HOMPACK_TOL_INCREASED`); zero if none. Requested tolerances
+     *  below it are replaced by it. */
+    double rtol_min;
+    /** Lower bound on the absolute tolerances, like `rtol_min`. */
+    double atol_min;
 } hompack_result;
 
 /**
@@ -379,7 +385,7 @@ HOMPACK_EXTERN int hompack_nf_init_rho(
     const hompack_nf_config* config);
 
 /**
- * @brief Solve an initialized problem. Can be called once after each initialization.
+ * @brief Solve an initialized problem. Each call starts anew from `x0`.
  *
  * Array sizes are not checked: `x0` and `x` must hold `n` values and, for curve tracking,
  * `a` must hold `dima` values. `x` may alias `x0`. On an input error, `x` is left untouched.
@@ -418,9 +424,9 @@ HOMPACK_EXTERN int hompack_nf_restart(
 /**
  * @brief Copy the configuration currently in effect.
  *
- * After initialization, it reflects the defaults substituted for nonpositive inputs. After a
- * solve or restart, it also reflects the tolerances increased by the solver
- * (`HOMPACK_TOL_INCREASED`). Does not change the status message.
+ * It reflects the defaults substituted for nonpositive inputs. Solving does not modify it;
+ * tolerances raised by the solver are reported in `hompack_result`. Does not change the
+ * status message.
  *
  * @param solver `==>` Opaque solver handle.
  * @param config `<==` Configuration in effect.
@@ -573,7 +579,7 @@ HOMPACK_EXTERN int hompack_df_init_rho(
     const hompack_df_config* config);
 
 /**
- * @brief Solve an initialized problem. Can be called once after each initialization.
+ * @brief Solve an initialized problem. Each call starts anew from `x0`.
  *
  * Array sizes are not checked: `x0` and `x` must hold `n` values and, for curve tracking,
  * `a` must hold `dima` values. `x` may alias `x0`. On an input error, `x` is left untouched.
@@ -612,9 +618,9 @@ HOMPACK_EXTERN int hompack_df_restart(
 /**
  * @brief Copy the configuration currently in effect.
  *
- * After initialization, it reflects the defaults substituted for nonpositive inputs. After a
- * solve or restart, it also reflects the tolerances increased by the solver
- * (`HOMPACK_TOL_INCREASED`). Does not change the status message.
+ * It reflects the defaults substituted for nonpositive inputs. Solving does not modify it;
+ * tolerances raised by the solver are reported in `hompack_result`. Does not change the
+ * status message.
  *
  * @param solver `==>` Opaque solver handle.
  * @param config `<==` Configuration in effect.
@@ -774,7 +780,7 @@ HOMPACK_EXTERN int hompack_qf_init_rho(
     const hompack_qf_config* config);
 
 /**
- * @brief Solve an initialized problem. Can be called once after each initialization.
+ * @brief Solve an initialized problem. Each call starts anew from `x0`.
  *
  * Array sizes are not checked: `x0` and `x` must hold `n` values and, for curve tracking,
  * `a` must hold `dima` values. `x` may alias `x0`. On an input error, `x` is left untouched.
@@ -813,9 +819,9 @@ HOMPACK_EXTERN int hompack_qf_restart(
 /**
  * @brief Copy the configuration currently in effect.
  *
- * After initialization, it reflects the defaults substituted for nonpositive inputs. After a
- * solve or restart, it also reflects the tolerances increased by the solver
- * (`HOMPACK_TOL_INCREASED`). Does not change the status message.
+ * It reflects the defaults substituted for nonpositive inputs. Solving does not modify it;
+ * tolerances raised by the solver are reported in `hompack_result`. Does not change the
+ * status message.
  *
  * @param solver `==>` Opaque solver handle.
  * @param config `<==` Configuration in effect.

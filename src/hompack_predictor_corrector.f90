@@ -14,7 +14,7 @@ module hompack_predictor_corrector
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_STOPPED
    use hompack_numerics, only: root, root_state, qofs
-   use hompack_solver, only: curve_state
+   use hompack_solver, only: curve_state, solver_config, check_solver_config
    implicit none
    private
 
@@ -34,7 +34,7 @@ module hompack_predictor_corrector
          !! Maximum step-size expansion factor.
    end type
 
-   type :: pc_config
+   type, abstract, extends(solver_config) :: pc_config
    !! Configuration common to the predictor-corrector solvers.
       real(dp) :: arcre = zero
          !! Relative error tolerance for the corrector iteration used while tracking the
@@ -46,8 +46,6 @@ module hompack_predictor_corrector
          !! Relative error tolerance required of the final solution at `lambda=1`.
       real(dp) :: ansae = 1e-10_dp
          !! Absolute error tolerance required of the final solution at `lambda=1`.
-      integer :: max_steps = 1000
-         !! Maximum number of steps allowed in the main loop.
    end type
 
    type, abstract, extends(curve_state) :: pc_state
@@ -67,7 +65,8 @@ module hompack_predictor_corrector
          !! Set by `take_step` if no step was taken because the step size or the error
          !! tolerances were too small.
    contains
-      procedure :: reset_pc => pc_state_reset_pc
+      procedure :: reset => pc_state_reset
+      procedure :: set_tolerances => pc_state_set_tolerances
       procedure(take_step_i), deferred :: take_step
       procedure(correct_i), deferred :: correct
       procedure :: begin_end_game => pc_state_begin_end_game
@@ -75,7 +74,8 @@ module hompack_predictor_corrector
 
    abstract interface
       subroutine take_step_i(self, callbacks, config)
-      !! Take one step along the zero curve, with the tolerances selected from `config`.
+      !! Take one step along the zero curve, with the tolerances and step-size parameters
+      !! of `config`, which must be the configuration of the method.
          import :: pc_state, xf_callbacks, pc_config
          class(pc_state), intent(inout) :: self
          type(xf_callbacks), intent(in) :: callbacks
@@ -94,7 +94,7 @@ module hompack_predictor_corrector
 
 contains
 
-   pure subroutine pc_state_reset_pc(self, problem_type, x0, a)
+   pure subroutine pc_state_reset(self, problem_type, x0, a)
    !! Set the start conditions of a new solve. The arrays must have been allocated.
 
       class(pc_state), intent(inout) :: self
@@ -106,7 +106,7 @@ contains
       real(dp), intent(in), optional :: a(:)
          !! Parameter vector of the homotopy, for curve-tracking problems.
 
-      call self%reset_curve(problem_type, x0, a)
+      call self%curve_state%reset(problem_type, x0, a)
       self%abserr = zero
       self%relerr = zero
       self%h = 0.1_dp
@@ -114,7 +114,23 @@ contains
       self%start = .true.
       self%crash = .false.
 
-   end subroutine pc_state_reset_pc
+   end subroutine pc_state_reset
+
+   pure subroutine pc_state_set_tolerances(self, relerr, abserr)
+   !! Set the tolerances of the next step: the requested ones, unless they are below what has
+   !! been found achievable.
+
+      class(pc_state), intent(inout) :: self
+         !! State object.
+      real(dp), intent(in) :: relerr
+         !! Requested relative error tolerance.
+      real(dp), intent(in) :: abserr
+         !! Requested absolute error tolerance.
+
+      self%relerr = max(relerr, self%rtol_min)
+      self%abserr = max(abserr, self%atol_min)
+
+   end subroutine pc_state_set_tolerances
 
    subroutine pc_state_begin_end_game(self, callbacks)
    !! Prepare the corrector for the search of the point at \(\lambda=1\), which starts at
@@ -136,11 +152,8 @@ contains
       type(hompack_status), intent(inout) :: status
          !! Set to `HOMPACK_INPUT_ERROR`, with a description, if an argument is invalid.
 
-      if (config%max_steps < 1) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.max_steps` must be greater than zero."
-         return
-      end if
+      call check_solver_config(config, status)
+      if (status%code /= HOMPACK_NONE) return
 
       ! Check finiteness first: comparisons with NaN are always false
       if (.not. all(ieee_is_finite( &
@@ -283,20 +296,19 @@ contains
    !! forward finite differences.
 
       class(pc_state), intent(inout) :: state
-         !! State of the solver, set to the start conditions by [[pc_state_reset]]. On a
+         !! State of the solver, set to the start conditions by `pc_state%reset`. On a
          !! restart (after `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`), the state left
          !! by the previous call. `state%limit` is the number of steps allowed in this call.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
-      class(pc_config), intent(inout) :: config
-         !! Configuration of the solver, with defaults already substituted. The tolerances
-         !! are increased on output if `code` is `HOMPACK_TOL_INCREASED`.
+      class(pc_config), intent(in) :: config
+         !! Configuration of the solver, with defaults already substituted.
       integer, intent(out) :: code
          !! Status flag:
          !!
          !! * `HOMPACK_SUCCESS` : normal return.
-         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; tolerances
-         !!   have been increased and the routine may be called again.
+         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; lower bounds
+         !!   on them have been set in `state` and the routine may be called again.
          !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
          !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
          !! * `HOMPACK_LOST_CURVE` : tracking algorithm lost the zero curve and is not
@@ -338,11 +350,9 @@ contains
          if (state%crash) then
             ! Return code for error tolerance too small
             code = HOMPACK_TOL_INCREASED
-            ! Change error tolerances
-            if (config%arcre < state%relerr) config%arcre = state%relerr
-            if (config%ansre < state%relerr) config%ansre = state%relerr
-            if (config%arcae < state%abserr) config%arcae = state%abserr
-            if (config%ansae < state%abserr) config%ansae = state%abserr
+            ! Do not request less than this from now on
+            state%rtol_min = max(state%rtol_min, state%relerr)
+            state%atol_min = max(state%atol_min, state%abserr)
             ! Change limit on number of iterations
             state%limit = state%limit - iter
             return
@@ -361,7 +371,8 @@ contains
 
             ! Save 'yold' for arc length calculation later
             ysave = state%yold
-            call find_end_point(state, callbacks, config%ansre, config%ansae)
+            call find_end_point(state, callbacks, max(config%ansre, state%rtol_min), &
+                                max(config%ansae, state%atol_min))
 
             ! Set error flag if the point on the zero curve at lambda=1 could not be found
             code = HOMPACK_SUCCESS

@@ -1,18 +1,33 @@
 module hompack_solver
-!! What the solver objects have in common: the state of the curve being tracked, the result
-!! of a solve, the abstract solver type and the validation of its arguments.
+!! What the solvers have in common: the base type of the solver objects, with its `solve`
+!! and `restart` procedures, the configuration and the state of the tracked curve shared by
+!! all methods, and the result of a solve.
+!!
+!! A method extends [[solver_config]], [[curve_state]] and [[hompack_solver_base]]. Its
+!! `initialize` validates its configuration and allocates its state between calls to
+!! `begin_initialize` and `end_initialize`; its deferred procedures `reset_state` and
+!! `track` do the work of `solve` and `restart`.
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one
    use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_NONE, &
                               HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
                               HOMPACK_PROBLEM_CURVE_TRACK
-   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_TOL_INCREASED, &
-                                   HOMPACK_ITER_LIMIT, HOMPACK_INPUT_ERROR
+   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
+                                   HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR
    implicit none
    private
 
+   public :: solver_config, check_solver_config
    public :: curve_state, hompack_result, hompack_solver_base
+
+   type, abstract :: solver_config
+   !! Configuration common to all solvers. A solver never modifies its configuration, other
+   !! than by substituting the default values at initialization.
+      integer :: max_steps = 1000
+         !! Maximum number of steps allowed in each call of `solve` or `restart`.
+   end type
 
    type :: curve_state
    !! State of the zero curve being tracked, common to all solvers. The state of each
@@ -22,8 +37,6 @@ module hompack_solver
       integer :: status = HOMPACK_NONE
          !! Status of the last tracking step: `HOMPACK_NONE` if no error occurred,
          !! otherwise an error code.
-      integer :: last_code = HOMPACK_NONE
-         !! Status code of the last solve or restart.
       integer :: limit = 0
          !! Number of steps still allowed in the current call.
       integer :: n = 0
@@ -36,6 +49,11 @@ module hompack_solver
          !! of `f` (or `rho`).
       real(dp) :: s = zero
          !! Total arc length of the zero curve followed by the algorithm.
+      real(dp) :: rtol_min = zero
+         !! Lower bound that the solver has set on the relative tolerances, because smaller
+         !! ones cannot be achieved. Zero if none.
+      real(dp) :: atol_min = zero
+         !! Lower bound that the solver has set on the absolute tolerances. Zero if none.
       real(dp), allocatable :: a(:)
          !! Parameter vector \(a\) for curve-tracking problems, or initial point for the
          !! fixed-point and zero-finding problems.
@@ -48,8 +66,8 @@ module hompack_solver
       real(dp), allocatable :: ypold(:)
          !! Unit tangent vector to the zero curve at `yold`.
    contains
-      procedure :: alloc_curve => curve_state_alloc_curve
-      procedure :: reset_curve => curve_state_reset_curve
+      procedure :: alloc => curve_state_alloc
+      procedure :: reset => curve_state_reset
       procedure :: result => curve_state_result
       procedure :: report_step => curve_state_report_step
    end type
@@ -66,13 +84,19 @@ module hompack_solver
          !! Number of homotopy Jacobian evaluations.
       integer :: steps = 0
          !! Cumulative number of steps taken along the zero curve, across restarts.
+      real(dp) :: rtol_min = zero
+         !! Lower bound on the relative tolerances, set by the solver when the requested
+         !! ones cannot be achieved (`HOMPACK_TOL_INCREASED`). Zero if none. Requested
+         !! tolerances below it are replaced by it.
+      real(dp) :: atol_min = zero
+         !! Lower bound on the absolute tolerances, like `rtol_min`.
       type(hompack_status) :: status
          !! Status.
    end type
 
    type, abstract :: hompack_solver_base
    !! Base type of the solver objects. Each solver has its own `initialize`, because the
-   !! configuration differs between methods, and implements `solve` and `restart`.
+   !! configuration differs between methods; `solve` and `restart` are common to all.
       integer :: problem_type = HOMPACK_PROBLEM_NONE
          !! Problem type.
       integer :: n = 0
@@ -81,37 +105,52 @@ module hompack_solver
          !! Dimension of the parameter vector \(a\).
       logical :: initialized = .false.
          !! Whether the last initialization succeeded.
+      integer :: last_code = HOMPACK_NONE
+         !! Status code of the last solve or restart.
       type(xf_callbacks) :: callbacks
          !! User-supplied callbacks.
    contains
-      procedure(solve_i), deferred :: solve
-      procedure(restart_i), deferred :: restart
-      procedure :: check_problem => hompack_solver_base_check_problem
-      procedure :: check_solve => hompack_solver_base_check_solve
-      procedure :: check_restart => hompack_solver_base_check_restart
+      procedure, non_overridable :: solve => hompack_solver_base_solve
+      procedure, non_overridable :: restart => hompack_solver_base_restart
+      procedure, non_overridable :: begin_initialize => hompack_solver_base_begin_initialize
+      procedure, non_overridable :: end_initialize => hompack_solver_base_end_initialize
+      procedure, private :: check_solve => hompack_solver_base_check_solve
+      procedure, private :: check_restart => hompack_solver_base_check_restart
+      procedure(type_name_i), deferred :: type_name
+      procedure(reset_state_i), deferred :: reset_state
+      procedure(track_i), deferred :: track
    end type
 
    abstract interface
-      function solve_i(self, x0, a) result(result)
-      !! Solve an initialized problem from the supplied initial point.
-         import :: dp, hompack_solver_base, hompack_result
+      pure function type_name_i(self) result(name)
+      !! Name of the solver type, used to identify the source of a status.
+         import :: hompack_solver_base
+         class(hompack_solver_base), intent(in) :: self
+         character(len=:), allocatable :: name
+      end function type_name_i
+
+      pure subroutine reset_state_i(self, x0, a)
+      !! Set the start conditions of a new solve.
+         import :: dp, hompack_solver_base
          class(hompack_solver_base), intent(inout) :: self
          real(dp), intent(in) :: x0(:)
          real(dp), intent(in), optional :: a(:)
-         type(hompack_result) :: result
-      end function solve_i
+      end subroutine reset_state_i
 
-      function restart_i(self) result(result)
-      !! Continue a solve whose previous status permits restart.
+      subroutine track_i(self, new_budget, result)
+      !! Track the zero curve from the current state, and populate the result. If
+      !! `new_budget`, `config%max_steps` steps are allowed; otherwise, those left over by
+      !! the previous call.
          import :: hompack_solver_base, hompack_result
          class(hompack_solver_base), intent(inout) :: self
-         type(hompack_result) :: result
-      end function restart_i
+         logical, intent(in) :: new_budget
+         type(hompack_result), intent(inout) :: result
+      end subroutine track_i
    end interface
 
 contains
 
-   pure subroutine curve_state_alloc_curve(self, n, dima, stat)
+   pure subroutine curve_state_alloc(self, n, dima, stat)
    !! (Re)allocate the arrays of the curve state and set them to zero.
 
       class(curve_state), intent(inout) :: self
@@ -147,9 +186,9 @@ contains
       ! Set problem dimension now that allocation is successful
       self%n = n
 
-   end subroutine curve_state_alloc_curve
+   end subroutine curve_state_alloc
 
-   pure subroutine curve_state_reset_curve(self, problem_type, x0, a)
+   pure subroutine curve_state_reset(self, problem_type, x0, a)
    !! Set the start conditions of a new solve. The arrays must have been allocated.
 
       class(curve_state), intent(inout) :: self
@@ -165,6 +204,8 @@ contains
       self%problem_type = problem_type
       self%status = HOMPACK_NONE
       self%s = zero
+      self%rtol_min = zero
+      self%atol_min = zero
       self%nfe = 0
       self%steps = 0
 
@@ -181,26 +222,26 @@ contains
          self%a(:) = x0
       end if
 
-   end subroutine curve_state_reset_curve
+   end subroutine curve_state_reset
 
-   subroutine curve_state_result(self, code, result)
-   !! Record the outcome of a solve or restart, and populate its result. The status source
-   !! of the result is left unchanged.
+   pure subroutine curve_state_result(self, code, result)
+   !! Populate the result of a solve or restart. The status source of the result is left
+   !! unchanged.
 
-      class(curve_state), intent(inout) :: self
+      class(curve_state), intent(in) :: self
          !! State object.
       integer, intent(in) :: code
          !! Status code of the call.
       type(hompack_result), intent(inout) :: result
          !! Result object.
 
-      self%last_code = code
-
       result%arc_length = self%s
       result%lambda = self%y(1)
       result%x = self%y(2:self%n + 1)
       result%nfe = self%nfe
       result%steps = self%steps
+      result%rtol_min = self%rtol_min
+      result%atol_min = self%atol_min
       result%status%code = code
 
    end subroutine curve_state_result
@@ -227,11 +268,70 @@ contains
 
    end subroutine curve_state_report_step
 
-   subroutine hompack_solver_base_check_problem(self, problem_type, callbacks, n, dima, &
-                                                dima_used, status)
-   !! Validate the arguments of `initialize` that are common to all solvers.
+   subroutine check_solver_config(config, status)
+   !! Validate the configuration common to all solvers.
 
-      class(hompack_solver_base), intent(in) :: self
+      class(solver_config), intent(in) :: config
+         !! Configuration.
+      type(hompack_status), intent(inout) :: status
+         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if an argument is invalid.
+
+      if (config%max_steps < 1) then
+         status%code = HOMPACK_INPUT_ERROR
+         status%text = "`config.max_steps` must be greater than zero."
+      end if
+
+   end subroutine check_solver_config
+
+   function hompack_solver_base_solve(self, x0, a) result(result)
+   !! Solve an initialized problem from the supplied initial point. Each call starts anew;
+   !! use `restart` to continue the previous one.
+
+      class(hompack_solver_base), intent(inout) :: self
+         !! Solver object.
+      real(dp), intent(in) :: x0(:)
+         !! Initial point for the solver. For fixed-point and zero-finding problems, this is
+         !! the initial guess \(a\). For curve-tracking problems, this is the initial solution
+         !! \(x_0\) at \(\lambda=0\).
+      real(dp), intent(in), optional :: a(:)
+         !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
+         !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
+      type(hompack_result) :: result
+
+      result%status%source = self%type_name()//".solve"
+      call self%check_solve(x0, a, result%status)
+      if (result%status%code /= HOMPACK_NONE) return
+
+      call self%reset_state(x0, a)
+      call self%track(.true., result)
+      self%last_code = result%status%code
+
+   end function hompack_solver_base_solve
+
+   function hompack_solver_base_restart(self) result(result)
+   !! Continue a solve whose previous status permits restart. After an iteration limit, a
+   !! full budget of steps is granted; after a tolerance increase, the remaining steps of the
+   !! interrupted call are used.
+
+      class(hompack_solver_base), intent(inout) :: self
+         !! Solver object.
+      type(hompack_result) :: result
+
+      result%status%source = self%type_name()//".restart"
+      call self%check_restart(result%status)
+      if (result%status%code /= HOMPACK_NONE) return
+
+      call self%track(self%last_code == HOMPACK_ITER_LIMIT, result)
+      self%last_code = result%status%code
+
+   end function hompack_solver_base_restart
+
+   subroutine hompack_solver_base_begin_initialize(self, problem_type, callbacks, n, dima, &
+                                                   status)
+   !! First part of `initialize`: validate the arguments common to all solvers, and store
+   !! them. The solver stays uninitialized until `end_initialize`.
+
+      class(hompack_solver_base), intent(inout) :: self
          !! Solver object.
       integer, intent(in) :: problem_type
          !! Problem type.
@@ -242,12 +342,12 @@ contains
       integer, intent(in), optional :: dima
          !! Dimension of the parameter vector `a`. Required for curve-tracking problems, and
          !! must be absent otherwise.
-      integer, intent(out) :: dima_used
-         !! Dimension of the parameter vector: `dima` for curve tracking, `n` otherwise.
       type(hompack_status), intent(inout) :: status
-         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if an argument is invalid.
+         !! Its source is set, and its code is set to `HOMPACK_INPUT_ERROR`, with a
+         !! description, if an argument is invalid.
 
-      dima_used = 0
+      status%source = self%type_name()//".initialize"
+      self%initialized = .false.
 
       if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &
           problem_type /= HOMPACK_PROBLEM_ZERO_FIND .and. &
@@ -276,7 +376,6 @@ contains
             &fixed-point and zero-finding problems."
             return
          end if
-         dima_used = n
       else
          if (.not. associated(callbacks%rho)) then
             status%code = HOMPACK_INPUT_ERROR
@@ -293,18 +392,46 @@ contains
             status%text = "Parameter vector dimension `dima` must be greater than zero."
             return
          end if
-         dima_used = dima
       end if
 
-   end subroutine hompack_solver_base_check_problem
+      self%problem_type = problem_type
+      self%n = n
+      if (present(dima)) then
+         self%dima = dima
+      else
+         self%dima = n
+      end if
+      self%callbacks = callbacks ! copy is intentional
 
-   subroutine hompack_solver_base_check_solve(self, last_code, x0, a, status)
+   end subroutine hompack_solver_base_begin_initialize
+
+   subroutine hompack_solver_base_end_initialize(self, stat, status)
+   !! Last part of `initialize`, after the state has been allocated.
+
+      class(hompack_solver_base), intent(inout) :: self
+         !! Solver object.
+      integer, intent(in) :: stat
+         !! Error status of the allocation of the state.
+      type(hompack_status), intent(inout) :: status
+         !! Status of the initialization.
+
+      if (stat /= 0) then
+         status%code = HOMPACK_MEMORY_ERROR
+         return
+      end if
+
+      self%last_code = HOMPACK_NONE
+      self%initialized = .true.
+      status%code = HOMPACK_SUCCESS
+      status%text = "Initialization successful."
+
+   end subroutine hompack_solver_base_end_initialize
+
+   subroutine hompack_solver_base_check_solve(self, x0, a, status)
    !! Validate a call to `solve`.
 
       class(hompack_solver_base), intent(in) :: self
          !! Solver object.
-      integer, intent(in) :: last_code
-         !! Status code of the last solve or restart.
       real(dp), intent(in) :: x0(:)
          !! Initial point.
       real(dp), intent(in), optional :: a(:)
@@ -315,16 +442,6 @@ contains
       if (.not. self%initialized) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "Solver has not been initialized. Call `initialize` before `solve`."
-         return
-      end if
-
-      ! 'solve' can only be called once after 'initialize'. The tolerances and other
-      ! parameters in the configuration may have been modified by the previous run, so they
-      ! are only meant to be reused by 'restart'.
-      if (last_code /= HOMPACK_NONE) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`solve` can only be called once after `initialize`. Use `restart`, &
-         &or call `initialize` again."
          return
       end if
 
@@ -364,13 +481,11 @@ contains
 
    end subroutine hompack_solver_base_check_solve
 
-   subroutine hompack_solver_base_check_restart(self, last_code, status)
+   subroutine hompack_solver_base_check_restart(self, status)
    !! Validate a call to `restart`.
 
       class(hompack_solver_base), intent(in) :: self
          !! Solver object.
-      integer, intent(in) :: last_code
-         !! Status code of the last solve or restart.
       type(hompack_status), intent(inout) :: status
          !! Set to `HOMPACK_INPUT_ERROR`, with a description, if the call is invalid.
 
@@ -380,7 +495,8 @@ contains
          return
       end if
 
-      if (last_code /= HOMPACK_TOL_INCREASED .and. last_code /= HOMPACK_ITER_LIMIT) then
+      if (self%last_code /= HOMPACK_TOL_INCREASED .and. &
+          self%last_code /= HOMPACK_ITER_LIMIT) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "Restart is only allowed if previous `solve` or `restart` ended &
          &with status code `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`."

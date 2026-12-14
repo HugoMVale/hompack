@@ -517,7 +517,7 @@ contains
       partial = solver%solve([zero])
       call assert_status(partial%status, HOMPACK_ITER_LIMIT, "nf_solver.solve", &
                             "Iteration-limit solve")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_ITER_LIMIT, &
+      call assert_integer_equal(solver%last_code, HOMPACK_ITER_LIMIT, &
                                 "Persisted iteration-limit status")
       call assert_true(partial%nfe > 0, "Partial solve evaluation count")
       call assert_true(partial%arc_length > zero, "Partial solve arc length")
@@ -531,7 +531,7 @@ contains
       call assert_true(final%nfe >= partial%nfe, "Restarted evaluation count is cumulative")
       call assert_true(final%arc_length >= partial%arc_length, &
                        "Restarted arc length is cumulative")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_SUCCESS, &
+      call assert_integer_equal(solver%last_code, HOMPACK_SUCCESS, &
                                 "Persisted restart success")
    end subroutine test_iteration_limit_restart
 
@@ -557,9 +557,13 @@ contains
       partial = solver%solve([zero])
       call assert_status(partial%status, HOMPACK_TOL_INCREASED, "nf_solver.solve", &
                             "Tolerance-increase solve")
-      call assert_true(solver%config%arcre > 0.5_dp*eps64, "Arc tolerance increased")
-      call assert_true(solver%config%ansre > 0.5_dp*eps64, "Answer tolerance increased")
-      call assert_integer_equal(solver%state%last_code, HOMPACK_TOL_INCREASED, &
+      call assert_true(partial%rtol_min > 0.5_dp*eps64, "Relative tolerance bound is reported")
+      call assert_true(partial%atol_min >= 0.5_dp*eps64, "Absolute tolerance bound is reported")
+      call assert_real_close(solver%config%arcre, 0.5_dp*eps64, zero, zero, &
+                             "arcre is not modified")
+      call assert_real_close(solver%config%ansre, 0.5_dp*eps64, zero, zero, &
+                             "ansre is not modified")
+      call assert_integer_equal(solver%last_code, HOMPACK_TOL_INCREASED, &
                                 "Persisted tolerance-increase status")
 
       solver%config%arcre = 0.5e-4_dp
@@ -571,12 +575,18 @@ contains
                             "Tolerance-increase restart")
       call assert_vector_close(final%x, [1.0_dp], 1.0e-10_dp, 1.0e-10_dp, &
                                "Tolerance-restarted endpoint")
+
+      ! A new solve starts without the bounds of the previous one
+      final = solver%solve([zero])
+      call assert_status(final%status, HOMPACK_SUCCESS, "nf_solver.solve", &
+                            "Solve after tolerance increase")
+      call assert_real_close(final%rtol_min, zero, zero, zero, "Bound is cleared")
    end subroutine test_tolerance_increase_restart
 
    subroutine test_restart_rejection()
       !! Verify restart rejection for invalid solver lifecycle states.
       type(xf_callbacks) :: callbacks
-      type(hompack_result) :: result
+      type(hompack_result) :: first, result
       type(nf_solver) :: solver
       type(hompack_status) :: status
 
@@ -595,9 +605,13 @@ contains
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", &
                             "Restart-validation solve")
+      first = result
+      result = solver%solve([0.5_dp])
       result = solver%solve([zero])
-      call assert_input_error(result%status, "nf_solver.solve", "only be called once", &
-                              "Second solve after success")
+      call assert_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Third solve")
+      call assert_vector_close(result%x, first%x, zero, zero, "Repeated endpoint")
+      call assert_integer_equal(result%nfe, first%nfe, "Repeated evaluation count")
+      call assert_integer_equal(result%steps, first%steps, "Repeated step count")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart after success")

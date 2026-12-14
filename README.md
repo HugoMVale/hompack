@@ -40,6 +40,11 @@ Project-wide modernization items:
 The modernized solvers share the same interface, so switching between them only changes the
 names of the types (in C, of the functions) and the settings in the configuration.
 
+An initialized solver can `solve` any number of times, from different starting points or with
+different parameter vectors, and `restart` continues a solve that ran out of steps or could not
+meet the tolerances. A solver never modifies its configuration: when it has to relax the
+tolerances, the result reports the bounds in `rtol_min` and `atol_min`.
+
 In Fortran, everything a program needs is provided by the module `hompack` (`use hompack`). The
 other modules of the library are internal.
 

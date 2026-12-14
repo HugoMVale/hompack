@@ -9,12 +9,13 @@ module hompack_df
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_INPUT_ERROR, &
-                                   HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
+                                   HOMPACK_CALLBACK_ERROR, &
                                    HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
    use hompack_numerics, only: root, root_state
    use hompack_ode, only: ode_system, adams_integrator
-   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
+   use hompack_solver, only: solver_config, check_solver_config, curve_state, &
+                             hompack_result, hompack_solver_base
    implicit none
    private
 
@@ -48,12 +49,15 @@ module hompack_df
          !! Interpolated derivative. `Shape: (n+1)`.
       real(dp), allocatable :: aold(:)
          !! Previous parameter vector. `Shape: (dima)`.
+   contains
+      procedure :: alloc => df_workspace_alloc
    end type
 
    type, extends(curve_state) :: df_state
    !! State variables for [[df_solver]].
-      real(dp) :: tracktol = zero
-         !! Local error tolerance currently used by the integrator.
+      real(dp) :: anstol_min = zero
+         !! Lower bound set on `config%anstol`, because a smaller value cannot be achieved.
+         !! The corresponding bound on `config%arctol` is `rtol_min`.
       real(dp) :: arc_offset = zero
          !! Arc length followed before the last restart of the arc length.
       logical :: final_stage = .false.
@@ -78,7 +82,7 @@ module hompack_df
       procedure :: derivative => tangent_field_derivative
    end type
 
-   type :: df_config
+   type, extends(solver_config) :: df_config
    !! Container to hold the configuration for a call to [[df_solver]].
       real(dp) :: arctol = zero
          !! Local error tolerance of the integrator while tracking the zero curve. If
@@ -90,8 +94,6 @@ module hompack_df
          !! the mixed absolute and relative error of the final solution. Without `rhoa`, the
          !! error made while tracking with `arctol` remains, and the solution is typically
          !! less accurate than `anstol`.
-      integer :: max_steps = 1000
-         !! Maximum number of steps allowed in the main loop.
    end type
 
    type, extends(hompack_solver_base) :: df_solver
@@ -100,8 +102,9 @@ module hompack_df
       type(df_config) :: config
    contains
       procedure :: initialize => df_solver_initialize
-      procedure :: solve => df_solver_solve
-      procedure :: restart => df_solver_restart
+      procedure :: type_name => df_solver_type_name
+      procedure :: reset_state => df_solver_reset_state
+      procedure :: track => df_solver_track
    end type
 
 contains
@@ -141,117 +144,102 @@ contains
       type(df_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
-      integer :: dima_, ierr
+      integer :: stat
       type(df_config) :: config_
 
-      status%source = "df_solver.initialize"
-      self%initialized = .false.
-
-      call self%check_problem(problem_type, callbacks, n, dima, dima_, status)
+      call self%begin_initialize(problem_type, callbacks, n, dima, status)
       if (status%code /= HOMPACK_NONE) return
 
       if (present(config)) config_ = config
+      call resolve_config(config_, problem_type, callbacks, status)
+      if (status%code /= HOMPACK_NONE) return
 
-      ! Validate configuration parameters
-      if (config_%max_steps < 1) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.max_steps` must be greater than zero."
-         return
-      end if
+      ! Allocate the state in place, to avoid a second, unchecked allocation. Its other
+      ! fields are set at the start of each solve.
+      call self%state%alloc(n, self%dima, stat=stat)
+      call self%end_initialize(stat, status)
+      if (status%code == HOMPACK_SUCCESS) self%config = config_
+
+   end function df_solver_initialize
+
+   pure function df_solver_type_name(self) result(name)
+   !! Name of the solver type.
+
+      class(df_solver), intent(in) :: self
+         !! Solver object.
+      character(len=:), allocatable :: name
+
+      name = "df_solver"
+
+   end function df_solver_type_name
+
+   pure subroutine df_solver_reset_state(self, x0, a)
+   !! Set the start conditions of a new solve.
+
+      class(df_solver), intent(inout) :: self
+         !! Solver object.
+      real(dp), intent(in) :: x0(:)
+         !! Initial point.
+      real(dp), intent(in), optional :: a(:)
+         !! Parameter vector.
+
+      call self%state%reset(self%problem_type, x0, a)
+
+   end subroutine df_solver_reset_state
+
+   subroutine df_solver_track(self, new_budget, result)
+   !! Track the zero curve from the current state of the solver.
+
+      class(df_solver), intent(inout) :: self
+         !! Solver object.
+      logical, intent(in) :: new_budget
+         !! Whether `config%max_steps` steps are allowed, instead of those left over.
+      type(hompack_result), intent(inout) :: result
+         !! Result of the call.
+
+      integer :: code
+
+      if (new_budget) self%state%limit = self%config%max_steps
+      call fixpdf(self%state, self%callbacks, self%config, code)
+      call self%state%result(code, result)
+
+   end subroutine df_solver_track
+
+   subroutine resolve_config(config, problem_type, callbacks, status)
+   !! Validate a configuration, and substitute the default value of `arctol`.
+
+      type(df_config), intent(inout) :: config
+         !! Configuration.
+      integer, intent(in) :: problem_type
+         !! Problem type, on which the default `arctol` depends.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks, on which the default `arctol` depends.
+      type(hompack_status), intent(inout) :: status
+         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if a value is invalid.
+
+      call check_solver_config(config, status)
+      if (status%code /= HOMPACK_NONE) return
+
       ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite([config_%arctol, config_%anstol]))) then
+      if (.not. all(ieee_is_finite([config%arctol, config%anstol]))) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.arctol` and `anstol` must be finite."
          return
       end if
-      if (config_%anstol <= zero) then
+      if (config%anstol <= zero) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "`config.anstol` must be greater than zero."
          return
       end if
 
-      ! Substitute the default of the optional parameter, so that the configuration stored
-      ! in the solver is the one in effect
-      if (config_%arctol <= zero) then
-         config_%arctol = sqrt(config_%anstol)/2
+      if (config%arctol <= zero) then
+         config%arctol = sqrt(config%anstol)/2
          ! Without 'rhoa', nothing removes the error made along the curve
          if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK .and. &
-             .not. associated(callbacks%rhoa)) config_%arctol = config_%arctol/100
+             .not. associated(callbacks%rhoa)) config%arctol = config%arctol/100
       end if
 
-      self%state%last_code = HOMPACK_NONE
-      call self%state%alloc(n, dima_, stat=ierr)
-      if (ierr /= 0) then
-         status%code = HOMPACK_MEMORY_ERROR
-         return
-      end if
-
-      ! Update object fields now that initialization is successful
-      self%problem_type = problem_type
-      self%n = n
-      self%dima = dima_
-      self%callbacks = callbacks ! copy is intentional
-      self%config = config_
-      self%initialized = .true.
-
-      status%code = HOMPACK_SUCCESS
-      status%text = "Initialization successful."
-
-   end function df_solver_initialize
-
-   function df_solver_solve(self, x0, a) result(result)
-   !! Solve an initialized problem from the supplied initial point. It can be called only once
-   !! after [[df_solver_initialize]]; use [[df_solver_restart]] to continue.
-
-      class(df_solver), intent(inout) :: self
-         !! Solver object.
-      real(dp), intent(in) :: x0(:)
-         !! Initial point for the solver. For fixed-point and zero-finding problems, this is
-         !! the initial guess \(a\). For curve-tracking problems, this is the initial solution
-         !! \(x_0\) at \(\lambda=0\).
-      real(dp), intent(in), optional :: a(:)
-         !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
-         !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
-      type(hompack_result) :: result
-
-      integer :: code
-
-      result%status%source = "df_solver.solve"
-      call self%check_solve(self%state%last_code, x0, a, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
-
-      ! Set the start conditions and call the solver
-      call self%state%reset(self%problem_type, x0, a)
-      self%state%tracktol = self%config%arctol
-      self%state%limit = self%config%max_steps
-      call fixpdf(self%state, self%callbacks, self%config, code)
-
-      call self%state%result(code, result)
-
-   end function df_solver_solve
-
-   function df_solver_restart(self) result(result)
-   !! Continue a solve whose previous status permits restart.
-
-      class(df_solver), intent(inout) :: self
-         !! Solver object.
-      type(hompack_result) :: result
-
-      integer :: code
-
-      result%status%source = "df_solver.restart"
-      call self%check_restart(self%state%last_code, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
-
-      ! Call the solver. After an iteration limit, a full budget of steps is granted; after a
-      ! tolerance increase, the remaining steps of the interrupted call are used.
-      code = self%state%last_code
-      if (code == HOMPACK_ITER_LIMIT) self%state%limit = self%config%max_steps
-      call fixpdf(self%state, self%callbacks, self%config, code)
-
-      call self%state%result(code, result)
-
-   end function df_solver_restart
+   end subroutine resolve_config
 
    subroutine fixpdf(state, callbacks, config, code)
    !! This subroutine finds a fixed point or zero of the N-dimensional vector function
@@ -271,21 +259,20 @@ contains
    !! generally more robust than the `nf` solver, but may be slower by a factor of two.
 
       type(df_state), intent(inout), target :: state
-         !! State, set to the start conditions by [[df_state_reset]]. On a restart, the
+         !! State, set to the start conditions by `df_state%reset`. On a restart, the
          !! state left by the previous call. `state%limit` is the number of steps allowed in
          !! this call.
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
-      type(df_config), intent(inout) :: config
-         !! Configuration parameters, with defaults already substituted. If `code` is
-         !! `HOMPACK_TOL_INCREASED`, the tolerance in use is increased on output: `arctol`,
-         !! and also `anstol` if the final stage had been reached.
+      type(df_config), intent(in) :: config
+         !! Configuration parameters, with defaults already substituted.
       integer, intent(out) :: code
          !! Status code:
          !!
          !! * `HOMPACK_SUCCESS` : normal return.
-         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; tolerances
-         !!   have been increased and the routine may be called again.
+         !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; a lower bound
+         !!   has been set in `state`, on `arctol`, and also on `anstol` if the final stage
+         !!   had been reached. The routine may be called again.
          !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
          !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
          !! * `HOMPACK_LOST_CURVE` : the algorithm lost the zero curve; `arctol` or `anstol`
@@ -323,7 +310,6 @@ contains
             restart_curve = .true.
          else if (state%y(1) > LAMBDA_FINAL_STAGE .and. .not. state%final_stage) then
             state%final_stage = .true.
-            state%tracktol = config%anstol
             restart_curve = .true.
          end if
 
@@ -342,7 +328,7 @@ contains
             if (state%y(1) < one) exit
 
             if (state%final_stage) then
-               call find_end_point(state, config%anstol, code)
+               call find_end_point(state, max(config%anstol, state%anstol_min), code)
                return
             end if
 
@@ -350,7 +336,6 @@ contains
             call back_up(state, code)
             if (code /= HOMPACK_NONE) return
             state%final_stage = .true.
-            state%tracktol = config%anstol
             restart_curve = .true.
          end do
 
@@ -369,7 +354,7 @@ contains
          !! State of the solver.
       type(tangent_field), intent(inout) :: field
          !! Differential equation of the zero curve.
-      type(df_config), intent(inout) :: config
+      type(df_config), intent(in) :: config
          !! Configuration parameters.
       integer, intent(in) :: iter
          !! Iteration of the main loop.
@@ -377,22 +362,33 @@ contains
          !! `HOMPACK_NONE` if the tracking can continue, otherwise the status of the solve.
 
       logical :: crash, stop_requested
+      real(dp) :: tol
+
+      ! The requested tolerance of the current stage, unless it cannot be achieved
+      if (state%final_stage) then
+         tol = max(config%anstol, state%anstol_min)
+      else
+         tol = max(config%arctol, state%rtol_min)
+      end if
 
       associate (ws => state%workspace, integrator => state%integrator)
 
          ! Error relative to 1 + |y|, component by component
          ws%wt = abs(state%y) + one
 
-         call integrator%step(field, state%y, ws%wt, state%tracktol, crash, code)
+         call integrator%step(field, state%y, ws%wt, tol, crash, code)
          state%s = state%arc_offset + integrator%t
          if (code /= HOMPACK_NONE) return
 
          ! No step was taken, because the step size or the tolerance were too small
          if (crash) then
             code = HOMPACK_TOL_INCREASED
-            config%arctol = max(config%arctol, state%tracktol)
+            ! 'tol' has been increased by the integrator. It applies to the relative and
+            ! absolute errors alike
+            state%rtol_min = max(state%rtol_min, tol)
+            state%atol_min = state%rtol_min
             ! Before the final stage, the requested accuracy of the answer is kept
-            if (state%final_stage) config%anstol = state%tracktol
+            if (state%final_stage) state%anstol_min = tol
             state%limit = state%limit - iter
             return
          end if
@@ -567,6 +563,46 @@ contains
 
    end subroutine tangent_field_derivative
 
+   pure subroutine df_workspace_alloc(self, n, dima, stat)
+   !! (Re)allocate all the arrays of the workspace and set them to zero.
+
+      class(df_workspace), intent(inout) :: self
+         !! Workspace.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: dima
+         !! Dimension of the parameter vector `a`.
+      integer, intent(out) :: stat
+         !! Error status of the allocation.
+
+      integer :: ierr(9)
+
+      ! Release every array first: after a failed allocation, only some of them exist
+      if (allocated(self%qr)) deallocate (self%qr)
+      if (allocated(self%tau)) deallocate (self%tau)
+      if (allocated(self%work)) deallocate (self%work)
+      if (allocated(self%z)) deallocate (self%z)
+      if (allocated(self%pivot)) deallocate (self%pivot)
+      if (allocated(self%wt)) deallocate (self%wt)
+      if (allocated(self%yi)) deallocate (self%yi)
+      if (allocated(self%ypi)) deallocate (self%ypi)
+      if (allocated(self%aold)) deallocate (self%aold)
+
+      allocate (self%qr(n, n + 1), source=zero, stat=ierr(1))
+      allocate (self%tau(n + 1), source=zero, stat=ierr(2))
+      allocate (self%work(3*n + 3), source=zero, stat=ierr(3))
+      allocate (self%z(n + 1), source=zero, stat=ierr(4))
+      allocate (self%pivot(n + 1), source=0, stat=ierr(5))
+      allocate (self%wt(n + 1), source=zero, stat=ierr(6))
+      allocate (self%yi(n + 1), source=zero, stat=ierr(7))
+      allocate (self%ypi(n + 1), source=zero, stat=ierr(8))
+      allocate (self%aold(dima), source=zero, stat=ierr(9))
+
+      stat = 0
+      if (any(ierr /= 0)) stat = ierr(findloc(ierr /= 0, .true., dim=1))
+
+   end subroutine df_workspace_alloc
+
    pure subroutine df_state_alloc(self, n, dima, stat)
    !! (Re)allocate all the arrays of `df_state` and set them to zero.
 
@@ -579,25 +615,11 @@ contains
       integer, intent(out) :: stat
          !! Error status of the allocation.
 
-      integer :: ierr(11)
+      integer :: ierr(3)
 
-      ierr = 0
-      call self%alloc_curve(n, dima, stat=ierr(1))
+      call self%curve_state%alloc(n, dima, stat=ierr(1))
       call self%integrator%initialize(n + 1, zero, INITIAL_STEP, stat=ierr(2))
-
-      associate (ws => self%workspace)
-         ! Release every array at once: after a failed allocation, only some of them exist
-         ws = df_workspace()
-         allocate (ws%qr(n, n + 1), source=zero, stat=ierr(3))
-         allocate (ws%tau(n + 1), source=zero, stat=ierr(4))
-         allocate (ws%work(3*n + 3), source=zero, stat=ierr(5))
-         allocate (ws%z(n + 1), source=zero, stat=ierr(6))
-         allocate (ws%pivot(n + 1), source=0, stat=ierr(7))
-         allocate (ws%wt(n + 1), source=zero, stat=ierr(8))
-         allocate (ws%yi(n + 1), source=zero, stat=ierr(9))
-         allocate (ws%ypi(n + 1), source=zero, stat=ierr(10))
-         allocate (ws%aold(dima), source=zero, stat=ierr(11))
-      end associate
+      call self%workspace%alloc(n, dima, stat=ierr(3))
 
       if (any(ierr /= 0)) then
          stat = ierr(findloc(ierr /= 0, .true., dim=1))
@@ -621,8 +643,9 @@ contains
       real(dp), intent(in), optional :: a(:)
          !! Parameter vector of the homotopy, for curve-tracking problems.
 
-      call self%reset_curve(problem_type, x0, a)
+      call self%curve_state%reset(problem_type, x0, a)
       self%arc_offset = zero
+      self%anstol_min = zero
       self%final_stage = .false.
       self%integrator%h = INITIAL_STEP
       self%integrator%hold = one

@@ -150,8 +150,8 @@ contains
    end function hompack_qf_init_rho
 
    function hompack_qf_solve(handle, x0_ptr, a_ptr, x_ptr, result_ptr) result(code) bind(C)
-   !! Solve an initialized problem from the supplied initial point. It can be called
-   !! only once after each initialization.
+   !! Solve an initialized problem from the supplied initial point. Each call starts
+   !! anew; use the `restart` function to continue the previous one.
 
       type(c_ptr), value :: handle
          !! Solver handle returned by [[hompack_qf_create]].

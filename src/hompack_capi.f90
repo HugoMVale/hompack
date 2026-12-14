@@ -32,7 +32,7 @@ module hompack_capi
    public :: solve_handle, restart_handle, message_handle
    public :: store_init_status
 
-   integer(c_int), parameter :: ABI_VERSION = 2
+   integer(c_int), parameter :: ABI_VERSION = 3
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
    integer :: k_
@@ -182,6 +182,10 @@ module hompack_capi
          !! Number of homotopy Jacobian evaluations.
       integer(c_int) :: steps
          !! Cumulative number of steps taken along the curve, across restarts.
+      real(c_double) :: rtol_min
+         !! Lower bound set by the solver on the relative tolerances, or zero.
+      real(c_double) :: atol_min
+         !! Lower bound set by the solver on the absolute tolerances, or zero.
    end type result_c
 
    type :: capi_context
@@ -804,6 +808,8 @@ contains
          c_result%lambda = result%lambda
          c_result%nfe = int(result%nfe, c_int)
          c_result%steps = int(result%steps, c_int)
+         c_result%rtol_min = result%rtol_min
+         c_result%atol_min = result%atol_min
       end if
       status = result%status
       status%source = source
@@ -820,7 +826,8 @@ contains
 
       if (.not. c_associated(result_ptr)) return
       call c_f_pointer(result_ptr, c_result)
-      c_result = result_c(arc_length=0.0_c_double, lambda=0.0_c_double, nfe=0, steps=0)
+      c_result = result_c(arc_length=0.0_c_double, lambda=0.0_c_double, nfe=0, steps=0, &
+                          rtol_min=0.0_c_double, atol_min=0.0_c_double)
    end subroutine clear_result
 
    integer(c_int) function store_init_status(context, problem_type, status) result(code)

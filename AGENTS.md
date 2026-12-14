@@ -75,6 +75,7 @@ Optional meson flags:
 - **Case**: Lower case for new/modified Fortran code.
 - **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
 - **Modules**: every module is named `hompack` or `hompack_*`. `hompack` (`src/hompack.f90`) is the whole public Fortran interface: add public entities there, not as re-exports in other modules. Examples use only `hompack`.
+- **Solvers**: extend `hompack_solver_base`, `solver_config` and `curve_state` (`src/hompack_solver.f90`); `solve` and `restart` live in the base type. A solver never modifies its configuration.
 - **Type names**: no `_t` suffix for derived types; it is used only for the abstract interfaces of procedures (e.g. `f_t`).
 - **Implicit typing**: Not allowed.
 - **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/hompack_blas_interfaces.f90` and `src/hompack_lapack_interfaces.f90`.

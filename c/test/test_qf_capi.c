@@ -70,6 +70,7 @@ static void test_tolerance_increase(hompack_qf_solver *solver)
     double x[1] = {0.0};
     hompack_qf_config config;
     hompack_qf_config in_effect;
+    hompack_result result;
 
     hompack_qf_config_defaults(&config);
     config.arcre = config.arcae = config.ansre = config.ansae = 0.5 * DBL_EPSILON;
@@ -78,9 +79,10 @@ static void test_tolerance_increase(hompack_qf_solver *solver)
                HOMPACK_SUCCESS, solver);
 
     /* x aliases x0. */
-    CHECK_CODE(hompack_qf_solve(solver, x, NULL, x, NULL), HOMPACK_TOL_INCREASED, solver);
+    CHECK_CODE(hompack_qf_solve(solver, x, NULL, x, &result), HOMPACK_TOL_INCREASED, solver);
+    CHECK(result.rtol_min > config.ansre && result.atol_min >= config.ansae);
     CHECK_CODE(hompack_qf_get_config(solver, &in_effect), HOMPACK_SUCCESS, solver);
-    CHECK(in_effect.arcre > config.arcre && in_effect.ansre > config.ansre);
+    CHECK(in_effect.arcre == config.arcre && in_effect.ansre == config.ansre);
 
     p.f_calls = 0;
     CHECK(hompack_qf_restart(solver, x, NULL) != HOMPACK_INPUT_ERROR);

@@ -44,9 +44,9 @@ monitor, user_data, config)`, and the parameter vector `a` is passed to `hompack
 For the other problem types, `a` must be `NULL`. `hompack_df_init_rho` takes one more
 callback, `rhoa`, after `rhojac` (see below).
 
-A solver is solved once per initialization. A solve that ended with
-`HOMPACK_ITER_LIMIT` or `HOMPACK_TOL_INCREASED` can be continued with
-`hompack_nf_restart`; any other outcome requires a new initialization.
+An initialized solver can solve any number of times, each time starting anew from the given
+point. A solve that ended with `HOMPACK_ITER_LIMIT` or `HOMPACK_TOL_INCREASED` can instead
+be continued with `hompack_nf_restart`.
 
 ## Callbacks
 
@@ -108,9 +108,11 @@ of the most recent operation, including the reason for an input error, is return
 next operation on it. `hompack_status_string(code)` returns a static description of any
 status code.
 
-`hompack_nf_get_config` returns the configuration in effect: after initialization, with the
-defaults substituted for nonpositive inputs; after a solve or restart, also with the
-tolerances increased by the solver.
+`hompack_nf_get_config` returns the configuration in effect, with the defaults substituted
+for nonpositive inputs. Solving does not modify it. When the requested tolerances cannot be
+achieved, the solver returns `HOMPACK_TOL_INCREASED` and reports the lower bounds it has set
+on them in `rtol_min` and `atol_min` of `hompack_result`; `hompack_nf_restart` continues with
+those.
 
 ## Configuration
 

@@ -198,7 +198,7 @@ static int affine_jac(int n, const double *x, double *jac, void *data)
 
 static void test_null_handle(void)
 {
-    hompack_result result = {1.0, 1.0, 1, 1};
+    hompack_result result = {1.0, 1.0, 1, 1, 1.0, 1.0};
     config_t config;
     double x[1] = {0.0};
     probe p = {.n = 1};
@@ -212,6 +212,7 @@ static void test_null_handle(void)
     /* The result is zeroed, not left with stale values. */
     CHECK(result.arc_length == 0.0 && result.lambda == 0.0);
     CHECK(result.nfe == 0 && result.steps == 0);
+    CHECK(result.rtol_min == 0.0 && result.atol_min == 0.0);
     CHECK_CODE(S(restart)(NULL, x, NULL), HOMPACK_INPUT_ERROR, NULL);
     CHECK_CODE(S(get_config)(NULL, &config), HOMPACK_INPUT_ERROR, NULL);
 }
@@ -306,7 +307,7 @@ static void test_message_sources(solver_t *solver)
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_solve`") != NULL);
     CHECK_CODE(S(restart)(solver, x, NULL), HOMPACK_ITER_LIMIT, solver);
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_restart`") != NULL);
-    CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_INPUT_ERROR, solver);
+    CHECK_CODE(S(solve)(solver, x, x, x, NULL), HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_solve`") != NULL);
     CHECK_CODE(init_rho(solver, 1, 0, curve_rho, NULL, NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
@@ -348,9 +349,10 @@ static void test_zero_find_and_restart(solver_t *solver)
     CHECK(fabs(result.lambda - 1.0) < 1.0e-10);
     CHECK(p.f_calls > 0 && p.jac_calls > 0 && !p.bad_size);
 
-    /* solve can be called only once per initialization. */
-    CHECK_CODE(S(solve)(solver, initial, NULL, solution, &result),
-               HOMPACK_INPUT_ERROR, solver);
+    /* solve starts anew each time; restart needs an unfinished solve. */
+    CHECK_CODE(S(restart)(solver, solution, &result), HOMPACK_INPUT_ERROR, solver);
+    code = S(solve)(solver, initial, NULL, solution, &result);
+    CHECK(code == HOMPACK_SUCCESS || code == HOMPACK_ITER_LIMIT);
 }
 
 static void test_finite_difference_jacobian(solver_t *solver)

@@ -12,12 +12,12 @@ module hompack_qf
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
-                                   HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, &
-                                   HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, &
-                                   HOMPACK_MEMORY_ERROR, HOMPACK_NONFINITE
+                                   HOMPACK_RANK_LOSS, HOMPACK_NEWTON_FAILED, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
+                                   HOMPACK_NONFINITE
    use hompack_homotopy, only: homotopy_map, homotopy_jacobian
    use hompack_numerics, only: qofs
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
                                           resolve_pc_config, resolve_step_bounds, &
@@ -36,8 +36,6 @@ module hompack_qf
 
    type, extends(pc_state) :: qf_state
    !! State variables for [[qf_solver]].
-      type(step_bounds) :: sspar
-         !! Step-size control parameters in effect.
       real(dp) :: wk = zero
          !! Curvature estimate of the last step.
       type(qr_factorization) :: qr
@@ -68,8 +66,9 @@ module hompack_qf
       type(qf_config) :: config
    contains
       procedure :: initialize => qf_solver_initialize
-      procedure :: solve => qf_solver_solve
-      procedure :: restart => qf_solver_restart
+      procedure :: type_name => qf_solver_type_name
+      procedure :: reset_state => qf_solver_reset_state
+      procedure :: track => qf_solver_track
    end type
 
 contains
@@ -109,125 +108,97 @@ contains
       type(qf_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
-      integer :: dima_, ierr
+      integer :: stat
       type(qf_config) :: config_
 
-      status%source = "qf_solver.initialize"
-      self%initialized = .false.
-
-      call self%check_problem(problem_type, callbacks, n, dima, dima_, status)
+      call self%begin_initialize(problem_type, callbacks, n, dima, status)
       if (status%code /= HOMPACK_NONE) return
 
       if (present(config)) config_ = config
-
-      ! Validate configuration parameters
-      call check_pc_config(config_, status)
+      call resolve_config(config_, n, status)
       if (status%code /= HOMPACK_NONE) return
 
-      ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite( &
-                    [config_%sspar%hmin, config_%sspar%hmax, config_%sspar%bmin, &
-                     config_%sspar%bmax]))) then
-         status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.sspar` must be finite."
-         return
-      end if
-
-      ! Substitute the defaults of the optional parameters, so that the configuration stored
-      ! in the solver is the one in effect, and check the consistency of the result
-      call resolve_pc_config(config_)
-      call resolve_step_bounds(config_%sspar, n, bmax=7.0_dp)
-      call check_step_bounds(config_%sspar, status)
-      if (status%code /= HOMPACK_NONE) return
-
-      ! Allocate the state in place, to avoid a second, unchecked allocation. The scalar
-      ! fields are reset at the start of each solve.
-      self%state%last_code = HOMPACK_NONE
-      call self%state%alloc(n, dima_, stat=ierr)
-      if (ierr /= 0) then
-         status%code = HOMPACK_MEMORY_ERROR
-         return
-      end if
-
-      ! Update object fields now that initialization is successful
-      self%problem_type = problem_type
-      self%n = n
-      self%dima = dima_
-      self%callbacks = callbacks ! copy is intentional
-      self%config = config_
-      self%initialized = .true.
-
-      ! Finalize
-      status%code = HOMPACK_SUCCESS
-      status%text = "Initialization successful."
+      ! Allocate the state in place, to avoid a second, unchecked allocation. Its other
+      ! fields are set at the start of each solve.
+      call self%state%alloc(n, self%dima, stat=stat)
+      call self%end_initialize(stat, status)
+      if (status%code == HOMPACK_SUCCESS) self%config = config_
 
    end function qf_solver_initialize
 
-   function qf_solver_solve(self, x0, a) result(result)
-   !! Solve an initialized problem from the supplied initial point. It can be called only once
-   !! after [[qf_solver_initialize]]; use [[qf_solver_restart]] to continue.
+   pure function qf_solver_type_name(self) result(name)
+   !! Name of the solver type.
+
+      class(qf_solver), intent(in) :: self
+         !! Solver object.
+      character(len=:), allocatable :: name
+
+      name = "qf_solver"
+
+   end function qf_solver_type_name
+
+   pure subroutine qf_solver_reset_state(self, x0, a)
+   !! Set the start conditions of a new solve.
 
       class(qf_solver), intent(inout) :: self
          !! Solver object.
       real(dp), intent(in) :: x0(:)
-         !! Initial point for the solver. For fixed-point and zero-finding problems, this is
-         !! the initial guess \(a\). For curve-tracking problems, this is the initial solution
-         !! \(x_0\) at \(\lambda=0\).
+         !! Initial point.
       real(dp), intent(in), optional :: a(:)
-         !! Parameter vector \(a\) for curve-tracking problems. Required if the solver was
-         !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
-      type(hompack_result) :: result
+         !! Parameter vector.
 
-      integer :: code
+      call self%state%reset(self%problem_type, x0, a)
 
-      result%status%source = "qf_solver.solve"
-      call self%check_solve(self%state%last_code, x0, a, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
+   end subroutine qf_solver_reset_state
 
-      ! Set the start conditions and call the solver
-      call self%state%reset_pc(self%problem_type, x0, a)
-      self%state%limit = self%config%max_steps
-      call run(self, code)
-
-      call self%state%result(code, result)
-
-   end function qf_solver_solve
-
-   function qf_solver_restart(self) result(result)
-   !! Continue a solve whose previous status permits restart.
-
-      class(qf_solver), intent(inout) :: self
-         !! Solver object.
-      type(hompack_result) :: result
-
-      integer :: code
-
-      result%status%source = "qf_solver.restart"
-      call self%check_restart(self%state%last_code, result%status)
-      if (result%status%code /= HOMPACK_NONE) return
-
-      ! Call the solver. After an iteration limit, a full budget of steps is granted; after a
-      ! tolerance increase, the remaining steps of the interrupted call are used.
-      code = self%state%last_code
-      if (code == HOMPACK_ITER_LIMIT) self%state%limit = self%config%max_steps
-      call run(self, code)
-
-      call self%state%result(code, result)
-
-   end function qf_solver_restart
-
-   subroutine run(self, code)
+   subroutine qf_solver_track(self, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(qf_solver), intent(inout) :: self
          !! Solver object.
-      integer, intent(out) :: code
-         !! Status code, see [[track_curve]].
+      logical, intent(in) :: new_budget
+         !! Whether `config%max_steps` steps are allowed, instead of those left over.
+      type(hompack_result), intent(inout) :: result
+         !! Result of the call.
 
-      self%state%sspar = self%config%sspar
+      integer :: code
+
+      if (new_budget) self%state%limit = self%config%max_steps
       call track_curve(self%state, self%callbacks, self%config, code)
+      call self%state%result(code, result)
 
-   end subroutine run
+   end subroutine qf_solver_track
+
+   subroutine resolve_config(config, n, status)
+   !! Validate a configuration, substitute the default values of the optional (nonpositive)
+   !! parameters, and check the consistency of the result.
+
+      type(qf_config), intent(inout) :: config
+         !! Configuration.
+      integer, intent(in) :: n
+         !! Problem dimension, on which the default `hmin` depends.
+      type(hompack_status), intent(inout) :: status
+         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if a value is invalid.
+
+      call check_pc_config(config, status)
+      if (status%code /= HOMPACK_NONE) return
+
+      associate (sspar => config%sspar)
+
+         ! Check finiteness first: comparisons with NaN are always false
+         if (.not. all(ieee_is_finite([sspar%hmin, sspar%hmax, sspar%bmin, sspar%bmax]))) then
+            status%code = HOMPACK_INPUT_ERROR
+            status%text = "`config.sspar` must be finite."
+            return
+         end if
+
+         call resolve_pc_config(config)
+         call resolve_step_bounds(sspar, n, bmax=7.0_dp)
+         call check_step_bounds(sspar, status)
+
+      end associate
+
+   end subroutine resolve_config
 
    subroutine qf_state_take_step(self, callbacks, config)
    !! Take one step along the zero curve with [[stepqf]].
@@ -239,9 +210,13 @@ contains
       class(pc_config), intent(in) :: config
          !! Configuration, from which the tolerances of the step are taken.
 
-      self%relerr = config%arcre
-      self%abserr = config%arcae
-      call stepqf(self, callbacks, self%sspar)
+      select type (config)
+      class is (qf_config)
+         call self%set_tolerances(config%arcre, config%arcae)
+         call stepqf(self, callbacks, config%sspar)
+      class default
+         self%status = HOMPACK_INTERNAL_ERROR
+      end select
 
    end subroutine qf_state_take_step
 
@@ -449,7 +424,7 @@ contains
 
       state%crash = .false.
 
-      ! On the first step, compute the tangent at the initial point. 'reset_pc' sets 'yp'
+      ! On the first step, compute the tangent at the initial point. 'reset' sets 'yp'
       ! and 'ypold' to the direction of increasing lambda, which orients it
       if (state%start) then
          call tangent(state, callbacks, state%y, state%ypold, state%yp, state%rho)
@@ -612,7 +587,7 @@ contains
       if (allocated(self%z_prev)) deallocate (self%z_prev)
       if (allocated(self%f_prev)) deallocate (self%f_prev)
 
-      call self%alloc_curve(n, dima, stat=ierr(1))
+      call self%curve_state%alloc(n, dima, stat=ierr(1))
       call self%qr%alloc(n + 1, stat=ierr(2))
       allocate (self%jac(n, n + 1), source=zero, stat=ierr(3))
       allocate (self%augmented(n + 1, n + 1), source=zero, stat=ierr(4))

@@ -112,6 +112,7 @@ static void test_tolerance_increase(hompack_df_solver *solver)
     double x[1] = {0.0};
     hompack_df_config config;
     hompack_df_config in_effect;
+    hompack_result result;
     int code;
 
     hompack_df_config_defaults(&config);
@@ -120,11 +121,12 @@ static void test_tolerance_increase(hompack_df_solver *solver)
     CHECK_CODE(hompack_df_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
                                  linear_jac, NULL, &p, &config),
                HOMPACK_SUCCESS, solver);
-    CHECK_CODE(hompack_df_solve(solver, x, NULL, x, NULL), HOMPACK_TOL_INCREASED, solver);
+    CHECK_CODE(hompack_df_solve(solver, x, NULL, x, &result), HOMPACK_TOL_INCREASED, solver);
 
-    /* Only the tolerance that could not be met is increased. */
+    /* The bound is reported in the result, and the configuration is not modified. */
+    CHECK(result.rtol_min > config.arctol && result.atol_min == result.rtol_min);
     CHECK_CODE(hompack_df_get_config(solver, &in_effect), HOMPACK_SUCCESS, solver);
-    CHECK(in_effect.arctol > config.arctol);
+    CHECK(in_effect.arctol == config.arctol);
     CHECK(in_effect.anstol == config.anstol);
     CHECK(in_effect.max_steps == config.max_steps);
 

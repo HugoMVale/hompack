@@ -6,8 +6,11 @@ module hompack
 !! internal, and may change without notice.
 !!
 !! Each method has a solver type, [[nf_solver]], [[df_solver]] and [[qf_solver]], and a
-!! configuration type. A solver is initialized with a problem type and the user callbacks,
-!! held by [[xf_callbacks]], and then solves the problem from a given point:
+!! configuration type. All extend [[hompack_solver_base]], which provides `solve` and
+!! `restart`, so code that drives a solve can be written once for all methods.
+!!
+!! A solver is initialized with a problem type and the user callbacks, held by
+!! [[xf_callbacks]], and then solves the problem from a given point:
 !!
 !!```fortran
 !! use hompack, only: dp, xf_callbacks, nf_solver, hompack_status, hompack_result, &
@@ -28,7 +31,7 @@ module hompack
                                    HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
                                    HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, &
                                    HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
-   use hompack_solver, only: hompack_result
+   use hompack_solver, only: hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds
    use hompack_nf, only: nf_solver, nf_config, nf_step_bounds
    use hompack_df, only: df_solver, df_config
@@ -45,7 +48,7 @@ module hompack
              HOMPACK_PROBLEM_CURVE_TRACK
 
    ! Outcome of the operations
-   public :: hompack_status, hompack_result, HOMPACK_STATUS_TABLE
+   public :: hompack_solver_base, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
    public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
              HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
              HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &

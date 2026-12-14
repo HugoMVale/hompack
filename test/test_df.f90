@@ -372,8 +372,10 @@ contains
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_TOL_INCREASED, "df_solver.solve", &
                          "arctol too small")
-      call assert_true(solver%config%arctol > 0.5_dp*eps64, "arctol is increased")
-      call assert_real_close(solver%config%anstol, 1.0e-6_dp, zero, zero, "anstol is kept")
+      call assert_true(result%rtol_min > 0.5_dp*eps64, "Tolerance bound is reported")
+      call assert_true(solver%state%anstol_min == zero, "anstol is not bounded")
+      call assert_real_close(solver%config%arctol, 0.5_dp*eps64, zero, zero, &
+                             "arctol is not modified")
       ! The tolerance is only raised to the least that is attainable at the current point,
       ! so several restarts may be needed
       do restarts = 1, 100
@@ -382,8 +384,7 @@ contains
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
                          "Solve with increased arctol")
-      call assert_real_close(solver%config%anstol, 1.0e-6_dp, zero, zero, &
-                             "anstol is kept until the end")
+      call assert_true(solver%state%anstol_min == zero, "anstol is not bounded at the end")
 
       ! Both are too small: 'anstol' is increased when the final stage is reached
       call set_standard_f_callbacks(callbacks)
@@ -398,7 +399,9 @@ contains
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
                          "Solve with increased tolerances")
-      call assert_true(solver%config%anstol > 0.5_dp*eps64, "anstol is increased")
+      call assert_true(solver%state%anstol_min > 0.5_dp*eps64, "anstol is bounded")
+      call assert_real_close(solver%config%anstol, 0.5_dp*eps64, zero, zero, &
+                             "anstol is not modified")
       call assert_vector_close(result%x, [one], 1.0e-12_dp, 1.0e-12_dp, "Endpoint")
    end subroutine test_tolerance_increase_restart
 
@@ -419,9 +422,12 @@ contains
       call assert_input_error(result%status, "df_solver.restart", "only allowed", &
                               "Restart before solve")
       first = solver%solve([zero, zero])
+      result = solver%solve([0.5_dp, 0.5_dp])
       result = solver%solve([zero, zero])
-      call assert_input_error(result%status, "df_solver.solve", "only be called once", &
-                              "Second solve")
+      call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.solve", "Third solve")
+      call assert_vector_close(result%x, first%x, zero, zero, "Repeated endpoint")
+      call assert_integer_equal(result%nfe, first%nfe, "Repeated evaluation count")
+      call assert_integer_equal(result%steps, first%steps, "Repeated step count")
       result = solver%restart()
       call assert_input_error(result%status, "df_solver.restart", "only allowed", &
                               "Restart after success")
