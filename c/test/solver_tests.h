@@ -289,6 +289,30 @@ static void test_init_errors(solver_t *solver)
     CHECK(p.f_calls == 0); /* no input error reached a callback */
 }
 
+/* Messages name the C function that was called. */
+static void test_message_sources(solver_t *solver)
+{
+    probe p = {.n = 1, .target = 3.0};
+    double x[1] = {0.0};
+    config_t config;
+
+    S(config_defaults)(&config);
+    config.max_steps = 1;
+    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
+                         &p, &config),
+               HOMPACK_SUCCESS, solver);
+    CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_init_f`") != NULL);
+    CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_ITER_LIMIT, solver);
+    CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_solve`") != NULL);
+    CHECK_CODE(S(restart)(solver, x, NULL), HOMPACK_ITER_LIMIT, solver);
+    CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_restart`") != NULL);
+    CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_INPUT_ERROR, solver);
+    CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_solve`") != NULL);
+    CHECK_CODE(init_rho(solver, 1, 0, curve_rho, NULL, NULL, &p, NULL),
+               HOMPACK_INPUT_ERROR, solver);
+    CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_init_rho`") != NULL);
+}
+
 static void test_zero_find_and_restart(solver_t *solver)
 {
     probe p = {.n = 1, .target = 3.0};
@@ -549,6 +573,7 @@ static void run_common_tests(void)
     solver = S(create)();
     CHECK(solver != NULL);
     test_init_errors(solver);
+    test_message_sources(solver);
     test_zero_find_and_restart(solver);
     test_finite_difference_jacobian(solver);
     test_fixed_point(solver);

@@ -314,6 +314,13 @@ contains
       call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Missing fjac is allowed")
 
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
+      call assert_input_error(status, "nf_solver.initialize", "`dima` must not", &
+                              "dima for a zero-finding problem")
+      status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1, dima=1)
+      call assert_input_error(status, "nf_solver.initialize", "`dima` must not", &
+                              "dima for a fixed-point problem")
+
       callbacks%f => null()
       callbacks%fjac => null()
       callbacks%rho => null()
@@ -654,7 +661,7 @@ contains
 
    subroutine test_callback_errors()
       !! Verify that a nonzero error flag from any callback aborts the solve.
-      integer :: i, j, ptype, dima
+      integer :: i, j, ptype
       type(xf_callbacks) :: callbacks
       type(hompack_result) :: result
       type(nf_solver) :: solver
@@ -706,11 +713,13 @@ contains
             ptype = HOMPACK_PROBLEM_ZERO_FIND
             if (i == 3 .or. i == 4 .or. i == 7) ptype = HOMPACK_PROBLEM_CURVE_TRACK
             if (i == 5) ptype = HOMPACK_PROBLEM_FIX_POINT
-            dima = 1
-            if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) dima = 2
             write (label, "(a,a,i0)") trim(label), " failing at call ", fail_f_at + fail_jac_at
 
-            status = solver%initialize(ptype, callbacks, 1, dima=dima)
+            if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) then
+               status = solver%initialize(ptype, callbacks, 1, dima=2)
+            else
+               status = solver%initialize(ptype, callbacks, 1)
+            end if
             call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                                   trim(label)//" initialize")
 
@@ -734,7 +743,11 @@ contains
             ! The same problem succeeds when the callbacks do not fail
             fail_f_at = 0
             fail_jac_at = 0
-            status = solver%initialize(ptype, callbacks, 1, dima=dima)
+            if (ptype == HOMPACK_PROBLEM_CURVE_TRACK) then
+               status = solver%initialize(ptype, callbacks, 1, dima=2)
+            else
+               status = solver%initialize(ptype, callbacks, 1)
+            end if
             if (ptype /= HOMPACK_PROBLEM_CURVE_TRACK) then
                result = solver%solve([zero])
             else

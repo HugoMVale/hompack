@@ -29,7 +29,7 @@ module hompack_capi
    public :: create_handle, destroy_handle, get_context
    public :: prepare_f_init, prepare_rho_init
    public :: solve_handle, restart_handle, message_handle
-   public :: set_status, store_status
+   public :: store_init_status
 
    integer(c_int), parameter :: ABI_VERSION = 2
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
@@ -539,7 +539,7 @@ contains
          result = context%solver%solve(x0)
       end if
 
-      code = publish_result(context, result, x_ptr, result_ptr)
+      code = publish_result(context, source, result, x_ptr, result_ptr)
 
    end function solve_handle
 
@@ -564,7 +564,8 @@ contains
       if (.not. check_ready(context, trim(context%prefix)//"_restart", x_ptr, code)) return
 
       result = context%solver%restart()
-      code = publish_result(context, result, x_ptr, result_ptr)
+      code = publish_result(context, trim(context%prefix)//"_restart", result, x_ptr, &
+                            result_ptr)
 
    end function restart_handle
 
@@ -773,11 +774,14 @@ contains
 
    end function check_ready
 
-   integer(c_int) function publish_result(context, result, x_ptr, result_ptr) result(code)
+   integer(c_int) function publish_result(context, source, result, x_ptr, result_ptr) &
+      result(code)
    !! Copy the solution to `x`, the metadata to the optional C result, and store the status.
 
       type(capi_context), intent(inout) :: context
          !! Solver context.
+      character(len=*), intent(in) :: source
+         !! Name of the C function that was called.
       type(hompack_result), intent(in) :: result
          !! Result of the Fortran solver.
       type(c_ptr), intent(in) :: x_ptr
@@ -787,6 +791,7 @@ contains
 
       real(c_double), pointer :: x(:)
       type(result_c), pointer :: c_result
+      type(hompack_status) :: status
 
       if (allocated(result%x)) then
          call c_f_pointer(x_ptr, x, [size(result%x)])
@@ -799,7 +804,9 @@ contains
          c_result%nfe = int(result%nfe, c_int)
          c_result%steps = int(result%steps, c_int)
       end if
-      code = store_status(context, result%status)
+      status = result%status
+      status%source = source
+      code = store_status(context, status)
    end function publish_result
 
    subroutine clear_result(result_ptr)
@@ -814,6 +821,29 @@ contains
       call c_f_pointer(result_ptr, c_result)
       c_result = result_c(arc_length=0.0_c_double, lambda=0.0_c_double, nfe=0, steps=0)
    end subroutine clear_result
+
+   integer(c_int) function store_init_status(context, problem_type, status) result(code)
+   !! Store the status of the initialization of a solver, under the name of the C function
+   !! that was called, and return its code.
+
+      type(capi_context), intent(inout) :: context
+         !! Solver context.
+      integer, intent(in) :: problem_type
+         !! Problem type given to `initialize`.
+      type(hompack_status), intent(in) :: status
+         !! Status returned by `initialize`.
+
+      type(hompack_status) :: renamed
+
+      renamed = status
+      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
+         renamed%source = trim(context%prefix)//"_init_rho"
+      else
+         renamed%source = trim(context%prefix)//"_init_f"
+      end if
+      code = store_status(context, renamed)
+
+   end function store_init_status
 
    integer(c_int) function set_status(context, code, source, text) result(code_c)
    !! Store a status built by the C layer, and return its code.

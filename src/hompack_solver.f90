@@ -240,7 +240,8 @@ contains
       integer, intent(in) :: n
          !! Problem dimension.
       integer, intent(in), optional :: dima
-         !! Dimension of the parameter vector `a` for curve-tracking problems.
+         !! Dimension of the parameter vector `a`. Required for curve-tracking problems, and
+         !! must be absent otherwise.
       integer, intent(out) :: dima_used
          !! Dimension of the parameter vector: `dima` for curve tracking, `n` otherwise.
       type(hompack_status), intent(inout) :: status
@@ -267,6 +268,12 @@ contains
          if (.not. associated(callbacks%f)) then
             status%code = HOMPACK_INPUT_ERROR
             status%text = "Callback `f` must be provided for fixed-point and zero-finding problems."
+            return
+         end if
+         if (present(dima)) then
+            status%code = HOMPACK_INPUT_ERROR
+            status%text = "Parameter vector dimension `dima` must not be provided for &
+            &fixed-point and zero-finding problems."
             return
          end if
          dima_used = n

@@ -273,6 +273,16 @@ contains
       call assert_input_error(status, "df_solver.initialize", "`n`", "Zero dimension")
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
       call assert_input_error(status, "df_solver.initialize", "rho", "Missing rho")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
+      call assert_input_error(status, "df_solver.initialize", "`dima` must not", &
+                              "dima for a zero-finding problem")
+
+      ! A failed allocation can leave the workspace incomplete
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
+      deallocate (solver%state%workspace%tau)
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
+      call assert_status(status, HOMPACK_SUCCESS, "df_solver.initialize", &
+                         "Reinitialization of an incomplete workspace")
 
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
                                  config=df_config(max_steps=0))

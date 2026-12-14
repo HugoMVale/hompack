@@ -115,8 +115,8 @@ contains
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), optional :: dima
-         !! Dimension of the parameter vector \(a\) for curve-tracking problems. Required if
-         !! `problem_type` is `HOMPACK_PROBLEM_CURVE_TRACK`.
+         !! Dimension of the parameter vector \(a\). Required if `problem_type` is
+         !! `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(qf_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 

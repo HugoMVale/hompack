@@ -133,8 +133,8 @@ contains
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), optional :: dima
-         !! Dimension of the parameter vector \(a\) for curve-tracking problems. Required if
-         !! `problem_type` is `HOMPACK_PROBLEM_CURVE_TRACK`.
+         !! Dimension of the parameter vector \(a\). Required if `problem_type` is
+         !! `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(nf_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
@@ -613,8 +613,8 @@ contains
       real(dp), intent(in), contiguous :: a(:)
          !! Parameter vector used in the homotopy map.
       integer, intent(inout) :: nfe
-         !! Number of homotopy/Jacobian evaluations performed.
-         !! Incremented by one on every successful call.
+         !! Number of homotopy/Jacobian evaluations performed. Incremented by one on every
+         !! call, including those that fail.
       integer, intent(out) :: status
          !! Status:
          !!

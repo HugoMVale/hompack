@@ -145,8 +145,8 @@ contains
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), optional :: dima
-         !! Dimension of the parameter vector \(a\) for curve-tracking problems. Required if
-         !! `problem_type` is `HOMPACK_PROBLEM_CURVE_TRACK`.
+         !! Dimension of the parameter vector \(a\). Required if `problem_type` is
+         !! `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(df_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
 
@@ -595,8 +595,8 @@ contains
       call self%integrator%initialize(n + 1, zero, INITIAL_STEP, stat=ierr(2))
 
       associate (ws => self%workspace)
-         if (allocated(ws%qr)) deallocate (ws%qr, ws%tau, ws%work, ws%z, ws%pivot, ws%wt, &
-                                           ws%yi, ws%ypi, ws%aold)
+         ! Release every array at once: after a failed allocation, only some of them exist
+         ws = df_workspace()
          allocate (ws%qr(n, n + 1), source=zero, stat=ierr(3))
          allocate (ws%tau(n + 1), source=zero, stat=ierr(4))
          allocate (ws%work(3*n + 3), source=zero, stat=ierr(5))

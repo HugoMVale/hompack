@@ -5,7 +5,7 @@ module hompack_df_capi
    use iso_c_binding, only: c_associated, c_double, c_f_pointer, c_funptr, c_int, c_ptr
    use hompack_capi, only: capi_context, create_handle, destroy_handle, get_context, &
                            prepare_f_init, prepare_rho_init, solve_handle, restart_handle, &
-                           message_handle, store_status
+                           message_handle, store_init_status
    use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_INPUT_ERROR, &
                            HOMPACK_SUCCESS, hompack_status, xf_callbacks
    use hompack_df, only: df_config, df_solver
@@ -99,7 +99,7 @@ contains
       code = HOMPACK_INPUT_ERROR
       if (.not. prepare_f_init(handle, problem_type, f, fjac, monitor, data, context, &
                                callbacks)) return
-      code = finish_init(context, callbacks, int(problem_type), int(n), int(n), config_ptr)
+      code = finish_init(context, callbacks, int(problem_type), int(n), config_ptr)
 
    end function hompack_df_init_f
 
@@ -135,8 +135,8 @@ contains
       code = HOMPACK_INPUT_ERROR
       if (.not. prepare_rho_init(handle, rho, rhojac, monitor, data, context, callbacks, &
                                  rhoa)) return
-      code = finish_init(context, callbacks, HOMPACK_PROBLEM_CURVE_TRACK, int(n), int(dima), &
-                         config_ptr)
+      code = finish_init(context, callbacks, HOMPACK_PROBLEM_CURVE_TRACK, int(n), config_ptr, &
+                         dima=int(dima))
 
    end function hompack_df_init_rho
 
@@ -222,7 +222,7 @@ contains
    ! Helpers
    ! --------------------------------------------------------------------------------------
 
-   integer(c_int) function finish_init(context, callbacks, problem_type, n, dima, config_ptr) &
+   integer(c_int) function finish_init(context, callbacks, problem_type, n, config_ptr, dima) &
       result(code)
    !! Initialize the Fortran solver and store the resulting status.
 
@@ -234,10 +234,10 @@ contains
          !! Problem type.
       integer, intent(in) :: n
          !! Problem dimension.
-      integer, intent(in) :: dima
-         !! Dimension of the parameter vector `a`.
       type(c_ptr), intent(in) :: config_ptr
          !! Pointer to a `hompack_df_config`, or null to use the defaults.
+      integer, intent(in), optional :: dima
+         !! Dimension of the parameter vector `a`, for curve-tracking problems.
 
       type(df_config) :: config
       type(hompack_status) :: status
@@ -248,7 +248,7 @@ contains
       select type (solver => context%solver)
       type is (df_solver)
          status = solver%initialize(problem_type, callbacks, n, dima=dima, config=config)
-         code = store_status(context, status)
+         code = store_init_status(context, problem_type, status)
       end select
 
    end function finish_init

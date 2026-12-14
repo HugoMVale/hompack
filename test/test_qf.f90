@@ -302,6 +302,10 @@ contains
       config%sspar%bmax = 0.5_dp
       call check_config_rejected(callbacks, config, "`config.sspar.bmax`", "Expansion factor below one")
 
+
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
+      call assert_input_error(status, "qf_solver.initialize", "`dima` must not", &
+                              "dima for a zero-finding problem")
    end subroutine test_initialize_validation
 
    subroutine check_config_rejected(callbacks, config, detail, message)
