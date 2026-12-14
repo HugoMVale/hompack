@@ -5,9 +5,9 @@ module hompack_qr_factorization
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_RANK_LOSS, HOMPACK_INTERNAL_ERROR
-   use blas_interfaces, only: dgemv, dtrsv
-   use lapack_interfaces, only: dgeqrf, dorgqr
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_RANK_LOSS, HOMPACK_INTERNAL_ERROR
+   use hompack_blas_interfaces, only: dgemv, dtrsv
+   use hompack_lapack_interfaces, only: dgeqrf, dorgqr
    implicit none
    private
 

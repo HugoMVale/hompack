@@ -4,30 +4,21 @@ module hompack_df
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one
-   use hompack_core, only: xf_callbacks, hompack_status, HOMPACK_STATUS_TABLE, &
-                           homotopy_jacobian, factor_jacobian, kernel_tangent, root, root_state
-   use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
-                           HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
-                           HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, &
-                           HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
-                           HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, &
-                           HOMPACK_INACCURATE
+   use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_ZERO_FIND, &
+                              HOMPACK_PROBLEM_CURVE_TRACK
+   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
+                                   HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+                                   HOMPACK_LOST_CURVE, HOMPACK_INPUT_ERROR, &
+                                   HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
+                                   HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+   use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
+   use hompack_numerics, only: root, root_state
    use hompack_ode, only: ode_system, adams_integrator
    use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
    implicit none
    private
 
-   public :: df_state, df_config, df_solver
-
-   ! Shared entities, re-exported so that users of this solver need no other module
-   public :: xf_callbacks, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
-   public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
-             HOMPACK_PROBLEM_CURVE_TRACK
-   public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
-             HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_INPUT_ERROR, &
-             HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, &
-             HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+   public :: df_config, df_solver
 
    real(dp), parameter :: INITIAL_STEP = 0.1_dp
       !! Nominal initial step size of the ODE integrator.
@@ -577,7 +568,7 @@ contains
    end subroutine tangent_field_derivative
 
    pure subroutine df_state_alloc(self, n, dima, stat)
-   !! (Re)allocate all the arrays of [[df_state]] and set them to zero.
+   !! (Re)allocate all the arrays of `df_state` and set them to zero.
 
       class(df_state), intent(inout) :: self
          !! State object.

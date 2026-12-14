@@ -40,6 +40,9 @@ Project-wide modernization items:
 The modernized solvers share the same interface, so switching between them only changes the
 names of the types (in C, of the functions) and the settings in the configuration.
 
+In Fortran, everything a program needs is provided by the module `hompack` (`use hompack`). The
+other modules of the library are internal.
+
 * `nf` (normal flow) predicts a point along the zero curve and corrects it with Newton iterations. It is the faster one.
 * `qf` (augmented Jacobian matrix) also predicts and corrects, but with quasi-Newton iterations that update an approximation of the Jacobian instead of evaluating it at every iteration. It usually evaluates the Jacobian only about once per step, so it suits problems whose Jacobian is expensive.
 * `df` (ordinary differential equation) integrates the differential equation that defines the curve. It is generally more robust, but may be slower by a factor of two.

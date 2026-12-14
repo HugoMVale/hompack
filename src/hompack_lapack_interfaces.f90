@@ -1,4 +1,4 @@
-module lapack_interfaces
+module hompack_lapack_interfaces
 !! Double precision interfaces for the LAPACK procedures used by `hompack`.
 
    use hompack_kinds, only: dp
@@ -285,4 +285,4 @@ module lapack_interfaces
 
    end interface
 
-end module lapack_interfaces
+end module hompack_lapack_interfaces

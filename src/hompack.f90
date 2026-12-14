@@ -1,0 +1,59 @@
+module hompack
+!! Public interface of the library: find zeros or fixed points of nonlinear systems, or
+!! track zero curves, with globally convergent homotopy methods.
+!!
+!! This is the only module that programs need to use. The other modules of the library are
+!! internal, and may change without notice.
+!!
+!! Each method has a solver type, [[nf_solver]], [[df_solver]] and [[qf_solver]], and a
+!! configuration type. A solver is initialized with a problem type and the user callbacks,
+!! held by [[xf_callbacks]], and then solves the problem from a given point:
+!!
+!!```fortran
+!! use hompack, only: dp, xf_callbacks, nf_solver, hompack_status, hompack_result, &
+!!                    HOMPACK_PROBLEM_ZERO_FIND
+!!
+!! callbacks%f => my_f
+!! status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n)
+!! result = solver%solve(x0)
+!!```
+
+   use hompack_kinds, only: dp
+   use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
+                              HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
+   use hompack_status_codes, only: hompack_status, HOMPACK_STATUS_TABLE, HOMPACK_NONE, &
+                                   HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
+                                   HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, &
+                                   HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
+                                   HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, &
+                                   HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+   use hompack_solver, only: hompack_result
+   use hompack_predictor_corrector, only: step_bounds
+   use hompack_nf, only: nf_solver, nf_config, nf_step_bounds
+   use hompack_df, only: df_solver, df_config
+   use hompack_qf, only: qf_solver, qf_config
+   implicit none
+   private
+
+   ! Kind of the real arguments
+   public :: dp
+
+   ! Problem definition
+   public :: xf_callbacks
+   public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
+             HOMPACK_PROBLEM_CURVE_TRACK
+
+   ! Outcome of the operations
+   public :: hompack_status, hompack_result, HOMPACK_STATUS_TABLE
+   public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+             HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
+             HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
+             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+
+   ! Solvers
+   public :: nf_solver, nf_config, nf_step_bounds
+   public :: df_solver, df_config
+   public :: qf_solver, qf_config, step_bounds
+
+end module hompack

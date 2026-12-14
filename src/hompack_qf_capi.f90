@@ -6,8 +6,8 @@ module hompack_qf_capi
    use hompack_capi, only: capi_context, create_handle, destroy_handle, get_context, &
                            prepare_f_init, prepare_rho_init, solve_handle, restart_handle, &
                            message_handle, store_init_status
-   use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_INPUT_ERROR, &
-                           HOMPACK_SUCCESS, hompack_status, xf_callbacks
+   use hompack_problem, only: HOMPACK_PROBLEM_CURVE_TRACK, xf_callbacks
+   use hompack_status_codes, only: HOMPACK_INPUT_ERROR, HOMPACK_SUCCESS, hompack_status
    use hompack_qf, only: qf_config, qf_solver
    implicit none
    private

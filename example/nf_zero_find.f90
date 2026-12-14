@@ -2,7 +2,7 @@ module nf_zero_find_problem
 !! Brown's almost-linear function and its Jacobian.
 
    use iso_c_binding, only: c_ptr
-   use hompack_kinds, only: dp, one
+   use hompack, only: dp
    implicit none
    private
 
@@ -24,7 +24,7 @@ contains
       type(c_ptr), value :: data
          !! User data, not used here.
 
-      v(1) = product(x) - one
+      v(1) = product(x) - 1.0_dp
       v(2:n) = x(2:n) + sum(x) - real(n + 1, dp)
       ierr = 0
 
@@ -46,10 +46,10 @@ contains
 
       integer :: k
 
-      jac = one
+      jac = 1.0_dp
       do k = 1, n
          jac(1, k) = product(x(:k - 1))*product(x(k + 1:))
-         if (k > 1) jac(k, k) = jac(k, k) + one
+         if (k > 1) jac(k, k) = jac(k, k) + 1.0_dp
       end do
       ierr = 0
 
@@ -60,10 +60,9 @@ end module nf_zero_find_problem
 program nf_zero_find
 !! Find a zero of Brown's almost-linear function with the normal-flow (`nf`) solver.
 
-   use hompack_kinds, only: dp, zero
-   use hompack_nf, only: xf_callbacks, nf_config, hompack_result, nf_solver, hompack_status
-   use hompack_nf, only: HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
-                         HOMPACK_PROBLEM_ZERO_FIND
+   use hompack, only: dp, xf_callbacks, nf_config, hompack_result, nf_solver, &
+                      hompack_status, HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
+                      HOMPACK_PROBLEM_ZERO_FIND
    use nf_zero_find_problem, only: brown_f, brown_fjac
    implicit none
 
@@ -93,7 +92,7 @@ program nf_zero_find
    end if
 
    ! Solve for a given initial guess
-   x0 = zero
+   x0 = 0.0_dp
    result = solver%solve(x0)
 
    ! These two outcomes are not failures: the solve can be continued where it stopped

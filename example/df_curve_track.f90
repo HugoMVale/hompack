@@ -3,7 +3,7 @@ module df_curve_track_problem
 !! and the parameter vector \(a\) of the zero curve through a given point.
 
    use iso_c_binding, only: c_ptr
-   use hompack_kinds, only: dp, zero, one
+   use hompack, only: dp
    implicit none
    private
 
@@ -43,7 +43,7 @@ contains
       type(c_ptr), value :: data
          !! User data, not used here.
 
-      v = lambda*f(x) + (one - lambda)*(x - a)
+      v = lambda*f(x) + (1.0_dp - lambda)*(x - a)
       ierr = 0
 
    end subroutine rho
@@ -68,10 +68,10 @@ contains
       type(c_ptr), value :: data
          !! User data, not used here.
 
-      jac = zero
+      jac = 0.0_dp
       jac(:, 1) = f(x) - (x - a)
-      jac(1, 2) = one
-      jac(2, 3) = one
+      jac(1, 2) = 1.0_dp
+      jac(2, 3) = 1.0_dp
       jac(1, 3) = -0.5_dp*lambda*cos(x(2))
       jac(2, 2) = 0.5_dp*lambda*sin(x(1))
       ierr = 0
@@ -96,7 +96,7 @@ contains
       type(c_ptr), value :: data
          !! User data, not used here.
 
-      a = x + lambda*f(x)/(one - lambda)
+      a = x + lambda*f(x)/(1.0_dp - lambda)
       ierr = 0
 
    end subroutine rhoa
@@ -108,10 +108,9 @@ program df_curve_track
 !! solver. Fixed-point and zero-finding problems are solved as in the `nf_zero_find`
 !! example, with the `df` types in place of the `nf` ones.
 
-   use hompack_kinds, only: dp, zero
-   use hompack_df, only: xf_callbacks, df_config, hompack_result, df_solver, hompack_status
-   use hompack_df, only: HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
-                         HOMPACK_PROBLEM_CURVE_TRACK
+   use hompack, only: dp, xf_callbacks, df_config, hompack_result, df_solver, &
+                      hompack_status, HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
+                      HOMPACK_PROBLEM_CURVE_TRACK
    use df_curve_track_problem, only: f, rho, rhojac, rhoa
    implicit none
 
@@ -143,7 +142,7 @@ program df_curve_track
    end if
 
    ! The curve starts at the solution of rho(a, 0, x) = 0, which is x = a
-   a = zero
+   a = 0.0_dp
    x0 = a
    result = solver%solve(x0, a=a)
 

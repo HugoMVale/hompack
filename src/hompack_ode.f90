@@ -11,7 +11,7 @@ module hompack_ode
 !! so independent integrations can proceed concurrently.
 
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_NONFINITE
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_NONFINITE
    implicit none
    private
 

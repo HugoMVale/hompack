@@ -1,9 +1,12 @@
 program test_core
-!! Test suite for the homotopy map routines of [[hompack_core]].
+!! Test suite for the homotopy map routines of [[hompack_homotopy]] and [[hompack_numerics]].
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
    use hompack_kinds, only: dp
-   use hompack_core
+   use hompack_problem
+   use hompack_status_codes
+   use hompack_homotopy
+   use hompack_numerics
    use test_assertions
    use test_callbacks
    use test_problems

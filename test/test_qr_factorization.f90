@@ -2,7 +2,7 @@ program test_qr_factorization
 !! Test suite for the updatable QR factorization of [[hompack_qr_factorization]].
 
    use hompack_kinds, only: dp, zero, one
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_RANK_LOSS
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_RANK_LOSS
    use hompack_qr_factorization, only: qr_factorization
    use test_assertions
    implicit none

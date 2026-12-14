@@ -126,10 +126,13 @@ endif
 
 # Sources
 hompack_source = files(
-  'src/blas_interfaces.f90',
-  'src/lapack_interfaces.f90',
   'src/hompack_kinds.f90',
-  'src/hompack_core.f90',
+  'src/hompack_blas_interfaces.f90',
+  'src/hompack_lapack_interfaces.f90',
+  'src/hompack_status_codes.f90',
+  'src/hompack_problem.f90',
+  'src/hompack_homotopy.f90',
+  'src/hompack_numerics.f90',
   'src/hompack_qr_factorization.f90',
   'src/hompack_solver.f90',
   'src/hompack_ode.f90',
@@ -141,6 +144,7 @@ hompack_source = files(
   'src/hompack_nf_capi.f90',
   'src/hompack_df_capi.f90',
   'src/hompack_qf_capi.f90',
+  'src/hompack.f90',
 )
 
 all_sources = hompack_source + blas_source

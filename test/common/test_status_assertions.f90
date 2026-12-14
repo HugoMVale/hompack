@@ -1,7 +1,7 @@
 module test_status_assertions
 !! Assertions on the status returned by the solvers.
 
-   use hompack_core, only: hompack_status, HOMPACK_SUCCESS, HOMPACK_INPUT_ERROR
+   use hompack_status_codes, only: hompack_status, HOMPACK_SUCCESS, HOMPACK_INPUT_ERROR
    use test_assertions, only: assert_true, assert_integer_equal
    implicit none
    private

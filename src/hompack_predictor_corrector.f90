@@ -8,10 +8,12 @@ module hompack_predictor_corrector
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: xf_callbacks, hompack_status, root, root_state, qofs
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
-                           HOMPACK_ITER_LIMIT, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
-                           HOMPACK_INPUT_ERROR, HOMPACK_STOPPED
+   use hompack_problem, only: xf_callbacks
+   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
+                                   HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+                                   HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_STOPPED
+   use hompack_numerics, only: root, root_state, qofs
    use hompack_solver, only: curve_state
    implicit none
    private

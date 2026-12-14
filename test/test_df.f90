@@ -75,7 +75,7 @@ program test_df
    use ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
    use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_df
+   use hompack
    use test_assertions
    use test_callbacks
    use test_df_callbacks

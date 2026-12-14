@@ -6,15 +6,13 @@ module hompack_nf
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: xf_callbacks, hompack_status, HOMPACK_STATUS_TABLE, &
-                           homotopy_jacobian, factor_jacobian, kernel_tangent, qofs
-   use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
-                           HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
-                           HOMPACK_ITER_LIMIT, HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, &
-                           HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
-                           HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
-                           HOMPACK_NONFINITE, HOMPACK_INACCURATE
+   use hompack_problem, only: xf_callbacks
+   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
+                                   HOMPACK_ITER_LIMIT, HOMPACK_NEWTON_FAILED, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
+                                   HOMPACK_INTERNAL_ERROR, HOMPACK_NONFINITE
+   use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
+   use hompack_numerics, only: qofs
    use hompack_solver, only: hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
@@ -22,16 +20,7 @@ module hompack_nf
    implicit none
    private
 
-   public :: nf_state, nf_step_bounds, nf_config, nf_solver
-
-   ! Shared entities, re-exported so that users of this solver need no other module
-   public :: xf_callbacks, hompack_status, hompack_result, HOMPACK_STATUS_TABLE
-   public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
-             HOMPACK_PROBLEM_CURVE_TRACK
-   public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
-             HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
-             HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
-             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+   public :: nf_step_bounds, nf_config, nf_solver
 
    type :: nf_workspace
    !! Linear-algebra workspace for [[nf_solver]].
@@ -591,7 +580,7 @@ contains
    !! decomposition of that matrix, and then calculates the (unit) tangent vector and the
    !! Newton step.
 
-      use lapack_interfaces, only: dormqr
+      use hompack_lapack_interfaces, only: dormqr
 
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
@@ -731,7 +720,7 @@ contains
    end subroutine nf_workspace_alloc
 
    pure subroutine nf_state_alloc(self, n, dima, stat)
-   !! Initializes [[nf_state]], i.e., (re)allocates all allocatable arrays and sets them to
+   !! Initializes `nf_state`, i.e., (re)allocates all allocatable arrays and sets them to
    !! zero.
 
       class(nf_state), intent(inout) :: self

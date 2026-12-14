@@ -12,11 +12,12 @@ module hompack_capi
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, c_f_procpointer, &
                             c_funptr, c_int, c_loc, c_null_char, c_null_ptr, c_ptr
    use hompack_kinds, only: dp
-   use hompack_core, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
-                           HOMPACK_PROBLEM_ZERO_FIND, xf_callbacks, hompack_status, &
-                           hompack_status_row, HOMPACK_STATUS_TABLE, HOMPACK_STATUS_TEXT_LEN, &
-                           HOMPACK_MESSAGE_LEN, HOMPACK_INPUT_ERROR, HOMPACK_NONE, &
-                           HOMPACK_SUCCESS
+   use hompack_problem, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
+                              HOMPACK_PROBLEM_ZERO_FIND, xf_callbacks
+   use hompack_status_codes, only: hompack_status, hompack_status_row, &
+                                   HOMPACK_STATUS_TABLE, HOMPACK_STATUS_TEXT_LEN, &
+                                   HOMPACK_MESSAGE_LEN, HOMPACK_INPUT_ERROR, HOMPACK_NONE, &
+                                   HOMPACK_SUCCESS
    use hompack_solver, only: hompack_result, hompack_solver_base
    implicit none
    private

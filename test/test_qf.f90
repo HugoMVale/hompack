@@ -7,7 +7,7 @@ program test_qf
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
    use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, eps64
-   use hompack_qf
+   use hompack
    use test_assertions
    use test_callbacks
    use test_status_assertions

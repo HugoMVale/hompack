@@ -2,7 +2,7 @@ module qf_fixed_point_problem
 !! Watson's fixed-point map \( f_i(x) = e^{\cos(i \sum_j x_j)} \) and its Jacobian.
 
    use iso_c_binding, only: c_ptr
-   use hompack_kinds, only: dp
+   use hompack, only: dp
    implicit none
    private
 
@@ -65,10 +65,9 @@ program qf_fixed_point
 !! Zero-finding and curve-tracking problems are solved as in the `nf_zero_find` and
 !! `df_curve_track` examples, with the `qf` types.
 
-   use hompack_kinds, only: dp, zero
-   use hompack_qf, only: xf_callbacks, qf_config, hompack_result, qf_solver, hompack_status
-   use hompack_qf, only: HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
-                         HOMPACK_PROBLEM_FIX_POINT
+   use hompack, only: dp, xf_callbacks, qf_config, hompack_result, qf_solver, &
+                      hompack_status, HOMPACK_ITER_LIMIT, HOMPACK_TOL_INCREASED, &
+                      HOMPACK_PROBLEM_FIX_POINT
    use qf_fixed_point_problem, only: watson_f, watson_fjac
    implicit none
 
@@ -98,7 +97,7 @@ program qf_fixed_point
    end if
 
    ! Solve for a given initial guess
-   x0 = zero
+   x0 = 0.0_dp
    result = solver%solve(x0)
 
    ! These two outcomes are not failures: the solve can be continued where it stopped

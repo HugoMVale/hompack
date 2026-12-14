@@ -74,9 +74,10 @@ Optional meson flags:
 - **Source form**: Free-form (`.f90`) for new files; the fixed-form sources in `legacy/` are yet to be converted.
 - **Case**: Lower case for new/modified Fortran code.
 - **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
+- **Modules**: every module is named `hompack` or `hompack_*`. `hompack` (`src/hompack.f90`) is the whole public Fortran interface: add public entities there, not as re-exports in other modules. Examples use only `hompack`.
 - **Type names**: no `_t` suffix for derived types; it is used only for the abstract interfaces of procedures (e.g. `f_t`).
 - **Implicit typing**: Not allowed.
-- **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/blas_interfaces.f90` and `src/lapack_interfaces.f90`.
+- **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/hompack_blas_interfaces.f90` and `src/hompack_lapack_interfaces.f90`.
 - **Precision**: Use kinds defined in `src/hompack_kinds.f90` instead of hard-coded precision specifiers.
 - The project links against **OpenBLAS** (`link = ["openblas"]` in `fpm.toml`).
 

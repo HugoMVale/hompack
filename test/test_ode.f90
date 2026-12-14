@@ -2,7 +2,7 @@ module test_ode_systems
 
    use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
    use hompack_kinds, only: dp, one
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_CALLBACK_ERROR, HOMPACK_NONFINITE
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_CALLBACK_ERROR, HOMPACK_NONFINITE
    use hompack_ode, only: ode_system
    implicit none
 
@@ -93,7 +93,6 @@ program test_ode
 !! Test suite for the Adams integrator [[hompack_ode]].
 
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_CALLBACK_ERROR, HOMPACK_NONFINITE
    use hompack_ode, only: ode_system, adams_integrator
    use test_assertions
    use test_ode_systems
