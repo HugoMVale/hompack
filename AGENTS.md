@@ -14,7 +14,7 @@ All build tools (`fpm`, `meson`, `gfortran`, etc.) are available inside this env
 
 `hompack` is a Fortran library for finding zeros or fixed points of nonlinear systems using globally convergent probability-one homotopy algorithms. It is a modernization of the legacy HOMPACK90 Fortran 77/90 code.
 
-- Language: **Fortran** (fixed-form `.f` sources being migrated to free-form `.f90`)
+- Language: **Fortran** (free-form `.f90`), with a C API
 - Primary build system: **fpm** (Fortran Package Manager)
 - Secondary build system: **meson**
 - External dependencies: BLAS / LAPACK (linked via OpenBLAS by default)
@@ -22,11 +22,14 @@ All build tools (`fpm`, `meson`, `gfortran`, etc.) are available inside this env
 ## Source layout
 
 ```
-src/          — library source files (.f and .f90)
-test/         — test programs (TESTF.f, TESTP.f, TESTS.f)
-example/      — example programs
+src/          — library source files
+test/         — Fortran tests (test_*.f90) and their shared helpers (common/)
+example/      — Fortran example programs
 external/     — bundled reference BLAS/LAPACK subset (fallback)
-c/            — C API
+c/            — C header, examples and tests
+export/       — symbol export lists of the shared library, and their check
+legacy/       — sources still to be modernized; not built
+original/     — untouched HOMPACK90 distribution and papers
 ```
 
 ## Building and testing
@@ -68,11 +71,11 @@ Optional meson flags:
 ## Code conventions
 
 - **Fortran standard**: Fortran 2018 target for new/modified code.
-- **Source form**: Free-form (`.f90`) for new files; legacy fixed-form (`.f`) files are being converted.
+- **Source form**: Free-form (`.f90`) for new files; the fixed-form sources in `legacy/` are yet to be converted.
 - **Case**: Lower case for new/modified Fortran code.
 - **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
 - **Type names**: no `_t` suffix for derived types; it is used only for the abstract interfaces of procedures (e.g. `f_t`).
-- **Implicit typing**: Allowed in legacy files (`HOMPACK90.f`); avoid in new `.f90` files.
+- **Implicit typing**: Not allowed.
 - **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/blas_interfaces.f90` and `src/lapack_interfaces.f90`.
 - **Precision**: Use kinds defined in `src/hompack_kinds.f90` instead of hard-coded precision specifiers.
 - The project links against **OpenBLAS** (`link = ["openblas"]` in `fpm.toml`).
@@ -81,5 +84,5 @@ Optional meson flags:
 
 - Do **not** edit files under `external/` — these are vendored reference BLAS/LAPACK routines.
 - Do **not** edit files under `_site/`, `build/`, or `builddir/` — these are generated artifacts.
-- The file `src/HOMPACK90.f` is the original legacy source kept for reference while migration is in progress.
-- Tests use data files `test/INNHP.DAT` and `test/OUTHP.DAT`; do not delete them.
+- Do **not** edit files under `original/`; they are kept for reference.
+- Do **not** build on or extend the code in `legacy/`; it is to be ported into `src/` and then deleted.

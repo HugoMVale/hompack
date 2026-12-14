@@ -2,7 +2,6 @@ program test_core
 !! Test suite for the homotopy map routines of [[hompack_core]].
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-   use iso_c_binding, only: c_ptr
    use hompack_kinds, only: dp
    use hompack_core
    use test_assertions

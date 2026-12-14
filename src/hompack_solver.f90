@@ -7,8 +7,8 @@ module hompack_solver
    use hompack_core, only: xf_callbacks, hompack_status
    use hompack_core, only: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                            HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
-   use hompack_core, only: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
-                           HOMPACK_ITER_LIMIT, HOMPACK_INPUT_ERROR
+   use hompack_core, only: HOMPACK_NONE, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
+                           HOMPACK_INPUT_ERROR
    implicit none
    private
 
