@@ -150,9 +150,8 @@ contains
             njev = njev + 1
             call callbacks%rhojac(n, size(a), a, lambda, x, jac, ierr, callbacks%data)
          else
-            nfev = nfev + n + 1
             call fdjac_rho(callbacks%rho, n, size(a), a, lambda, x, v, jac, ierr, &
-                           callbacks%data)
+                           callbacks%data, nfev)
          end if
          if (ierr /= 0) then
             status = HOMPACK_CALLBACK_ERROR
@@ -174,8 +173,7 @@ contains
             njev = njev + 1
             call callbacks%fjac(n, x, jac(:, 2:n + 1), ierr, callbacks%data)
          else
-            nfev = nfev + n
-            call fdjac_f(callbacks%f, n, x, v, jac(:, 2:n + 1), ierr, callbacks%data)
+            call fdjac_f(callbacks%f, n, x, v, jac(:, 2:n + 1), ierr, callbacks%data, nfev)
          end if
          if (ierr /= 0) then
             status = HOMPACK_CALLBACK_ERROR
@@ -291,7 +289,7 @@ contains
 
    end function fd_step
 
-   subroutine fdjac_f(f, n, x, f0, jac, ierr, data)
+   subroutine fdjac_f(f, n, x, f0, jac, ierr, data, nfev)
    !! This subroutine approximates the Jacobian of \(f(x)\) by forward finite differences,
    !! \( J_{:,k} \approx (f(x + h_k e_k) - f(x))/h_k \), at a cost of `n` evaluations of `f`.
    !! The value `f0 = f(x)` must be supplied by the caller. The accuracy is of order
@@ -311,6 +309,8 @@ contains
          !! Error flag. Zero on success, otherwise the nonzero flag returned by `f`.
       type(c_ptr), value :: data
          !! User-defined data passed to `f`.
+      integer, intent(inout), optional :: nfev
+         !! If present, incremented by one per evaluation of `f`, also if it fails.
 
       integer :: k
       real(dp) :: h
@@ -321,6 +321,7 @@ contains
       do k = 1, n
          h = fd_step(x(k))
          xp(k) = x(k) + h
+         if (present(nfev)) nfev = nfev + 1
          call f(n, xp, jac(:, k), ierr, data)
          if (ierr /= 0) return
          jac(:, k) = (jac(:, k) - f0)/h
@@ -329,7 +330,7 @@ contains
 
    end subroutine fdjac_f
 
-   subroutine fdjac_rho(rho, n, dima, a, lambda, x, f0, jac, ierr, data)
+   subroutine fdjac_rho(rho, n, dima, a, lambda, x, f0, jac, ierr, data, nfev)
    !! This subroutine approximates the Jacobian of \( \rho(a, \lambda, x) \) with respect
    !! to \( (\lambda, x) \) by forward finite differences, at a cost of `n+1` evaluations
    !! of `rho`. The value `f0 = rho(a, lambda, x)` must be supplied by the caller. The
@@ -357,6 +358,8 @@ contains
          !! Error flag. Zero on success, otherwise the nonzero flag returned by `rho`.
       type(c_ptr), value :: data
          !! User-defined data passed to `rho`.
+      integer, intent(inout), optional :: nfev
+         !! If present, incremented by one per evaluation of `rho`, also if it fails.
 
       integer :: k
       real(dp) :: h
@@ -367,6 +370,7 @@ contains
       ! Derivative with respect to lambda
       h = fd_step(lambda)
       if (lambda + h > one) h = fd_step(lambda, backward=.true.)
+      if (present(nfev)) nfev = nfev + 1
       call rho(n, dima, a, lambda + h, x, jac(:, 1), ierr, data)
       if (ierr /= 0) return
       jac(:, 1) = (jac(:, 1) - f0)/h
@@ -376,6 +380,7 @@ contains
       do k = 1, n
          h = fd_step(x(k))
          xp(k) = x(k) + h
+         if (present(nfev)) nfev = nfev + 1
          call rho(n, dima, a, lambda, xp, jac(:, k + 1), ierr, data)
          if (ierr /= 0) return
          jac(:, k + 1) = (jac(:, k + 1) - f0)/h
