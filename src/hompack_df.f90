@@ -313,31 +313,30 @@ contains
             restart_curve = .true.
          end if
 
-         ! Take a step along the curve. A second step is taken in the same iteration when
-         ! the first one has to be taken back.
-         do
-            if (restart_curve) then
-               call update_parameters(state, callbacks, code)
-               if (code /= HOMPACK_NONE) return
-               call state%integrator%restart(state%integrator%t)
-            end if
-
-            call take_step(state, field, config, iter, code)
+         if (restart_curve) then
+            call update_parameters(state, callbacks, code)
             if (code /= HOMPACK_NONE) return
+            call state%integrator%restart(state%integrator%t)
+         end if
 
-            if (state%y(1) < one) exit
+         call take_step(state, field, config, iter, code)
+         if (code /= HOMPACK_NONE) return
 
-            if (state%final_stage) then
-               call find_end_point(state, max(config%answer_tol, state%answer_tol_min), code)
-               return
-            end if
+         if (state%y(1) < one) cycle
 
-            ! 'lambda' passed 1 before the final stage: back up and restart
-            call back_up(state, code)
-            if (code /= HOMPACK_NONE) return
-            state%final_stage = .true.
-            restart_curve = .true.
-         end do
+         if (state%final_stage) then
+            call find_end_point(state, max(config%answer_tol, state%answer_tol_min), code)
+            return
+         end if
+
+         ! 'lambda' passed 1 before the final stage: back up and restart right away, so
+         ! that the next step can be taken in the next iteration (or call, after a limit)
+         call back_up(state, code)
+         if (code /= HOMPACK_NONE) return
+         state%final_stage = .true.
+         call update_parameters(state, callbacks, code)
+         if (code /= HOMPACK_NONE) return
+         call state%integrator%restart(state%integrator%t)
 
       end do
 
