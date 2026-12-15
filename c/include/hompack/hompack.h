@@ -14,7 +14,7 @@
  * Bindings that mirror the declarations (for example, Python's `ctypes`) should compare it
  * with hompack_abi_version() before calling anything else.
  */
-#define HOMPACK_ABI_VERSION 4
+#define HOMPACK_ABI_VERSION 2
 
 /**
  * @brief Problem types supported by the solvers.

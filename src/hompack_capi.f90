@@ -32,7 +32,7 @@ module hompack_capi
    public :: solve_handle, restart_handle, message_handle
    public :: store_init_status
 
-   integer(c_int), parameter :: ABI_VERSION = 4
+   integer(c_int), parameter :: ABI_VERSION = 2
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
    integer :: k_
@@ -813,7 +813,7 @@ contains
          c_result%arc_length = result%arc_length
          c_result%lambda = result%lambda
          c_result%nfev = int(result%nfev, c_int)
-        c_result%njev = int(result%njev, c_int)
+         c_result%njev = int(result%njev, c_int)
          c_result%steps = int(result%steps, c_int)
          c_result%rtol_min = result%rtol_min
          c_result%atol_min = result%atol_min
