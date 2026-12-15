@@ -212,7 +212,7 @@ contains
 
       select type (config)
       class is (qf_config)
-         call self%set_tolerances(config%arcre, config%arcae)
+         call self%set_tolerances(config%track_rtol, config%track_atol)
          call stepqf(self, callbacks, config%sspar)
       class default
          self%status = HOMPACK_INTERNAL_ERROR
@@ -260,7 +260,7 @@ contains
 
       associate (n => state%n)
          call homotopy_map(callbacks, state%problem_type, n, state%a, z(1), z(2:n + 1), &
-                           f(1:n), state%status)
+                           f(1:n), state%nfev, state%status)
          f(n + 1) = dot_product(state%yp, z)
       end associate
 
@@ -329,9 +329,9 @@ contains
 
       associate (n => state%n)
 
-         state%nfe = state%nfe + 1
          call homotopy_jacobian(callbacks, state%problem_type, n, state%a, z(1), &
-                                z(2:n + 1), state%jac, state%status, rho=rho)
+                                z(2:n + 1), state%jac, state%nfev, state%njev, &
+                                state%status, rho=rho)
          if (state%status /= HOMPACK_NONE) return
 
          state%augmented(1:n, :) = state%jac

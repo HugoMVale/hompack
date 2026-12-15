@@ -55,9 +55,9 @@ module hompack_df
 
    type, extends(curve_state) :: df_state
    !! State variables for [[df_solver]].
-      real(dp) :: anstol_min = zero
-         !! Lower bound set on `config%anstol`, because a smaller value cannot be achieved.
-         !! The corresponding bound on `config%arctol` is `rtol_min`.
+      real(dp) :: answer_tol_min = zero
+         !! Lower bound set on `config%answer_tol`, because a smaller value cannot be achieved.
+         !! The corresponding bound on `config%track_tol` is `rtol_min`.
       real(dp) :: arc_offset = zero
          !! Arc length followed before the last restart of the arc length.
       logical :: final_stage = .false.
@@ -84,16 +84,16 @@ module hompack_df
 
    type, extends(solver_config) :: df_config
    !! Container to hold the configuration for a call to [[df_solver]].
-      real(dp) :: arctol = zero
+      real(dp) :: track_tol = zero
          !! Local error tolerance of the integrator while tracking the zero curve. If
-         !! nonpositive, the default value `arctol=0.5*sqrt(anstol)` is used, or a hundredth
+         !! nonpositive, the default value `track_tol=0.5*sqrt(answer_tol)` is used, or a hundredth
          !! of it for curve-tracking problems without the `rhoa` callback.
-      real(dp) :: anstol = 1e-10_dp
+      real(dp) :: answer_tol = 1e-10_dp
          !! Local error tolerance of the integrator near the solution. For fixed-point and
          !! zero-finding problems, and for curve tracking with `rhoa`, it is approximately
          !! the mixed absolute and relative error of the final solution. Without `rhoa`, the
-         !! error made while tracking with `arctol` remains, and the solution is typically
-         !! less accurate than `anstol`.
+         !! error made while tracking with `track_tol` remains, and the solution is typically
+         !! less accurate than `answer_tol`.
    end type
 
    type, extends(hompack_solver_base) :: df_solver
@@ -206,14 +206,14 @@ contains
    end subroutine df_solver_track
 
    subroutine resolve_config(config, problem_type, callbacks, status)
-   !! Validate a configuration, and substitute the default value of `arctol`.
+   !! Validate a configuration, and substitute the default value of `track_tol`.
 
       type(df_config), intent(inout) :: config
          !! Configuration.
       integer, intent(in) :: problem_type
-         !! Problem type, on which the default `arctol` depends.
+         !! Problem type, on which the default `track_tol` depends.
       type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied callbacks, on which the default `arctol` depends.
+         !! User-supplied callbacks, on which the default `track_tol` depends.
       type(hompack_status), intent(inout) :: status
          !! Set to `HOMPACK_INPUT_ERROR`, with a description, if a value is invalid.
 
@@ -221,22 +221,22 @@ contains
       if (status%code /= HOMPACK_NONE) return
 
       ! Check finiteness first: comparisons with NaN are always false
-      if (.not. all(ieee_is_finite([config%arctol, config%anstol]))) then
+      if (.not. all(ieee_is_finite([config%track_tol, config%answer_tol]))) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.arctol` and `anstol` must be finite."
+         status%text = "`config.track_tol` and `answer_tol` must be finite."
          return
       end if
-      if (config%anstol <= zero) then
+      if (config%answer_tol <= zero) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.anstol` must be greater than zero."
+         status%text = "`config.answer_tol` must be greater than zero."
          return
       end if
 
-      if (config%arctol <= zero) then
-         config%arctol = sqrt(config%anstol)/2
+      if (config%track_tol <= zero) then
+         config%track_tol = sqrt(config%answer_tol)/2
          ! Without 'rhoa', nothing removes the error made along the curve
          if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK .and. &
-             .not. associated(callbacks%rhoa)) config%arctol = config%arctol/100
+             .not. associated(callbacks%rhoa)) config%track_tol = config%track_tol/100
       end if
 
    end subroutine resolve_config
@@ -252,7 +252,7 @@ contains
    !!
    !! To limit the accumulation of integration error, the curve is restarted from the
    !! current point, with a new parameter vector \(a\), when the arc length becomes large,
-   !! and when \(\lambda\) approaches 1. From then on, the tolerance `anstol` is used.
+   !! and when \(\lambda\) approaches 1. From then on, the tolerance `answer_tol` is used.
    !!
    !! This code is based on the algorithm in L. T. Watson, "A globally convergent algorithm
    !! for computing fixed points of C2 maps", Appl. Math. Comput., 5 (1979) 297-311. It is
@@ -271,11 +271,11 @@ contains
          !!
          !! * `HOMPACK_SUCCESS` : normal return.
          !! * `HOMPACK_TOL_INCREASED` : requested tolerances cannot be achieved; a lower bound
-         !!   has been set in `state`, on `arctol`, and also on `anstol` if the final stage
+         !!   has been set in `state`, on `track_tol`, and also on `answer_tol` if the final stage
          !!   had been reached. The routine may be called again.
          !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
          !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
-         !! * `HOMPACK_LOST_CURVE` : the algorithm lost the zero curve; `arctol` or `anstol`
+         !! * `HOMPACK_LOST_CURVE` : the algorithm lost the zero curve; `track_tol` or `answer_tol`
          !!   were too lenient.
          !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
          !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not be
@@ -328,7 +328,7 @@ contains
             if (state%y(1) < one) exit
 
             if (state%final_stage) then
-               call find_end_point(state, max(config%anstol, state%anstol_min), code)
+               call find_end_point(state, max(config%answer_tol, state%answer_tol_min), code)
                return
             end if
 
@@ -366,9 +366,9 @@ contains
 
       ! The requested tolerance of the current stage, unless it cannot be achieved
       if (state%final_stage) then
-         tol = max(config%anstol, state%anstol_min)
+         tol = max(config%answer_tol, state%answer_tol_min)
       else
-         tol = max(config%arctol, state%rtol_min)
+         tol = max(config%track_tol, state%rtol_min)
       end if
 
       associate (ws => state%workspace, integrator => state%integrator)
@@ -388,7 +388,7 @@ contains
             state%rtol_min = max(state%rtol_min, tol)
             state%atol_min = state%rtol_min
             ! Before the final stage, the requested accuracy of the answer is kept
-            if (state%final_stage) state%anstol_min = tol
+            if (state%final_stage) state%answer_tol_min = tol
             state%limit = state%limit - iter
             return
          end if
@@ -425,6 +425,7 @@ contains
                call callbacks%rhoa(n, size(a), a, y(1), y(2:n + 1), ierr, callbacks%data)
             end if
          else
+            state%nfev = state%nfev + 1
             call callbacks%f(n, y(2:n + 1), f(1:n), ierr, callbacks%data)
             if (ierr == 0) then
                if (state%problem_type == HOMPACK_PROBLEM_ZERO_FIND) then
@@ -542,10 +543,8 @@ contains
       associate (state => self%state, ws => self%state%workspace)
 
          n = state%n
-         state%nfe = state%nfe + 1
-
          call homotopy_jacobian(self%callbacks, state%problem_type, n, state%a, y(1), &
-                                y(2:n + 1), ws%qr, status)
+                                y(2:n + 1), ws%qr, state%nfev, state%njev, status)
          if (status /= HOMPACK_NONE) return
 
          call factor_jacobian(n, ws%qr, ws%pivot, ws%tau, ws%work, status)
@@ -640,7 +639,7 @@ contains
 
       call self%curve_state%reset(problem_type, x0, a)
       self%arc_offset = zero
-      self%anstol_min = zero
+      self%answer_tol_min = zero
       self%final_stage = .false.
       self%integrator%h = INITIAL_STEP
       self%integrator%hold = one

@@ -66,26 +66,26 @@ static void test_rhoa(hompack_df_solver *solver)
     hompack_result fixed_a, updated_a;
     probe p = {.n = 1, .dima = 1};
 
-    /* Without rhoa, the default arctol is tighter. */
+    /* Without rhoa, the default track_tol is tighter. */
     CHECK_CODE(hompack_df_init_rho(solver, 1, 1, blend_rho, blend_rhojac, NULL, NULL, &p,
                                    NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(hompack_df_get_config(solver, &config), HOMPACK_SUCCESS, solver);
-    CHECK(fabs(config.arctol - 0.005 * sqrt(config.anstol)) < 1.0e-14);
+    CHECK(fabs(config.track_tol - 0.005 * sqrt(config.answer_tol)) < 1.0e-14);
     CHECK_CODE(hompack_df_solve(solver, x0, a, x, &fixed_a), HOMPACK_SUCCESS, solver);
     CHECK(fabs(blend_target_f(x[0])) < 1.0e-5);
     CHECK(p.rhoa_calls == 0);
 
-    /* With rhoa, called at each restart, the accuracy is that of anstol. */
+    /* With rhoa, called at each restart, the accuracy is that of answer_tol. */
     CHECK_CODE(hompack_df_init_rho(solver, 1, 1, blend_rho, blend_rhojac, blend_rhoa, NULL,
                                    &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(hompack_df_get_config(solver, &config), HOMPACK_SUCCESS, solver);
-    CHECK(fabs(config.arctol - 0.5 * sqrt(config.anstol)) < 1.0e-14);
+    CHECK(fabs(config.track_tol - 0.5 * sqrt(config.answer_tol)) < 1.0e-14);
     CHECK_CODE(hompack_df_solve(solver, x0, a, x, &updated_a), HOMPACK_SUCCESS, solver);
     CHECK(fabs(blend_target_f(x[0])) < 1.0e-8);
     CHECK(p.rhoa_calls >= 2 && !p.bad_size);
-    CHECK(updated_a.nfe < fixed_a.nfe);
+    CHECK(updated_a.njev < fixed_a.njev);
     CHECK(a[0] == 0.2); /* the caller's array is not modified */
 
     /* A failing rhoa aborts the solve. */
@@ -116,18 +116,18 @@ static void test_tolerance_increase(hompack_df_solver *solver)
     int code;
 
     hompack_df_config_defaults(&config);
-    config.arctol = 0.5 * DBL_EPSILON;
-    config.anstol = 1.0e-6;
+    config.track_tol = 0.5 * DBL_EPSILON;
+    config.answer_tol = 1.0e-6;
     CHECK_CODE(hompack_df_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
                                  linear_jac, NULL, &p, &config),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(hompack_df_solve(solver, x, NULL, x, &result), HOMPACK_TOL_INCREASED, solver);
 
     /* The bound is reported in the result, and the configuration is not modified. */
-    CHECK(result.rtol_min > config.arctol && result.atol_min == result.rtol_min);
+    CHECK(result.rtol_min > config.track_tol && result.atol_min == result.rtol_min);
     CHECK_CODE(hompack_df_get_config(solver, &in_effect), HOMPACK_SUCCESS, solver);
-    CHECK(in_effect.arctol == config.arctol);
-    CHECK(in_effect.anstol == config.anstol);
+    CHECK(in_effect.track_tol == config.track_tol);
+    CHECK(in_effect.answer_tol == config.answer_tol);
     CHECK(in_effect.max_steps == config.max_steps);
 
     code = HOMPACK_TOL_INCREASED;
@@ -145,19 +145,19 @@ static void test_config(hompack_df_solver *solver)
 
     /* Defaults are substituted at initialization. */
     hompack_df_config_defaults(&config);
-    CHECK(config.arctol <= 0.0 && config.anstol > 0.0);
+    CHECK(config.track_tol <= 0.0 && config.answer_tol > 0.0);
     CHECK_CODE(hompack_df_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
                                  NULL, NULL, &config),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(hompack_df_get_config(solver, &effective), HOMPACK_SUCCESS, solver);
-    CHECK(effective.arctol > 0.0 && effective.anstol == config.anstol);
+    CHECK(effective.track_tol > 0.0 && effective.answer_tol == config.answer_tol);
     CHECK(effective.max_steps == config.max_steps);
 
-    config.anstol = NAN;
+    config.answer_tol = NAN;
     CHECK_CODE(hompack_df_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
                                  NULL, NULL, &config),
                HOMPACK_INPUT_ERROR, solver);
-    CHECK(strstr(hompack_df_message(solver), "anstol") != NULL);
+    CHECK(strstr(hompack_df_message(solver), "answer_tol") != NULL);
 }
 
 int main(void)

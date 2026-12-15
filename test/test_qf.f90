@@ -113,19 +113,21 @@ contains
       call assert_real_close(result%lambda, one, 1.0e-10_dp, zero, &
                              "Curve-tracking result lambda")
       call assert_true(probe%f_calls > 0, "Curve callback received user data")
-      call assert_integer_equal(int(probe%jac_calls), result%nfe, &
+      call assert_integer_equal(int(probe%jac_calls), result%njev, &
                                 "Every Jacobian evaluation is counted")
+      call assert_integer_equal(int(probe%f_calls), result%nfev, &
+                                "Every function evaluation is counted")
    end subroutine test_curve_tracking
 
    subroutine test_reference_solutions()
-      !! Compare with `FIXPQF` of HOMPACK90, with `arcre=arcae=0.5e-4`,
-      !! `ansre=ansae=1e-10` and the starting point at the origin.
+      !! Compare with `FIXPQF` of HOMPACK90, with `track_rtol=track_atol=0.5e-4`,
+      !! `answer_rtol=answer_atol=1e-10` and the starting point at the origin.
       integer :: i
       type(xf_callbacks) :: callbacks
       type(qf_config) :: config
 
-      config%arcre = 0.5e-4_dp
-      config%arcae = 0.5e-4_dp
+      config%track_rtol = 0.5e-4_dp
+      config%track_atol = 0.5e-4_dp
 
       callbacks%f => brown_f
       callbacks%fjac => brown_fjac
@@ -140,12 +142,12 @@ contains
                            [0.3747275611_dp, 2.5266755933_dp, 0.4325483120_dp], "Watson n=3")
    end subroutine test_reference_solutions
 
-   subroutine check_reference(problem_type, callbacks, config, nfe, arc_length, x, message)
+   subroutine check_reference(problem_type, callbacks, config, njev, arc_length, x, message)
       !! Solve from the origin, and compare with the reference values.
       integer, intent(in) :: problem_type
       type(xf_callbacks), intent(in) :: callbacks
       type(qf_config), intent(in) :: config
-      integer, intent(in) :: nfe
+      integer, intent(in) :: njev
       real(dp), intent(in) :: arc_length
       real(dp), intent(in) :: x(:)
       character(len=*), intent(in) :: message
@@ -158,7 +160,8 @@ contains
       status = solver%initialize(problem_type, callbacks, size(x), config=config)
       result = solver%solve([(zero, i=1, size(x))])
       call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.solve", message)
-      call assert_integer_equal(result%nfe, nfe, message//" Jacobian evaluations")
+      call assert_integer_equal(result%njev, njev, message//" Jacobian evaluations")
+      call assert_true(result%nfev >= result%njev, message//" function evaluations")
       call assert_real_close(result%arc_length, arc_length, 1.0e-6_dp, zero, &
                              message//" arc length")
       call assert_vector_close(result%x, x, 1.0e-8_dp, 1.0e-8_dp, message//" solution")
@@ -179,6 +182,8 @@ contains
       call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.solve", "Brown FD solve")
       call assert_vector_close(result%x, [(one, i=1, 5)], 1.0e-7_dp, 1.0e-7_dp, &
                                "Brown FD solution")
+      call assert_integer_equal(result%njev, 0, "Finite differences are not Jacobian evaluations")
+      call assert_true(result%nfev > 5*result%steps, "Finite differences are function evaluations")
 
       callbacks%f => fixed_point_f
       status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1)
@@ -215,7 +220,7 @@ contains
       call watson_f(n, result%x, image, ierr, c_null_ptr)
       call assert_vector_close(image, result%x, 1.0e-8_dp, 1.0e-8_dp, "Watson residual")
       ! Without failures, there is one evaluation per step, and one for the first tangent
-      call assert_true(result%nfe > result%steps + 1, "Watson needs new Jacobians")
+      call assert_true(result%nfev > result%steps + 1, "Watson needs new Jacobians")
    end subroutine test_jacobian_rebuild
 
    subroutine test_solver_defaults_reuse_and_reinitialization()
@@ -231,8 +236,8 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       call assert_status(status, HOMPACK_SUCCESS, "qf_solver.initialize", &
                          "Default configuration initialize")
-      call assert_real_close(solver%config%arcre, 0.5_dp*sqrt(solver%config%ansre), &
-                             zero, zero, "Default arcre is set at initialization")
+      call assert_real_close(solver%config%track_rtol, 0.5_dp*sqrt(solver%config%answer_rtol), &
+                             zero, zero, "Default track_rtol is set at initialization")
       call assert_true(solver%config%sspar%hmin > zero, "Default hmin is set")
       call assert_real_close(solver%config%sspar%hmax, one, zero, zero, "Default hmax")
       call assert_real_close(solver%config%sspar%bmin, 0.1_dp, zero, zero, "Default bmin")
@@ -244,7 +249,7 @@ contains
       call assert_status(first%status, HOMPACK_SUCCESS, "qf_solver.solve", "First solve")
       call assert_status(second%status, HOMPACK_SUCCESS, "qf_solver.solve", "Second solve")
       call assert_vector_close(second%x, first%x, zero, zero, "Repeated solve endpoint")
-      call assert_integer_equal(second%nfe, first%nfe, "Repeated solve evaluations")
+      call assert_integer_equal(second%nfev, first%nfev, "Repeated solve evaluations")
 
       callbacks%rho => curve_rho
       callbacks%rhojac => curve_rhojac
@@ -272,8 +277,8 @@ contains
       config%max_steps = 0
       call check_config_rejected(callbacks, config, "`config.max_steps`", "Invalid max steps")
 
-      config%ansre = zero
-      call check_config_rejected(callbacks, config, "`config.ansre`", "Invalid relative tolerance")
+      config%answer_rtol = zero
+      call check_config_rejected(callbacks, config, "`config.answer_rtol`", "Invalid relative tolerance")
 
       bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf)]
       do i = 1, size(bad)
@@ -348,7 +353,7 @@ contains
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.restart", "Restart")
       call assert_true(restarts > 1, "Several restarts were needed")
-      call assert_integer_equal(result%nfe, reference%nfe, "Restarted evaluations")
+      call assert_integer_equal(result%nfev, reference%nfev, "Restarted evaluations")
       call assert_integer_equal(result%steps, reference%steps, "Restarted steps")
       call assert_vector_close(result%x, reference%x, zero, zero, "Restarted endpoint")
    end subroutine test_iteration_limit_restart
@@ -363,10 +368,10 @@ contains
 
       callbacks%f => linear_zero_f
       callbacks%fjac => linear_zero_fjac
-      config%arcre = 0.5_dp*eps64
-      config%arcae = 0.5_dp*eps64
-      config%ansre = 0.5_dp*eps64
-      config%ansae = 0.5_dp*eps64
+      config%track_rtol = 0.5_dp*eps64
+      config%track_atol = 0.5_dp*eps64
+      config%answer_rtol = 0.5_dp*eps64
+      config%answer_atol = 0.5_dp*eps64
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
 
       result = solver%solve([zero])
@@ -374,15 +379,15 @@ contains
                          "Tolerance-increase solve")
       call assert_true(result%rtol_min > 0.5_dp*eps64, "Relative tolerance bound is reported")
       call assert_true(result%atol_min >= 0.5_dp*eps64, "Absolute tolerance bound is reported")
-      call assert_real_close(solver%config%arcre, 0.5_dp*eps64, zero, zero, &
-                             "arcre is not modified")
-      call assert_real_close(solver%config%ansre, 0.5_dp*eps64, zero, zero, &
-                             "ansre is not modified")
+      call assert_real_close(solver%config%track_rtol, 0.5_dp*eps64, zero, zero, &
+                             "track_rtol is not modified")
+      call assert_real_close(solver%config%answer_rtol, 0.5_dp*eps64, zero, zero, &
+                             "answer_rtol is not modified")
 
-      solver%config%arcre = 0.5e-4_dp
-      solver%config%arcae = 0.5e-4_dp
-      solver%config%ansre = 1.0e-10_dp
-      solver%config%ansae = 1.0e-10_dp
+      solver%config%track_rtol = 0.5e-4_dp
+      solver%config%track_atol = 0.5e-4_dp
+      solver%config%answer_rtol = 1.0e-10_dp
+      solver%config%answer_atol = 1.0e-10_dp
       result = solver%restart()
       call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.restart", &
                          "Tolerance-increase restart")
@@ -418,7 +423,7 @@ contains
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.solve", "Third solve")
       call assert_vector_close(result%x, first%x, zero, zero, "Repeated endpoint")
-      call assert_integer_equal(result%nfe, first%nfe, "Repeated evaluation count")
+      call assert_integer_equal(result%nfev, first%nfev, "Repeated evaluation count")
       call assert_integer_equal(result%steps, first%steps, "Repeated step count")
       result = solver%restart()
       call assert_input_error(result%status, "qf_solver.restart", "only allowed", &
@@ -455,7 +460,7 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, code, "qf_solver.solve", message)
-      call assert_true(result%nfe > 0, message//" records evaluations")
+      call assert_true(result%nfev > 0, message//" records evaluations")
       result = solver%restart()
       call assert_input_error(result%status, "qf_solver.restart", "only allowed", &
                               message//" restart")
@@ -574,7 +579,8 @@ contains
       result = solver%solve([zero, zero])
       call assert_status(result%status, HOMPACK_NONFINITE, "qf_solver.solve", &
                          "NaN at the initial point")
-      call assert_integer_equal(result%nfe, 1, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%nfev, 3, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%njev, 0, "No Jacobian callback is evaluated")
       call assert_integer_equal(result%steps, 0, "No step is taken from a NaN initial point")
 
       ! Along the curve, the step is reduced, and the last point is where f is still defined

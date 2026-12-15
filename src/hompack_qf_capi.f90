@@ -24,13 +24,13 @@ module hompack_qf_capi
 
    type, bind(C) :: qf_config_c
    !! Mirror of `hompack_qf_config`.
-      real(c_double) :: arcre
+      real(c_double) :: track_rtol
          !! Relative error tolerance used while tracking the curve.
-      real(c_double) :: arcae
+      real(c_double) :: track_atol
          !! Absolute error tolerance used while tracking the curve.
-      real(c_double) :: ansre
+      real(c_double) :: answer_rtol
          !! Relative error tolerance for the final solution.
-      real(c_double) :: ansae
+      real(c_double) :: answer_atol
          !! Absolute error tolerance for the final solution.
       real(c_double) :: hmin
          !! Minimum step size.
@@ -273,10 +273,10 @@ contains
       type(qf_config_c), pointer :: c
 
       call c_f_pointer(config_ptr, c)
-      config%arcre = c%arcre
-      config%arcae = c%arcae
-      config%ansre = c%ansre
-      config%ansae = c%ansae
+      config%track_rtol = c%track_rtol
+      config%track_atol = c%track_atol
+      config%answer_rtol = c%answer_rtol
+      config%answer_atol = c%answer_atol
       config%sspar%hmin = c%hmin
       config%sspar%hmax = c%hmax
       config%sspar%bmin = c%bmin
@@ -296,8 +296,8 @@ contains
       type(qf_config_c), pointer :: c
 
       call c_f_pointer(config_ptr, c)
-      c = qf_config_c(arcre=config%arcre, arcae=config%arcae, ansre=config%ansre, &
-                      ansae=config%ansae, hmin=config%sspar%hmin, &
+      c = qf_config_c(track_rtol=config%track_rtol, track_atol=config%track_atol, answer_rtol=config%answer_rtol, &
+                      answer_atol=config%answer_atol, hmin=config%sspar%hmin, &
                       hmax=config%sspar%hmax, bmin=config%sspar%bmin, &
                       bmax=config%sspar%bmax, max_steps=int(config%max_steps, c_int))
    end subroutine config_to_c

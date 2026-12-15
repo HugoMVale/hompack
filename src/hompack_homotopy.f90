@@ -48,7 +48,7 @@ contains
 
    end subroutine evaluate_f
 
-   subroutine homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, status)
+   subroutine homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, nfev, status)
    !! This subroutine evaluates the homotopy map at \( (a,\lambda,x) \), without its
    !! Jacobian. The arguments are those of [[homotopy_jacobian]].
 
@@ -67,6 +67,8 @@ contains
          !! Independent variable.
       real(dp), intent(out) :: rho(n)
          !! Value of the homotopy map.
+      integer, intent(inout) :: nfev
+         !! Number of evaluations of `f` or `rho`, incremented by one, also if it fails.
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, `HOMPACK_CALLBACK_ERROR` or `HOMPACK_NONFINITE`.
 
@@ -74,6 +76,7 @@ contains
       integer :: ierr
 
       status = HOMPACK_NONE
+      nfev = nfev + 1
 
       if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
          call callbacks%rho(n, size(a), a, lambda, x, rho, ierr, callbacks%data)
@@ -89,12 +92,14 @@ contains
 
    end subroutine homotopy_map
 
-   subroutine homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, status, rho)
+   subroutine homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, nfev, njev, &
+                                status, rho)
    !! This subroutine assembles the Jacobian \( [\partial\rho/\partial\lambda,
    !! \partial\rho/\partial x] \) of the homotopy map at \( (a,\lambda,x) \) and,
    !! optionally, the value of the map itself. The homotopy of fixed-point and zero-finding
    !! problems is built from `f` and `fjac`; for curve tracking, `rho` and `rhojac` are used.
-   !! A Jacobian callback that is not supplied is replaced by forward finite differences.
+   !! A Jacobian callback that is not supplied is replaced by forward finite differences,
+   !! whose evaluations of `f` or `rho` are counted in `nfev`, and not in `njev`.
 
       type(xf_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
@@ -112,6 +117,12 @@ contains
       real(dp), intent(out) :: jac(n, n + 1)
          !! Jacobian of the homotopy map. Column 1 is `d rho/d lambda` and column `k+1` is
          !! `d rho/d x(k)`.
+      integer, intent(inout) :: nfev
+         !! Number of evaluations of `f` or `rho`, including those of finite differences.
+         !! Counted as they are requested, also if one fails.
+      integer, intent(inout) :: njev
+         !! Number of evaluations of the user's Jacobian callbacks `fjac` or `rhojac`, also
+         !! if one fails.
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, `HOMPACK_CALLBACK_ERROR` or `HOMPACK_NONFINITE`.
       real(dp), intent(out), optional :: rho(n)
@@ -126,6 +137,7 @@ contains
 
          ! The value of the map is needed if requested, or by the finite differences
          if (present(rho) .or. .not. associated(callbacks%rhojac)) then
+            nfev = nfev + 1
             call callbacks%rho(n, size(a), a, lambda, x, v, ierr, callbacks%data)
             if (ierr /= 0) then
                status = HOMPACK_CALLBACK_ERROR
@@ -135,8 +147,10 @@ contains
          end if
 
          if (associated(callbacks%rhojac)) then
+            njev = njev + 1
             call callbacks%rhojac(n, size(a), a, lambda, x, jac, ierr, callbacks%data)
          else
+            nfev = nfev + n + 1
             call fdjac_rho(callbacks%rho, n, size(a), a, lambda, x, v, jac, ierr, &
                            callbacks%data)
          end if
@@ -147,6 +161,7 @@ contains
 
       else
 
+         nfev = nfev + 1
          call evaluate_f(callbacks, problem_type, n, a, lambda, x, v, map, jac(:, 1), ierr)
          if (ierr /= 0) then
             status = HOMPACK_CALLBACK_ERROR
@@ -156,8 +171,10 @@ contains
 
          ! Columns 2 to n+1: first df(x)/dx, then the homotopy jacobian
          if (associated(callbacks%fjac)) then
+            njev = njev + 1
             call callbacks%fjac(n, x, jac(:, 2:n + 1), ierr, callbacks%data)
          else
+            nfev = nfev + n
             call fdjac_f(callbacks%f, n, x, v, jac(:, 2:n + 1), ierr, callbacks%data)
          end if
          if (ierr /= 0) then

@@ -49,7 +49,7 @@ typedef struct probe {
     int monitor_calls;
     int stop_at;      /* number of the monitor call that requests a stop; 0 means never */
     int bad_progress; /* set if the progress data is inconsistent between calls */
-    int last_nfe;
+    int last_nfev;
     double last_s;
     double last_lambda;
     double last_x;
@@ -134,17 +134,17 @@ static int curve_rhojac(int n, int dima, const double *a, double lambda,
     return (p->fail_jac_at != 0 && p->jac_calls == p->fail_jac_at) ? 1 : 0;
 }
 
-static int progress_monitor(int n, int step, int nfe, double s, double lambda,
+static int progress_monitor(int n, int step, int nfev, int njev, double s, double lambda,
                             const double *x, void *data)
 {
     probe *p = data;
 
     p->monitor_calls++;
-    if (n != p->n || step != p->monitor_calls || nfe < p->last_nfe ||
+    if (n != p->n || step != p->monitor_calls || nfev < p->last_nfev || njev < 0 ||
         (!p->s_may_decrease && s < p->last_s) || lambda < 0.0 || !isfinite(x[0])) {
         p->bad_progress = 1;
     }
-    p->last_nfe = nfe;
+    p->last_nfev = nfev;
     p->last_s = s;
     p->last_lambda = lambda;
     p->last_x = x[0];
@@ -198,7 +198,7 @@ static int affine_jac(int n, const double *x, double *jac, void *data)
 
 static void test_null_handle(void)
 {
-    hompack_result result = {1.0, 1.0, 1, 1, 1.0, 1.0};
+    hompack_result result = {1.0, 1.0, 1, 1, 1, 1.0, 1.0};
     config_t config;
     double x[1] = {0.0};
     probe p = {.n = 1};
@@ -211,7 +211,7 @@ static void test_null_handle(void)
     CHECK_CODE(S(solve)(NULL, x, NULL, x, &result), HOMPACK_INPUT_ERROR, NULL);
     /* The result is zeroed, not left with stale values. */
     CHECK(result.arc_length == 0.0 && result.lambda == 0.0);
-    CHECK(result.nfe == 0 && result.steps == 0);
+    CHECK(result.nfev == 0 && result.njev == 0 && result.steps == 0);
     CHECK(result.rtol_min == 0.0 && result.atol_min == 0.0);
     CHECK_CODE(S(restart)(NULL, x, NULL), HOMPACK_INPUT_ERROR, NULL);
     CHECK_CODE(S(get_config)(NULL, &config), HOMPACK_INPUT_ERROR, NULL);
@@ -334,7 +334,7 @@ static void test_zero_find_and_restart(solver_t *solver)
     code = S(solve)(solver, initial, NULL, solution, &result);
     CHECK_CODE(code, HOMPACK_ITER_LIMIT, solver);
     CHECK(strstr(S(message)(solver), "Iteration limit") != NULL);
-    CHECK(result.nfe > 0 && result.arc_length > 0.0 && result.steps == 1);
+    CHECK(result.nfev > 0 && result.arc_length > 0.0 && result.steps == 1);
     last_steps = result.steps;
 
     while (code == HOMPACK_ITER_LIMIT && restarts < 100) {
@@ -430,7 +430,7 @@ static void test_curve_tracking(solver_t *solver)
         /* The solve ended successfully, so it cannot be restarted. */
         CHECK_CODE(S(restart)(solver, solution, &result), HOMPACK_INPUT_ERROR,
                    solver);
-        CHECK(result.nfe == 0);
+        CHECK(result.nfev == 0);
     }
 }
 
@@ -449,7 +449,7 @@ static void test_monitor(solver_t *solver)
                solver);
     CHECK(p.monitor_calls > 0 && p.monitor_calls == result.steps);
     CHECK(!p.bad_progress);
-    CHECK(p.last_nfe <= result.nfe);
+    CHECK(p.last_nfev <= result.nfev);
     /* The last tracked step crosses lambda = 1; the solution is then found by root-finding. */
     CHECK(p.last_lambda >= 1.0);
 
@@ -536,7 +536,7 @@ static void test_non_finite_inputs(solver_t *solver)
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, start, NULL, solution, &result), HOMPACK_NONFINITE,
                solver);
-    CHECK(result.nfe == 1 && result.steps == 0);
+    CHECK(result.nfev == 2 && result.njev == 0 && result.steps == 0);
 }
 
 static void test_independent_solvers(void)

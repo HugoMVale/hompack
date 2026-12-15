@@ -82,8 +82,8 @@ program nf_zero_find
    callbacks%fjac => brown_fjac
 
    ! Only the settings that differ from the defaults need to be set
-   config%ansre = 1e-12_dp
-   config%ansae = 1e-12_dp
+   config%answer_rtol = 1e-12_dp
+   config%answer_atol = 1e-12_dp
 
    ! Initialize the solver with the problem type, callbacks, dimension, and configuration
    status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, config=config)
@@ -112,6 +112,6 @@ program nf_zero_find
    print '(a, es8.2)', "Residual norm: ", norm2(v)
    print '(a, f0.6)', "Arc length: ", result%arc_length
    print '(a, i0)', "Steps: ", result%steps
-   print '(a, i0)', "Jacobian evaluations: ", result%nfe
+   print '(a, i0, a, i0)', "Function evaluations: ", result%nfev, ", Jacobian evaluations: ", result%njev
 
 end program nf_zero_find

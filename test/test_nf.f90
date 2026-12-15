@@ -54,10 +54,10 @@ contains
 
       callbacks%f => brown_f
       callbacks%fjac => brown_fjac
-      config%arcre = 0.5e-4_dp
-      config%arcae = 0.5e-4_dp
-      config%ansre = 1.0e-10_dp
-      config%ansae = 1.0e-10_dp
+      config%track_rtol = 0.5e-4_dp
+      config%track_atol = 0.5e-4_dp
+      config%answer_rtol = 1.0e-10_dp
+      config%answer_atol = 1.0e-10_dp
       config%sspar%lideal = 0.4_dp
 
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5, config=config)
@@ -75,7 +75,7 @@ contains
       call assert_integer_equal(ierr, 0, "Brown callback error flag")
       call assert_vector_norm_close(residual, zero, 2.0e-8_dp, zero, &
                                     "Brown residual")
-      call assert_true(result%nfe > 0, "Brown evaluation count is positive")
+      call assert_true(result%nfev > 0, "Brown evaluation count is positive")
       call assert_true(result%arc_length > zero, "Brown arc length is positive")
       call assert_real_close(solver%config%sspar%lideal, 0.4_dp, zero, zero, &
                              "Custom step parameter preserved")
@@ -256,8 +256,8 @@ contains
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Default configuration initialize")
-      call assert_real_close(solver%config%arcre, 0.5_dp*sqrt(solver%config%ansre), &
-                             zero, zero, "Default arcre is set at initialization")
+      call assert_real_close(solver%config%track_rtol, 0.5_dp*sqrt(solver%config%answer_rtol), &
+                             zero, zero, "Default track_rtol is set at initialization")
       call assert_real_close(solver%config%sspar%hmax, one, zero, zero, &
                              "Default hmax is set at initialization")
 
@@ -268,8 +268,8 @@ contains
       call assert_status(second%status, HOMPACK_SUCCESS, "nf_solver.solve", "Second reused solve")
       call assert_vector_close(second%x, first%x, 1.0e-10_dp, 1.0e-10_dp, &
                                "Repeated solve endpoint")
-      call assert_true(solver%config%arcre > zero, "Default arcre is set")
-      call assert_true(solver%config%arcae >= zero, "Default arcae is valid")
+      call assert_true(solver%config%track_rtol > zero, "Default track_rtol is set")
+      call assert_true(solver%config%track_atol >= zero, "Default track_atol is valid")
       call assert_true(solver%config%sspar%lideal > zero, "Default lideal is set")
       call assert_true(solver%config%sspar%rideal > zero, "Default rideal is set")
       call assert_true(solver%config%sspar%dideal > zero, "Default dideal is set")
@@ -350,15 +350,15 @@ contains
                               "Invalid max steps")
 
       config = nf_config()
-      config%ansre = zero
+      config%answer_rtol = zero
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
-      call assert_input_error(status, "nf_solver.initialize", "`config.ansre`", &
+      call assert_input_error(status, "nf_solver.initialize", "`config.answer_rtol`", &
                               "Invalid relative tolerance")
 
       config = nf_config()
-      config%ansae = -1.0_dp
+      config%answer_atol = -1.0_dp
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
-      call assert_input_error(status, "nf_solver.initialize", "`config.ansae`", &
+      call assert_input_error(status, "nf_solver.initialize", "`config.answer_atol`", &
                               "Invalid absolute tolerance")
 
       config = nf_config()
@@ -465,13 +465,13 @@ contains
             config = nf_config()
             select case (field)
             case (1)
-               config%arcre = bad(i)
+               config%track_rtol = bad(i)
             case (2)
-               config%arcae = bad(i)
+               config%track_atol = bad(i)
             case (3)
-               config%ansre = bad(i)
+               config%answer_rtol = bad(i)
             case (4)
-               config%ansae = bad(i)
+               config%answer_atol = bad(i)
             case (5)
                config%cursw = bad(i)
             case (6)
@@ -519,7 +519,7 @@ contains
                             "Iteration-limit solve")
       call assert_integer_equal(solver%last_code, HOMPACK_ITER_LIMIT, &
                                 "Persisted iteration-limit status")
-      call assert_true(partial%nfe > 0, "Partial solve evaluation count")
+      call assert_true(partial%nfev > 0, "Partial solve evaluation count")
       call assert_true(partial%arc_length > zero, "Partial solve arc length")
 
       solver%config%max_steps = 100
@@ -528,7 +528,7 @@ contains
                             "Iteration-limit restart")
       call assert_vector_close(final%x, [1.0_dp], 1.0e-8_dp, 1.0e-8_dp, &
                                "Restarted endpoint")
-      call assert_true(final%nfe >= partial%nfe, "Restarted evaluation count is cumulative")
+      call assert_true(final%nfev >= partial%nfev, "Restarted evaluation count is cumulative")
       call assert_true(final%arc_length >= partial%arc_length, &
                        "Restarted arc length is cumulative")
       call assert_integer_equal(solver%last_code, HOMPACK_SUCCESS, &
@@ -546,10 +546,10 @@ contains
 
       call set_standard_f_callbacks(callbacks)
       config%max_steps = 1000
-      config%arcre = 0.5_dp*eps64
-      config%arcae = 0.5_dp*eps64
-      config%ansre = 0.5_dp*eps64
-      config%ansae = 0.5_dp*eps64
+      config%track_rtol = 0.5_dp*eps64
+      config%track_atol = 0.5_dp*eps64
+      config%answer_rtol = 0.5_dp*eps64
+      config%answer_atol = 0.5_dp*eps64
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
       call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
                             "Tolerance-increase initialize")
@@ -559,17 +559,17 @@ contains
                             "Tolerance-increase solve")
       call assert_true(partial%rtol_min > 0.5_dp*eps64, "Relative tolerance bound is reported")
       call assert_true(partial%atol_min >= 0.5_dp*eps64, "Absolute tolerance bound is reported")
-      call assert_real_close(solver%config%arcre, 0.5_dp*eps64, zero, zero, &
-                             "arcre is not modified")
-      call assert_real_close(solver%config%ansre, 0.5_dp*eps64, zero, zero, &
-                             "ansre is not modified")
+      call assert_real_close(solver%config%track_rtol, 0.5_dp*eps64, zero, zero, &
+                             "track_rtol is not modified")
+      call assert_real_close(solver%config%answer_rtol, 0.5_dp*eps64, zero, zero, &
+                             "answer_rtol is not modified")
       call assert_integer_equal(solver%last_code, HOMPACK_TOL_INCREASED, &
                                 "Persisted tolerance-increase status")
 
-      solver%config%arcre = 0.5e-4_dp
-      solver%config%arcae = 0.5e-4_dp
-      solver%config%ansre = 1.0e-10_dp
-      solver%config%ansae = 1.0e-10_dp
+      solver%config%track_rtol = 0.5e-4_dp
+      solver%config%track_atol = 0.5e-4_dp
+      solver%config%answer_rtol = 1.0e-10_dp
+      solver%config%answer_atol = 1.0e-10_dp
       final = solver%restart()
       call assert_status(final%status, HOMPACK_SUCCESS, "nf_solver.restart", &
                             "Tolerance-increase restart")
@@ -610,7 +610,7 @@ contains
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_SUCCESS, "nf_solver.solve", "Third solve")
       call assert_vector_close(result%x, first%x, zero, zero, "Repeated endpoint")
-      call assert_integer_equal(result%nfe, first%nfe, "Repeated evaluation count")
+      call assert_integer_equal(result%nfev, first%nfev, "Repeated evaluation count")
       call assert_integer_equal(result%steps, first%steps, "Repeated step count")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
@@ -642,7 +642,7 @@ contains
                             "Rank-loss initialize")
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_RANK_LOSS, "nf_solver.solve", "Rank loss")
-      call assert_true(result%nfe > 0, "Rank-loss result records evaluations")
+      call assert_true(result%nfev > 0, "Rank-loss result records evaluations")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart after rank loss")
@@ -655,7 +655,7 @@ contains
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_NEWTON_FAILED, "nf_solver.solve", &
                             "Newton failure")
-      call assert_true(result%nfe > 0, "Newton-failure result records evaluations")
+      call assert_true(result%nfev > 0, "Newton-failure result records evaluations")
       result = solver%restart()
       call assert_input_error(result%status, "nf_solver.restart", "only allowed", &
                               "Restart after Newton failure")
@@ -744,7 +744,7 @@ contains
             end if
             call assert_status(result%status, HOMPACK_CALLBACK_ERROR, "nf_solver.solve", &
                                   trim(label))
-            call assert_true(result%nfe > 0, trim(label)//" records evaluations")
+            call assert_true(result%nfev > 0, trim(label)//" records evaluations")
             if (i == 1 .or. i == 3 .or. i >= 6) then
                call assert_integer_equal(n_f, fail_f_at, trim(label)//": no call after the failure")
             else
@@ -847,7 +847,7 @@ contains
       call assert_true(n_mon > 0, "Monitor is called")
       call assert_integer_equal(int(counter), n_mon, "Monitor receives the user data")
       call assert_true(.not. bad_progress, "Monitor progress is consistent")
-      call assert_true(last_nfe_seen <= result%nfe, "Monitor evaluation count")
+      call assert_true(last_nfev_seen <= result%nfev, "Monitor evaluation count")
       ! The last tracked step crosses lambda = 1, and the solution is then found by root-finding
       call assert_true(last_lambda_seen >= one, "Last monitored step reaches lambda = 1")
 
@@ -893,7 +893,8 @@ contains
       result = solver%solve([zero, zero])
       call assert_status(result%status, HOMPACK_NONFINITE, "nf_solver.solve", &
                             "NaN at the initial point")
-      call assert_integer_equal(result%nfe, 1, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%nfev, 3, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%njev, 0, "No Jacobian callback is evaluated")
       call assert_integer_equal(result%steps, 0, "No step is taken from a NaN initial point")
 
       ! Along the curve, the step is reduced, and the last point is where f is still defined

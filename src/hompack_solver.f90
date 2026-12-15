@@ -43,10 +43,10 @@ module hompack_solver
          !! Problem dimension.
       integer :: steps = 0
          !! Cumulative number of steps taken along the zero curve, across restarts.
-      integer :: nfe = 0
-         !! Number of homotopy Jacobian evaluations. If the Jacobian is approximated by
-         !! finite differences, each count also involves `n` (or `n+1`) extra evaluations
-         !! of `f` (or `rho`).
+      integer :: nfev = 0
+         !! Number of evaluations of `f` or `rho`, including those of finite differences.
+      integer :: njev = 0
+         !! Number of evaluations of the Jacobian callbacks `fjac` or `rhojac`.
       real(dp) :: s = zero
          !! Total arc length of the zero curve followed by the algorithm.
       real(dp) :: rtol_min = zero
@@ -80,8 +80,11 @@ module hompack_solver
          !! Final value of the homotopy parameter \(\lambda\) at the solution.
       real(dp), allocatable :: x(:)
          !! Final value of the independent variable \(x\) at the solution.
-      integer :: nfe = 0
-         !! Number of homotopy Jacobian evaluations.
+      integer :: nfev = 0
+         !! Number of evaluations of `f` or `rho`, including those of finite differences.
+      integer :: njev = 0
+         !! Number of evaluations of the Jacobian callbacks `fjac` or `rhojac`. Zero if the
+         !! Jacobian is approximated by finite differences.
       integer :: steps = 0
          !! Cumulative number of steps taken along the zero curve, across restarts.
       real(dp) :: rtol_min = zero
@@ -206,7 +209,8 @@ contains
       self%s = zero
       self%rtol_min = zero
       self%atol_min = zero
-      self%nfe = 0
+      self%nfev = 0
+      self%njev = 0
       self%steps = 0
 
       self%y = zero
@@ -238,7 +242,8 @@ contains
       result%arc_length = self%s
       result%lambda = self%y(1)
       result%x = self%y(2:self%n + 1)
-      result%nfe = self%nfe
+      result%nfev = self%nfev
+      result%njev = self%njev
       result%steps = self%steps
       result%rtol_min = self%rtol_min
       result%atol_min = self%atol_min
@@ -261,8 +266,8 @@ contains
       stop_requested = .false.
       self%steps = self%steps + 1
       if (associated(callbacks%monitor)) then
-         call callbacks%monitor(self%n, self%steps, self%nfe, self%s, self%y(1), &
-                                self%y(2:self%n + 1), ierr, callbacks%data)
+         call callbacks%monitor(self%n, self%steps, self%nfev, self%njev, self%s, &
+                                self%y(1), self%y(2:self%n + 1), ierr, callbacks%data)
          stop_requested = ierr /= 0
       end if
 

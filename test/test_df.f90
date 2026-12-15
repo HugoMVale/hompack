@@ -116,8 +116,8 @@ contains
       callbacks%fjac => brown_fjac
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 5)
       call assert_status(status, HOMPACK_SUCCESS, "df_solver.initialize", "Brown initialize")
-      call assert_real_close(solver%config%arctol, 0.5_dp*sqrt(solver%config%anstol), &
-                             zero, zero, "Default arctol is set at initialization")
+      call assert_real_close(solver%config%track_tol, 0.5_dp*sqrt(solver%config%answer_tol), &
+                             zero, zero, "Default track_tol is set at initialization")
 
       result = solver%solve([(zero, i=1, 5)])
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.solve", "Brown solve")
@@ -127,10 +127,11 @@ contains
       call brown_f(5, result%x, residual, ierr, c_null_ptr)
       call assert_vector_norm_close(residual, zero, 1.0e-9_dp, zero, "Brown residual")
       ! The same counts as the original Fortran 77 code
-      call assert_integer_equal(result%nfe, 81, "Brown evaluation count")
+      call assert_integer_equal(result%njev, 81, "Brown Jacobian evaluation count")
+      call assert_integer_equal(result%nfev, 82, "Brown function evaluation count")
       call assert_real_close(result%arc_length, 2.71143667_dp, 1.0e-8_dp, zero, &
                              "Brown arc length")
-      call assert_true(result%steps > 0 .and. result%steps < result%nfe, "Brown step count")
+      call assert_true(result%steps > 0 .and. result%steps < result%njev, "Brown step count")
    end subroutine test_zero_find
 
    subroutine test_fixed_point()
@@ -193,7 +194,7 @@ contains
       callbacks%rho => blend_rho
       callbacks%rhojac => blend_rhojac
       callbacks%data = c_loc(probe)
-      config%anstol = 1.0e-10_dp
+      config%answer_tol = 1.0e-10_dp
 
       ! Without 'rhoa', the error made along the curve remains in the solution
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2, &
@@ -204,8 +205,8 @@ contains
       call assert_true(fixed_a%arc_length > 3*7*sqrt(3.0_dp), &
                        "The curve is long enough to be restarted several times")
       call assert_vector_close(solver%state%a, x0, zero, zero, "a is unchanged without rhoa")
-      call assert_real_close(solver%config%arctol, 0.005_dp*sqrt(config%anstol), 1.0e-14_dp, &
-                             zero, "Default arctol without rhoa")
+      call assert_real_close(solver%config%track_tol, 0.005_dp*sqrt(config%answer_tol), 1.0e-14_dp, &
+                             zero, "Default track_tol without rhoa")
       error_fixed = norm2(blend_residual(fixed_a%x))
 
       ! With 'rhoa', each restart removes the error made until then
@@ -214,9 +215,9 @@ contains
                                  config=config)
       updated_a = solver%solve(x0, a=x0)
       call assert_status(updated_a%status, HOMPACK_SUCCESS, "df_solver.solve", "New a solve")
-      call assert_real_close(solver%config%arctol, 0.5_dp*sqrt(config%anstol), 1.0e-14_dp, &
-                             zero, "Default arctol with rhoa")
-      call assert_true(updated_a%nfe < fixed_a%nfe, "rhoa saves evaluations")
+      call assert_real_close(solver%config%track_tol, 0.5_dp*sqrt(config%answer_tol), 1.0e-14_dp, &
+                             zero, "Default track_tol with rhoa")
+      call assert_true(updated_a%njev < fixed_a%njev, "rhoa saves evaluations")
       call assert_true(probe%f_calls >= 4, "rhoa is called at each restart")
       call assert_true(any(solver%state%a /= x0), "rhoa updates a")
       error_updated = norm2(blend_residual(updated_a%x))
@@ -288,8 +289,8 @@ contains
                                  config=df_config(max_steps=0))
       call assert_input_error(status, "df_solver.initialize", "max_steps", "No steps")
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
-                                 config=df_config(anstol=zero))
-      call assert_input_error(status, "df_solver.initialize", "anstol", "Zero anstol")
+                                 config=df_config(answer_tol=zero))
+      call assert_input_error(status, "df_solver.initialize", "answer_tol", "Zero answer_tol")
 
       bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf)]
       do i = 1, size(bad)
@@ -297,9 +298,9 @@ contains
             config = df_config()
             select case (field)
             case (1)
-               config%arctol = bad(i)
+               config%track_tol = bad(i)
             case (2)
-               config%anstol = bad(i)
+               config%answer_tol = bad(i)
             end select
             status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
             call assert_input_error(status, "df_solver.initialize", "must be finite", &
@@ -352,7 +353,7 @@ contains
       call assert_true(restarts > 30, "The solve needs many restarts")
       call assert_vector_close(parts%x, whole%x, zero, zero, "Same solution")
       call assert_real_close(parts%arc_length, whole%arc_length, zero, zero, "Same length")
-      call assert_integer_equal(parts%nfe, whole%nfe, "Same evaluation count")
+      call assert_integer_equal(parts%nfev, whole%nfev, "Same evaluation count")
       call assert_integer_equal(parts%steps, whole%steps, "Same step count")
    end subroutine test_iteration_limit_restart
 
@@ -366,16 +367,16 @@ contains
 
       call set_standard_f_callbacks(callbacks)
 
-      ! Only 'arctol' is too small: the requested accuracy of the answer is kept
+      ! Only 'track_tol' is too small: the requested accuracy of the answer is kept
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
-                                 config=df_config(arctol=0.5_dp*eps64, anstol=1.0e-6_dp))
+                                 config=df_config(track_tol=0.5_dp*eps64, answer_tol=1.0e-6_dp))
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_TOL_INCREASED, "df_solver.solve", &
-                         "arctol too small")
+                         "track_tol too small")
       call assert_true(result%rtol_min > 0.5_dp*eps64, "Tolerance bound is reported")
-      call assert_true(solver%state%anstol_min == zero, "anstol is not bounded")
-      call assert_real_close(solver%config%arctol, 0.5_dp*eps64, zero, zero, &
-                             "arctol is not modified")
+      call assert_true(solver%state%answer_tol_min == zero, "answer_tol is not bounded")
+      call assert_real_close(solver%config%track_tol, 0.5_dp*eps64, zero, zero, &
+                             "track_tol is not modified")
       ! The tolerance is only raised to the least that is attainable at the current point,
       ! so several restarts may be needed
       do restarts = 1, 100
@@ -383,13 +384,13 @@ contains
          if (result%status%code /= HOMPACK_TOL_INCREASED) exit
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
-                         "Solve with increased arctol")
-      call assert_true(solver%state%anstol_min == zero, "anstol is not bounded at the end")
+                         "Solve with increased track_tol")
+      call assert_true(solver%state%answer_tol_min == zero, "answer_tol is not bounded at the end")
 
-      ! Both are too small: 'anstol' is increased when the final stage is reached
+      ! Both are too small: 'answer_tol' is increased when the final stage is reached
       call set_standard_f_callbacks(callbacks)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, &
-                                 config=df_config(arctol=0.5_dp*eps64, anstol=0.5_dp*eps64))
+                                 config=df_config(track_tol=0.5_dp*eps64, answer_tol=0.5_dp*eps64))
       result = solver%solve([zero])
       call assert_status(result%status, HOMPACK_TOL_INCREASED, "df_solver.solve", &
                          "Tolerances too small")
@@ -399,9 +400,9 @@ contains
       end do
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.restart", &
                          "Solve with increased tolerances")
-      call assert_true(solver%state%anstol_min > 0.5_dp*eps64, "anstol is bounded")
-      call assert_real_close(solver%config%anstol, 0.5_dp*eps64, zero, zero, &
-                             "anstol is not modified")
+      call assert_true(solver%state%answer_tol_min > 0.5_dp*eps64, "answer_tol is bounded")
+      call assert_real_close(solver%config%answer_tol, 0.5_dp*eps64, zero, zero, &
+                             "answer_tol is not modified")
       call assert_vector_close(result%x, [one], 1.0e-12_dp, 1.0e-12_dp, "Endpoint")
    end subroutine test_tolerance_increase_restart
 
@@ -426,7 +427,7 @@ contains
       result = solver%solve([zero, zero])
       call assert_status(result%status, HOMPACK_SUCCESS, "df_solver.solve", "Third solve")
       call assert_vector_close(result%x, first%x, zero, zero, "Repeated endpoint")
-      call assert_integer_equal(result%nfe, first%nfe, "Repeated evaluation count")
+      call assert_integer_equal(result%nfev, first%nfev, "Repeated evaluation count")
       call assert_integer_equal(result%steps, first%steps, "Repeated step count")
       result = solver%restart()
       call assert_input_error(result%status, "df_solver.restart", "only allowed", &
@@ -437,7 +438,7 @@ contains
       second = solver%solve([zero, zero])
       call assert_status(second%status, HOMPACK_SUCCESS, "df_solver.solve", "Reused solve")
       call assert_vector_close(second%x, first%x, zero, zero, "Reused endpoint")
-      call assert_integer_equal(second%nfe, first%nfe, "Reused evaluation count")
+      call assert_integer_equal(second%nfev, first%nfev, "Reused evaluation count")
    end subroutine test_reuse_and_restart_rejection
 
    subroutine test_terminal_failures()
@@ -587,7 +588,8 @@ contains
       result = solver%solve([zero, zero])
       call assert_status(result%status, HOMPACK_NONFINITE, "df_solver.solve", &
                          "NaN at the initial point")
-      call assert_integer_equal(result%nfe, 1, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%nfev, 3, "NaN at the initial point is detected at once")
+      call assert_integer_equal(result%njev, 0, "No Jacobian callback is evaluated")
 
       callbacks%f => cubic_nan_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)

@@ -38,15 +38,15 @@ module hompack_predictor_corrector
 
    type, abstract, extends(solver_config) :: pc_config
    !! Configuration common to the predictor-corrector solvers.
-      real(dp) :: arcre = zero
+      real(dp) :: track_rtol = zero
          !! Relative error tolerance for the corrector iteration used while tracking the
-         !! zero curve. If nonpositive, the default value `arcre=0.5*sqrt(ansre)` is used.
-      real(dp) :: arcae = zero
+         !! zero curve. If nonpositive, the default value `track_rtol=0.5*sqrt(answer_rtol)` is used.
+      real(dp) :: track_atol = zero
          !! Absolute error tolerance for the corrector iteration used while tracking the
-         !! zero curve. If nonpositive, the default value `arcae=0.5*sqrt(ansae)` is used.
-      real(dp) :: ansre = 1e-10_dp
+         !! zero curve. If nonpositive, the default value `track_atol=0.5*sqrt(answer_atol)` is used.
+      real(dp) :: answer_rtol = 1e-10_dp
          !! Relative error tolerance required of the final solution at `lambda=1`.
-      real(dp) :: ansae = 1e-10_dp
+      real(dp) :: answer_atol = 1e-10_dp
          !! Absolute error tolerance required of the final solution at `lambda=1`.
    end type
 
@@ -243,19 +243,19 @@ contains
 
       ! Check finiteness first: comparisons with NaN are always false
       if (.not. all(ieee_is_finite( &
-                    [config%arcre, config%arcae, config%ansre, config%ansae]))) then
+                    [config%track_rtol, config%track_atol, config%answer_rtol, config%answer_atol]))) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.arcre`, `arcae`, `ansre` and `ansae` must be finite."
+         status%text = "`config.track_rtol`, `track_atol`, `answer_rtol` and `answer_atol` must be finite."
          return
       end if
-      if (config%ansre <= zero) then
+      if (config%answer_rtol <= zero) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.ansre` must be greater than zero."
+         status%text = "`config.answer_rtol` must be greater than zero."
          return
       end if
-      if (config%ansae < zero) then
+      if (config%answer_atol < zero) then
          status%code = HOMPACK_INPUT_ERROR
-         status%text = "`config.ansae` must be greater or equal than zero."
+         status%text = "`config.answer_atol` must be greater or equal than zero."
          return
       end if
 
@@ -285,13 +285,13 @@ contains
 
    pure subroutine resolve_pc_config(config)
    !! Substitute the default values of the optional (nonpositive) tolerances. The arc
-   !! tolerances default to `0.5*sqrt(ans?e)`.
+   !! tolerances default to `0.5*sqrt(answer_rtol)` and `0.5*sqrt(answer_atol)`.
 
       class(pc_config), intent(inout) :: config
          !! Configuration.
 
-      if (config%arcre <= zero) config%arcre = sqrt(config%ansre)/2
-      if (config%arcae <= zero) config%arcae = sqrt(config%ansae)/2
+      if (config%track_rtol <= zero) config%track_rtol = sqrt(config%answer_rtol)/2
+      if (config%track_atol <= zero) config%track_atol = sqrt(config%answer_atol)/2
 
    end subroutine resolve_pc_config
 
@@ -398,10 +398,10 @@ contains
          !! * `HOMPACK_ITER_LIMIT` : iteration limit reached; call again to continue.
          !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank.
          !! * `HOMPACK_LOST_CURVE` : tracking algorithm lost the zero curve and is not
-         !!   making progress; the tolerances `arc?e` and `ans?e` were too lenient. Retry with
+         !!   making progress; the tolerances `track_rtol`, `track_atol`, `answer_rtol` and `answer_atol` were too lenient. Retry with
          !!   smaller tolerances.
          !! * `HOMPACK_NEWTON_FAILED` : corrector iteration failed to converge; tolerances
-         !!   `ans?e` may be too stringent.
+         !!   `answer_rtol` and `answer_atol` may be too stringent.
          !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
          !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not
          !!   be avoided by reducing the step size.
@@ -457,8 +457,8 @@ contains
 
             ! Save 'yold' for arc length calculation later
             ysave = state%yold
-            call find_end_point(state, callbacks, max(config%ansre, state%rtol_min), &
-                                max(config%ansae, state%atol_min))
+            call find_end_point(state, callbacks, max(config%answer_rtol, state%rtol_min), &
+                                max(config%answer_atol, state%atol_min))
 
             ! Set error flag if the point on the zero curve at lambda=1 could not be found
             code = HOMPACK_SUCCESS

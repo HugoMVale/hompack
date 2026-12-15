@@ -14,7 +14,7 @@
  * Bindings that mirror the declarations (for example, Python's `ctypes`) should compare it
  * with hompack_abi_version() before calling anything else.
  */
-#define HOMPACK_ABI_VERSION 3
+#define HOMPACK_ABI_VERSION 4
 
 /**
  * @brief Problem types supported by the solvers.
@@ -190,7 +190,9 @@ typedef int (*hompack_rhoa_fn)(
  * @param n      `==>` Problem dimension.
  * @param step   `==>` Cumulative number of steps taken along the curve, starting at 1. The
  *                     count continues across restarts.
- * @param nfe    `==>` Number of homotopy/Jacobian evaluations performed so far.
+ * @param nfev   `==>` Number of evaluations of `f` or `rho` performed so far, including
+ *                     those of finite differences.
+ * @param njev   `==>` Number of evaluations of `fjac` or `rhojac` performed so far.
  * @param s      `==>` Arc length of the curve followed so far.
  * @param lambda `==>` Current value of the homotopy parameter.
  * @param x      `==>` Current value of the independent variable, `n` values.
@@ -202,7 +204,8 @@ typedef int (*hompack_rhoa_fn)(
 typedef int (*hompack_monitor_fn)(
     int n,
     int step,
-    int nfe,
+    int nfev,
+    int njev,
     double s,
     double lambda,
     const double* x,
@@ -216,8 +219,11 @@ typedef struct hompack_result {
     double arc_length;
     /** Final homotopy parameter. */
     double lambda;
-    /** Number of homotopy Jacobian evaluations. */
-    int nfe;
+    /** Number of evaluations of `f` or `rho`, including those of finite differences. */
+    int nfev;
+    /** Number of evaluations of `fjac` or `rhojac`; zero if the Jacobian is approximated by
+     *  finite differences. */
+    int njev;
     /** Cumulative number of steps taken along the curve, across restarts. */
     int steps;
     /** Lower bound on the relative tolerances, set by the solver when the requested ones
@@ -260,20 +266,20 @@ typedef struct hompack_nf_solver hompack_nf_solver;
  * @brief Configuration for the normal-flow solver.
  *
  * Populate it with hompack_nf_config_defaults() and change only the fields of interest. The
- * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive; the
+ * step-size parameters and `track_rtol`/`track_atol` take an internal default when nonpositive; the
  * values in effect can be read with hompack_nf_get_config() after initialization. The
  * step-size parameters must satisfy `hmin <= hmax`, `bmin <= 1` and `bmax >= 1`.
  */
 typedef struct hompack_nf_config {
-    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansre)`. */
-    double arcre;
-    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansae)`. */
-    double arcae;
+    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(answer_rtol)`. */
+    double track_rtol;
+    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(answer_atol)`. */
+    double track_atol;
     /** Relative error tolerance for the final solution; must be positive. */
-    double ansre;
+    double answer_rtol;
     /** Absolute error tolerance for the final solution; must be nonnegative. */
-    double ansae;
-    /** Curvature above which the tolerances are switched to `ansre` and `ansae`. */
+    double answer_atol;
+    /** Curvature above which the tolerances are switched to `answer_rtol` and `answer_atol`. */
     double cursw;
     /** Ideal contraction factor of the Newton iteration; nonpositive: 0.5. */
     double lideal;
@@ -470,16 +476,16 @@ typedef struct hompack_df_solver hompack_df_solver;
  * @brief Configuration for the df solver.
  *
  * Populate it with hompack_df_config_defaults() and change only the fields of interest. The
- * value of `arctol` in effect can be read with hompack_df_get_config() after initialization.
+ * value of `track_tol` in effect can be read with hompack_df_get_config() after initialization.
  */
 typedef struct hompack_df_config {
-    /** Local error tolerance used while tracking the curve; nonpositive: `0.5*sqrt(anstol)`,
+    /** Local error tolerance used while tracking the curve; nonpositive: `0.5*sqrt(answer_tol)`,
      *  or a hundredth of it for curve tracking without `rhoa`. */
-    double arctol;
+    double track_tol;
     /** Local error tolerance near the solution; must be positive. It is approximately the
      *  accuracy of the solution, except for curve tracking without `rhoa`, where the error
-     *  made while tracking with `arctol` remains. */
-    double anstol;
+     *  made while tracking with `track_tol` remains. */
+    double answer_tol;
     /** Maximum number of tracking steps per solve, or per restart after
      *  `HOMPACK_ITER_LIMIT`. A restart after `HOMPACK_TOL_INCREASED` continues with the
      *  steps left by the interrupted call. */
@@ -665,19 +671,19 @@ typedef struct hompack_qf_solver hompack_qf_solver;
  * @brief Configuration for the qf solver.
  *
  * Populate it with hompack_qf_config_defaults() and change only the fields of interest. The
- * step-size parameters and `arcre`/`arcae` take an internal default when nonpositive; the
+ * step-size parameters and `track_rtol`/`track_atol` take an internal default when nonpositive; the
  * values in effect can be read with hompack_qf_get_config() after initialization. The
  * step-size parameters must satisfy `hmin <= hmax`, `bmin <= 1` and `bmax >= 1`.
  */
 typedef struct hompack_qf_config {
-    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansre)`. */
-    double arcre;
-    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(ansae)`. */
-    double arcae;
+    /** Relative error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(answer_rtol)`. */
+    double track_rtol;
+    /** Absolute error tolerance for the tracking iteration; nonpositive: `0.5*sqrt(answer_atol)`. */
+    double track_atol;
     /** Relative error tolerance for the final solution; must be positive. */
-    double ansre;
+    double answer_rtol;
     /** Absolute error tolerance for the final solution; must be nonnegative. */
-    double ansae;
+    double answer_atol;
     /** Minimum step size; nonpositive: `(sqrt(n + 1) + 4)*epsilon`. */
     double hmin;
     /** Maximum step size; nonpositive: 1. */

@@ -63,8 +63,8 @@ module hompack_nf
    !! Container to hold the configuration for a call to [[nf_solver]].
       real(dp) :: cursw = 10.0_dp
          !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
-         !! tolerances for the normal-flow iteration are switched from `arcre` and `arcae` to
-         !! the finer tolerances `ansre` and `ansae`, respectively.
+         !! tolerances for the normal-flow iteration are switched from `track_rtol` and `track_atol` to
+         !! the finer tolerances `answer_rtol` and `answer_atol`, respectively.
       type(nf_step_bounds) :: sspar = nf_step_bounds()
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
    end type
@@ -254,9 +254,9 @@ contains
       class is (nf_config)
          ! Set different error tolerance if the trajectory y(s) has any high curvature
          ! components
-         call self%set_tolerances(config%arcre, config%arcae)
+         call self%set_tolerances(config%track_rtol, config%track_atol)
          if (any(abs(self%yp - self%ypold) > config%cursw*self%hold)) &
-            call self%set_tolerances(config%ansre, config%ansae)
+            call self%set_tolerances(config%answer_rtol, config%answer_atol)
 
          call stepnf(self, callbacks, config%sspar)
       class default
@@ -280,7 +280,7 @@ contains
       associate (ws => self%workspace)
 
          call tangnf(callbacks, self%problem_type, self%n, z, ws%wp, self%ypold, self%a, &
-                     self%nfe, self%status, ws%qr, ws%alpha, dz, ws%pivot)
+                     self%nfev, self%njev, self%status, ws%qr, ws%alpha, dz, ws%pivot)
 
          ! The tangent at 'z' orients the next one
          if (self%status == HOMPACK_NONE) self%ypold = ws%wp
@@ -324,7 +324,7 @@ contains
             state%ypold = zero
             state%ypold(1) = one
             call tangnf(callbacks, state%problem_type, state%n, state%y, state%yp, &
-                        state%ypold, state%a, state%nfe, state%status, &
+                        state%ypold, state%a, state%nfev, state%njev, state%status, &
                         ws%qr, ws%alpha, ws%tz, ws%pivot)
             if (state%status /= HOMPACK_NONE) return
          end if
@@ -447,7 +447,7 @@ contains
 
             ! Calculate the Newton step 'tz' at the current point 'w'
             call tangnf(callbacks, state%problem_type, state%n, ws%w, ws%wp, orientation, &
-                        state%a, state%nfe, state%status, ws%qr, ws%alpha, ws%tz, &
+                        state%a, state%nfev, state%njev, state%status, ws%qr, ws%alpha, ws%tz, &
                         ws%pivot, rholen)
             if (state%status == HOMPACK_NONFINITE) then
                state%status = HOMPACK_NONE
@@ -482,7 +482,7 @@ contains
    end subroutine newton_corrector
 
    subroutine tangnf( &
-      callbacks, problem_type, n, y, yp, ypold, a, nfe, status, qr, alpha, tz, pivot, rholen)
+      callbacks, problem_type, n, y, yp, ypold, a, nfev, njev, status, qr, alpha, tz, pivot, rholen)
    !! This subroutine builds the Jacobian matrix of the homotopy map, computes a QR
    !! decomposition of that matrix, and then calculates the (unit) tangent vector and the
    !! Newton step.
@@ -508,9 +508,10 @@ contains
          !! vector.
       real(dp), intent(in), contiguous :: a(:)
          !! Parameter vector used in the homotopy map.
-      integer, intent(inout) :: nfe
-         !! Number of homotopy/Jacobian evaluations performed. Incremented by one on every
-         !! call, including those that fail.
+      integer, intent(inout) :: nfev
+         !! Number of evaluations of `f` or `rho`, see [[homotopy_jacobian]].
+      integer, intent(inout) :: njev
+         !! Number of evaluations of `fjac` or `rhojac`, see [[homotopy_jacobian]].
       integer, intent(out) :: status
          !! Status:
          !!
@@ -540,11 +541,10 @@ contains
 
       np1 = n + 1
       np2 = n + 2
-      nfe = nfe + 1
 
       ! QR = [ d rho/d lambda , d rho/dx , rho ]
       call homotopy_jacobian(callbacks, problem_type, n, a, y(1), y(2:np1), qr(:, 1:np1), &
-                             status, rho=qr(:, np2))
+                             nfev, njev, status, rho=qr(:, np2))
       if (status /= HOMPACK_NONE) return
 
       ! Compute the norm of the homotopy map if it was requested

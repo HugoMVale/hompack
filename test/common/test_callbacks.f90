@@ -11,7 +11,7 @@ module test_callbacks
       !! Set if the progress data received by the monitor is inconsistent between calls.
    logical :: monotonic_s = .true.
       !! Whether the arc length received by the monitor is required to never decrease.
-   integer :: last_nfe_seen = 0
+   integer :: last_nfev_seen = 0
    real(dp) :: last_s_seen = 0.0_dp, last_lambda_seen = 0.0_dp, last_x_seen = 0.0_dp
    integer :: n_f = 0, n_jac = 0
       !! Number of calls to the failing function and Jacobian callbacks.
@@ -26,17 +26,18 @@ contains
       stop_mon_at = 0
       bad_progress = .false.
       monotonic_s = .true.
-      last_nfe_seen = 0
+      last_nfev_seen = 0
       last_s_seen = zero
       last_lambda_seen = zero
       last_x_seen = zero
    end subroutine reset_monitor
 
-   subroutine recording_monitor(n, step, nfe, s, lambda, x, ierr, data)
+   subroutine recording_monitor(n, step, nfev, njev, s, lambda, x, ierr, data)
    !! Record the progress, check its consistency, and request a stop at call `stop_mon_at`.
       integer, intent(in) :: n
       integer, intent(in) :: step
-      integer, intent(in) :: nfe
+      integer, intent(in) :: nfev
+      integer, intent(in) :: njev
       real(dp), intent(in) :: s
       real(dp), intent(in) :: lambda
       real(dp), intent(in) :: x(n)
@@ -46,10 +47,10 @@ contains
       integer(c_int), pointer :: counter
 
       n_mon = n_mon + 1
-      if (step /= n_mon .or. nfe < last_nfe_seen .or. lambda < zero .or. n /= 1) &
+      if (step /= n_mon .or. nfev < last_nfev_seen .or. njev < 0 .or. lambda < zero .or. n /= 1) &
          bad_progress = .true.
       if (monotonic_s .and. s < last_s_seen) bad_progress = .true.
-      last_nfe_seen = nfe
+      last_nfev_seen = nfev
       last_s_seen = s
       last_lambda_seen = lambda
       last_x_seen = x(1)

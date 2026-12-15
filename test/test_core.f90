@@ -36,13 +36,29 @@ contains
       character(len=*), intent(in) :: message
 
       real(dp) :: rho(n), rho_jac(n), jac(n, n + 1)
-      integer :: status
+      integer :: status, nfev, njev
 
-      call homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, status)
+      nfev = 0
+      njev = 0
+
+      call homotopy_map(callbacks, problem_type, n, a, lambda, x, rho, nfev, status)
+      call assert_integer_equal(nfev, 1, message//" map evaluations")
       call assert_integer_equal(status, HOMPACK_NONE, message//" map status")
       call assert_vector_close(rho, expected, tol, tol, message//" map")
 
-      call homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, status, rho_jac)
+      nfev = 0
+      call homotopy_jacobian(callbacks, problem_type, n, a, lambda, x, jac, nfev, njev, &
+                             status, rho_jac)
+      ! Finite differences are counted as evaluations of the function, not of the Jacobian
+      if (associated(callbacks%fjac) .or. associated(callbacks%rhojac)) then
+         call assert_integer_equal(njev, 1, message//" Jacobian callback evaluations")
+         call assert_integer_equal(nfev, 1, message//" function evaluations")
+      else
+         call assert_integer_equal(njev, 0, message//" no Jacobian callback evaluations")
+         call assert_integer_equal(nfev, merge(n + 2, n + 1, problem_type == &
+                                               HOMPACK_PROBLEM_CURVE_TRACK), &
+                                   message//" finite-difference evaluations")
+      end if
       call assert_integer_equal(status, HOMPACK_NONE, message//" Jacobian status")
       call assert_vector_close(rho_jac, expected, tol, tol, message//" Jacobian map")
    end subroutine check_map
@@ -89,24 +105,26 @@ contains
       !! Callback failures and non-finite values are reported.
       type(xf_callbacks) :: callbacks
       real(dp) :: rho(n), bad(n)
-      integer :: status
+      integer :: status, nfev
+
+      nfev = 0
 
       callbacks%f => failing_f
       fail_f_at = 1
-      call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, x, rho, status)
+      call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, x, rho, nfev, status)
       call assert_integer_equal(status, HOMPACK_CALLBACK_ERROR, "failing f")
 
       callbacks%rho => failing_rho
       n_f = 0
       call homotopy_map(callbacks, HOMPACK_PROBLEM_CURVE_TRACK, n, a, lambda, x, rho, &
-                        status)
+                        nfev, status)
       call assert_integer_equal(status, HOMPACK_CALLBACK_ERROR, "failing rho")
 
       callbacks%f => linear_zero_f
       bad = x
       bad(2) = ieee_value(bad(2), ieee_quiet_nan)
       call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, bad, rho, &
-                        status)
+                        nfev, status)
       call assert_integer_equal(status, HOMPACK_NONFINITE, "non-finite map")
    end subroutine test_map_errors
 

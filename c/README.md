@@ -122,12 +122,12 @@ of interest. A zero-initialized configuration is rejected, because its tolerance
 
 `hompack_qf_config` has the same fields as `hompack_nf_config`; the default of `bmax` differs.
 The `qf` solver updates an approximation of the Jacobian instead of evaluating it at every
-iteration, so it suits problems whose Jacobian is expensive; `nfe` counts Jacobian evaluations.
+iteration, so it suits problems whose Jacobian is expensive; `njev` counts evaluations of the Jacobian callback, and `nfev` those of `f` or `rho`, including finite differences.
 
-`hompack_df_config` has three fields: `anstol`, the tolerance of the solution; `arctol`, the
-tolerance while following the curve (nonpositive: chosen from `anstol`); and `max_steps`.
+`hompack_df_config` has three fields: `answer_tol`, the tolerance of the solution; `track_tol`, the
+tolerance while following the curve (nonpositive: chosen from `answer_tol`); and `max_steps`.
 Without a Newton correction, the accuracy of `df` can be limited by finite-difference
-Jacobians, and, for curve tracking without `rhoa`, by `arctol`.
+Jacobians, and, for curve tracking without `rhoa`, by `track_tol`.
 
 ## Threads
 

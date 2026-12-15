@@ -64,8 +64,8 @@ int main(void)
     /* Start from the defaults and change only the settings of interest */
     hompack_nf_config config;
     hompack_nf_config_defaults(&config);
-    config.ansre = 1e-12;
-    config.ansae = 1e-12;
+    config.answer_rtol = 1e-12;
+    config.answer_atol = 1e-12;
 
     /* The Jacobian is optional; if NULL, finite differences are used */
     int status = hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, N, brown_f, brown_fjac,
@@ -107,7 +107,7 @@ int main(void)
     printf("Residual norm: %.2e\n", sqrt(norm));
     printf("Arc length: %.6f\n", result.arc_length);
     printf("Steps: %d\n", result.steps);
-    printf("Jacobian evaluations: %d\n", result.nfe);
+    printf("Function evaluations: %d, Jacobian evaluations: %d\n", result.nfev, result.njev);
 
     hompack_nf_destroy(solver);
     return 0;

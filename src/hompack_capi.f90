@@ -32,7 +32,7 @@ module hompack_capi
    public :: solve_handle, restart_handle, message_handle
    public :: store_init_status
 
-   integer(c_int), parameter :: ABI_VERSION = 3
+   integer(c_int), parameter :: ABI_VERSION = 4
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
    integer :: k_
@@ -149,7 +149,7 @@ module hompack_capi
             !! Zero on success, nonzero to abort the solve.
       end function rhoa_c
 
-      function monitor_c(n, step, nfe, s, lambda, x, data) result(ierr) bind(C)
+      function monitor_c(n, step, nfev, njev, s, lambda, x, data) result(ierr) bind(C)
       !! C callback called after every step along the curve (`hompack_monitor_fn`).
 
          import :: c_double, c_int, c_ptr
@@ -157,8 +157,10 @@ module hompack_capi
             !! Problem dimension.
          integer(c_int), value :: step
             !! Cumulative number of steps taken along the curve.
-         integer(c_int), value :: nfe
-            !! Number of homotopy/Jacobian evaluations.
+         integer(c_int), value :: nfev
+            !! Number of evaluations of `f` or `rho`, including those of finite differences.
+         integer(c_int), value :: njev
+            !! Number of evaluations of `fjac` or `rhojac`.
          real(c_double), value :: s
             !! Arc length of the curve followed so far.
          real(c_double), value :: lambda
@@ -178,8 +180,10 @@ module hompack_capi
          !! Arc length of the tracked zero curve.
       real(c_double) :: lambda
          !! Final homotopy parameter.
-      integer(c_int) :: nfe
-         !! Number of homotopy Jacobian evaluations.
+      integer(c_int) :: nfev
+         !! Number of evaluations of `f` or `rho`, including those of finite differences.
+      integer(c_int) :: njev
+         !! Number of evaluations of `fjac` or `rhojac`.
       integer(c_int) :: steps
          !! Cumulative number of steps taken along the curve, across restarts.
       real(c_double) :: rtol_min
@@ -718,15 +722,17 @@ contains
 
    end subroutine rhoa_adapter
 
-   subroutine monitor_adapter(n, step, nfe, s, lambda, x, ierr, data)
+   subroutine monitor_adapter(n, step, nfev, njev, s, lambda, x, ierr, data)
    !! Adapt the C callback `monitor` to the Fortran interface expected by the solver.
 
       integer, intent(in) :: n
          !! Problem dimension.
       integer, intent(in) :: step
          !! Cumulative number of steps taken along the curve.
-      integer, intent(in) :: nfe
-         !! Number of homotopy/Jacobian evaluations.
+      integer, intent(in) :: nfev
+         !! Number of evaluations of `f` or `rho`.
+      integer, intent(in) :: njev
+         !! Number of evaluations of `fjac` or `rhojac`.
       real(dp), intent(in) :: s
          !! Arc length of the curve followed so far.
       real(dp), intent(in) :: lambda
@@ -741,8 +747,8 @@ contains
       type(capi_context), pointer :: context
 
       call c_f_pointer(data, context)
-      ierr = int(context%monitor(int(n, c_int), int(step, c_int), int(nfe, c_int), s, lambda, &
-                                 x, context%user_data))
+      ierr = int(context%monitor(int(n, c_int), int(step, c_int), int(nfev, c_int), &
+                                 int(njev, c_int), s, lambda, x, context%user_data))
 
    end subroutine monitor_adapter
 
@@ -806,7 +812,8 @@ contains
          call c_f_pointer(result_ptr, c_result)
          c_result%arc_length = result%arc_length
          c_result%lambda = result%lambda
-         c_result%nfe = int(result%nfe, c_int)
+         c_result%nfev = int(result%nfev, c_int)
+        c_result%njev = int(result%njev, c_int)
          c_result%steps = int(result%steps, c_int)
          c_result%rtol_min = result%rtol_min
          c_result%atol_min = result%atol_min
@@ -826,7 +833,7 @@ contains
 
       if (.not. c_associated(result_ptr)) return
       call c_f_pointer(result_ptr, c_result)
-      c_result = result_c(arc_length=0.0_c_double, lambda=0.0_c_double, nfe=0, steps=0, &
+      c_result = result_c(arc_length=0.0_c_double, lambda=0.0_c_double, nfev=0, njev=0, steps=0, &
                           rtol_min=0.0_c_double, atol_min=0.0_c_double)
    end subroutine clear_result
 

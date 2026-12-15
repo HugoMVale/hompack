@@ -132,7 +132,7 @@ program df_curve_track
    callbacks%rhoa => rhoa
 
    ! Only the settings that differ from the defaults need to be set
-   config%anstol = 1e-12_dp
+   config%answer_tol = 1e-12_dp
 
    ! Initialize the solver; the parameter vector of this homotopy has 'n' components
    status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, dima=n, &
@@ -161,6 +161,6 @@ program df_curve_track
    print '(a, es8.2)', "Residual norm: ", norm2(f(result%x))
    print '(a, f0.6)', "Arc length: ", result%arc_length
    print '(a, i0)', "Steps: ", result%steps
-   print '(a, i0)', "Jacobian evaluations: ", result%nfe
+   print '(a, i0, a, i0)', "Function evaluations: ", result%nfev, ", Jacobian evaluations: ", result%njev
 
 end program df_curve_track

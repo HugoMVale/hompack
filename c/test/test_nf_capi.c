@@ -42,7 +42,7 @@ static void test_tolerance_increase(hompack_nf_solver *solver)
     char message[512];
 
     hompack_nf_config_defaults(&config);
-    config.arcre = config.arcae = config.ansre = config.ansae = 0.5 * DBL_EPSILON;
+    config.track_rtol = config.track_atol = config.answer_rtol = config.answer_atol = 0.5 * DBL_EPSILON;
     config.lideal = 0.4;
     CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
                                  linear_jac, NULL, &p, &config),
@@ -50,14 +50,14 @@ static void test_tolerance_increase(hompack_nf_solver *solver)
 
     /* x aliases x0. */
     CHECK_CODE(hompack_nf_solve(solver, x, NULL, x, &result), HOMPACK_TOL_INCREASED, solver);
-    CHECK(result.rtol_min > config.ansre && result.atol_min >= config.ansae);
+    CHECK(result.rtol_min > config.answer_rtol && result.atol_min >= config.answer_atol);
 
     /* Solving does not modify the configuration, and get_config keeps the message. */
     snprintf(message, sizeof message, "%s", hompack_nf_message(solver));
     CHECK_CODE(hompack_nf_get_config(solver, &in_effect), HOMPACK_SUCCESS, solver);
     CHECK(strcmp(message, hompack_nf_message(solver)) == 0);
-    CHECK(in_effect.ansre == config.ansre);
-    CHECK(in_effect.arcre == config.arcre);
+    CHECK(in_effect.answer_rtol == config.answer_rtol);
+    CHECK(in_effect.track_rtol == config.track_rtol);
     CHECK(in_effect.max_steps == config.max_steps);
     CHECK(in_effect.lideal == config.lideal);
     /* Defaults substituted for the nonpositive step-size parameters are visible too. */
@@ -75,7 +75,7 @@ static void test_non_finite_config(hompack_nf_solver *solver)
     hompack_nf_config config;
 
     hompack_nf_config_defaults(&config);
-    config.ansre = NAN;
+    config.answer_rtol = NAN;
     CHECK_CODE(hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
                                  NULL, NULL, &config),
                HOMPACK_INPUT_ERROR, solver);
@@ -92,7 +92,7 @@ static void test_config_resolution(hompack_nf_solver *solver)
                                  NULL, NULL, &config),
                HOMPACK_SUCCESS, solver);
     CHECK(hompack_nf_get_config(solver, &effective) == HOMPACK_SUCCESS);
-    CHECK(effective.arcre > 0.0 && effective.hmax == 1.0 && effective.bmax == 3.0);
+    CHECK(effective.track_rtol > 0.0 && effective.hmax == 1.0 && effective.bmax == 3.0);
 
     /* Inconsistent step-size parameters are rejected. */
     config.hmin = 1.0;

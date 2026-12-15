@@ -86,7 +86,7 @@ int main(void)
     /* Start from the defaults and change only the settings of interest */
     hompack_df_config config;
     hompack_df_config_defaults(&config);
-    config.anstol = 1e-12;
+    config.answer_tol = 1e-12;
 
     /* The Jacobian is optional; if NULL, finite differences are used. rhoa is optional too:
        it lets the solver remove the error made while following the curve */
@@ -123,7 +123,7 @@ int main(void)
     printf("Residual norm: %.2e\n", sqrt(v[0] * v[0] + v[1] * v[1]));
     printf("Arc length: %.6f\n", result.arc_length);
     printf("Steps: %d\n", result.steps);
-    printf("Jacobian evaluations: %d\n", result.nfe);
+    printf("Function evaluations: %d, Jacobian evaluations: %d\n", result.nfev, result.njev);
 
     hompack_df_destroy(solver);
     return 0;

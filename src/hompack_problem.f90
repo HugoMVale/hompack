@@ -109,7 +109,7 @@ module hompack_problem
             !! User-defined data passed to the function.
       end subroutine rhoa_t
 
-      subroutine monitor_t(n, step, nfe, s, lambda, x, ierr, data)
+      subroutine monitor_t(n, step, nfev, njev, s, lambda, x, ierr, data)
       !! User routine to monitor the progress of the homotopy curve tracking. It is called
       !! after every accepted step along the curve; a failed step is not reported. The last
       !! step taken before convergence crosses \(\lambda = 1\); the solution at
@@ -120,8 +120,11 @@ module hompack_problem
             !! Problem dimension.
          integer, intent(in) :: step
             !! Cumulative number of steps taken along the curve, starting at 1.
-         integer, intent(in) :: nfe
-            !! Number of homotopy/Jacobian evaluations performed so far.
+         integer, intent(in) :: nfev
+            !! Number of evaluations of `f` or `rho` performed so far, including those of
+            !! finite differences.
+         integer, intent(in) :: njev
+            !! Number of evaluations of `fjac` or `rhojac` performed so far.
          real(dp), intent(in) :: s
             !! Arc length of the curve followed so far.
          real(dp), intent(in) :: lambda

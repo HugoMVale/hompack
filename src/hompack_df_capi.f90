@@ -24,9 +24,9 @@ module hompack_df_capi
 
    type, bind(C) :: df_config_c
    !! Mirror of `hompack_df_config`.
-      real(c_double) :: arctol
+      real(c_double) :: track_tol
          !! Local error tolerance used while tracking the curve.
-      real(c_double) :: anstol
+      real(c_double) :: answer_tol
          !! Local error tolerance near the solution.
       integer(c_int) :: max_steps
          !! Maximum number of steps allowed in the main loop.
@@ -264,8 +264,8 @@ contains
       type(df_config_c), pointer :: c
 
       call c_f_pointer(config_ptr, c)
-      config%arctol = c%arctol
-      config%anstol = c%anstol
+      config%track_tol = c%track_tol
+      config%answer_tol = c%answer_tol
       config%max_steps = int(c%max_steps)
 
    end subroutine config_from_c
@@ -281,7 +281,7 @@ contains
       type(df_config_c), pointer :: c
 
       call c_f_pointer(config_ptr, c)
-      c = df_config_c(arctol=config%arctol, anstol=config%anstol, &
+      c = df_config_c(track_tol=config%track_tol, answer_tol=config%answer_tol, &
                       max_steps=int(config%max_steps, c_int))
 
    end subroutine config_to_c
