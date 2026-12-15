@@ -115,7 +115,7 @@ contains
    !! Integrate up to `tend`, and interpolate the solution there.
       type(adams_integrator), intent(inout) :: solver
       class(ode_system), intent(inout) :: system
-      real(dp), intent(inout) :: y(:)
+      real(dp), intent(inout), contiguous :: y(:)
       real(dp), intent(in) :: tend
       real(dp), intent(in) :: tol
       integer, intent(out), optional :: max_order
