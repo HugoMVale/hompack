@@ -1,7 +1,12 @@
 #!/usr/bin/env python3
-"""Check that a shared library exports only HOMPACK symbols (Linux and macOS)."""
+"""Check that a shared library exports only HOMPACK symbols.
+
+Usage: check_exports.py LIBRARY TOOL, where TOOL is `nm` (Linux and macOS) or `objdump`
+(Windows).
+"""
 
 import platform
+import re
 import subprocess
 import sys
 
@@ -15,25 +20,39 @@ IGNORED = {"_init", "_fini", "_edata", "_end", "__bss_start", "_bss_start"}
 IGNORED_PREFIXES = ("___emutls_", "___gcc_")
 
 
-def main(library: str) -> int:
-    if platform.system() == "Darwin":
-        command = ["nm", "-gU", library]
+def exported_names(library: str, tool: str) -> list[str] | None:
+    """Names of the symbols exported by `library`, or None if the tool failed."""
+    if platform.system() == "Windows":
+        command = [tool, "-p", library]
+    elif platform.system() == "Darwin":
+        command = [tool, "-gU", library]
     else:
-        command = ["nm", "-D", "--defined-only", library]
+        command = [tool, "-D", "--defined-only", library]
     print("Running:", " ".join(command))
     try:
         run = subprocess.run(command, capture_output=True, text=True)
     except OSError as error:
-        print(f"Cannot run nm: {error}")
-        return 1
+        print(f"Cannot run {tool}: {error}")
+        return None
     if run.returncode != 0:
-        print(f"nm failed with exit status {run.returncode}:\n{run.stderr}{run.stdout}")
-        return 1
+        print(f"{tool} failed with exit status {run.returncode}:\n{run.stderr}{run.stdout}")
+        return None
+    if platform.system() == "Windows":
+        # Name table of the export directory: `[ 0] +base[ 1]  0000 name`
+        table = run.stdout.partition("[Ordinal/Name Pointer] Table")[2]
+        return re.findall(r"^\s*\[\s*\d+\]\s+\+base\[\s*\d+\]\s+[0-9a-fA-F]+\s+(\S+)",
+                          table, re.MULTILINE)
+    return [line.split()[-1] for line in run.stdout.splitlines() if line.strip()]
 
-    names = [line.split()[-1] for line in run.stdout.splitlines() if line.strip()]
-    print(f"nm listed {len(names)} symbols; the first ones are:")
-    for line in run.stdout.splitlines()[:10]:
-        print("  " + line)
+
+def main(library: str, tool: str) -> int:
+    names = exported_names(library, tool)
+    if names is None:
+        return 1
+    print(f"{len(names)} symbols exported; the first ones are:")
+    for name in names[:10]:
+        print("  " + name)
+
     leaked = [n for n in names if not n.startswith(PREFIXES + IGNORED_PREFIXES) and n not in IGNORED]
     if not any(n.startswith(PREFIXES) for n in names):
         print(f"{library} exports no HOMPACK symbols at all")
@@ -48,4 +67,4 @@ def main(library: str) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1]))
+    sys.exit(main(sys.argv[1], sys.argv[2]))
