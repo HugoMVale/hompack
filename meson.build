@@ -253,7 +253,7 @@ if get_option('build_tests')
     test(
       'exports',
       python,
-      args: [files('export/check_exports.py'), hompack_lib, export_tool],
+      args: [files('export/check_exports.py'), hompack_lib, export_tool.full_path()],
       suite: 'unit',
     )
   endif
