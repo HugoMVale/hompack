@@ -94,6 +94,12 @@ First, setup the build:
 meson setup builddir -Dbuild_tests=true
 ```
 
+By default (`-Dblas_option=auto`), an installed BLAS/LAPACK is used, if found, and the bundled subset in [./external](./external) otherwise. To choose explicitly, use `-Dblas_option=openblas` or `-Dblas_option=refblas` (bundled reference BLAS/LAPACK):
+
+```sh
+meson setup builddir -Dblas_option=refblas
+```
+
 To build the libraries, do:
 
 ```sh
