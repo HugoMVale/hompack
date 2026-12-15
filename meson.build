@@ -191,6 +191,20 @@ endif
 
 incdir = include_directories('c/include')
 install_headers('c/include/hompack/hompack.h', subdir: 'hompack')
+install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'hompack')
+
+# Fortran modules, next to the C header
+python_install = find_program('python3', 'python', required: false)
+if python_install.found()
+  meson.add_install_script(
+    python_install,
+    files('scripts/install_modules.py'),
+    hompack_lib.full_path() + '.p',
+    get_option('includedir') / 'hompack',
+  )
+else
+  warning('Python not found: the Fortran module files will not be installed.')
+endif
 hompack_dep = declare_dependency(
   include_directories: [incdir],
   link_with: [hompack_lib]
