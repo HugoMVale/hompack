@@ -16,8 +16,9 @@ PREFIXES = ("hompack_", "__hompack_", "_QMhompack", "_hompack_", "___hompack_", 
 # Linker-generated symbols that are not part of the library's own code
 IGNORED = {"_init", "_fini", "_edata", "_end", "__bss_start", "_bss_start"}
 # Compiler runtime (libgcc) linked into the library on macOS: emulated TLS and nested-function
-# trampolines. They are not BLAS or LAPACK routines and cannot replace any.
-IGNORED_PREFIXES = ("___emutls_", "___gcc_")
+# trampolines. They are not BLAS or LAPACK routines and cannot replace any. The same goes for
+# the import-library stubs that MinGW adds when linking against a DLL (e.g. OpenBLAS).
+IGNORED_PREFIXES = ("___emutls_", "___gcc_", "__IMPORT_DESCRIPTOR_", "__NULL_IMPORT_DESCRIPTOR")
 
 
 def exported_names(library: str, tool: str) -> list[str] | None:
