@@ -2,6 +2,7 @@ program test_core
 !! Test suite for the homotopy map routines of [[hompack_homotopy]] and [[hompack_numerics]].
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+   use, intrinsic :: iso_c_binding, only: c_null_ptr
    use hompack_kinds, only: dp
    use hompack_problem
    use hompack_status_codes
@@ -23,6 +24,7 @@ program test_core
    call test_curve_tracking_map()
    call test_map_errors()
    call test_root_finder()
+   call test_finite_difference_jacobian()
 
    write (*, "(a)") "All core tests passed."
 
@@ -127,6 +129,68 @@ contains
                         nfev, status)
       call assert_integer_equal(status, HOMPACK_NONFINITE, "non-finite map")
    end subroutine test_map_errors
+
+   subroutine test_finite_difference_jacobian()
+      !! Verify the finite-difference Jacobian routines against analytic Jacobians.
+      integer, parameter :: n = 5
+      real(dp), parameter :: x(n) = [0.5_dp, -1.0_dp, 0.0_dp, 3.0_dp, 100.0_dp]
+      real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
+      real(dp) :: f0(n), jac(n, n), jacr(n, n + 1)
+      real(dp) :: jac_exact(n, n), jacr_exact(n, n + 1), jac1(1, 1)
+      integer :: i, k, ierr
+
+      ! Core routine for f(x), against the analytic Jacobian. The remaining test problems
+      ! are cross-checked as well, which validates the layout of the full matrix.
+      call brown_f(n, x, f0, ierr, c_null_ptr)
+      call fdjac_f(brown_f, n, x, f0, jac, ierr, c_null_ptr)
+      call assert_integer_equal(ierr, 0, "fdjac_f error flag")
+      call brown_fjac(n, x, jac_exact, ierr, c_null_ptr)
+      call assert_integer_equal(ierr, 0, "brown_fjac error flag")
+      do k = 1, n
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-5_dp, 1.0e-6_dp, "fdjac_f column")
+      end do
+
+      call linear_zero_f(n, x, f0, ierr, c_null_ptr)
+      call fdjac_f(linear_zero_f, n, x, f0, jac, ierr, c_null_ptr)
+      call linear_zero_fjac(n, x, jac_exact, ierr, c_null_ptr)
+      do k = 1, n
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_f column of linear problem")
+      end do
+
+      call fixed_point_f(n, x, f0, ierr, c_null_ptr)
+      call fdjac_f(fixed_point_f, n, x, f0, jac, ierr, c_null_ptr)
+      call fixed_point_fjac(n, x, jac_exact, ierr, c_null_ptr)
+      do k = 1, n
+         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_f column of fixed-point problem")
+      end do
+
+      ! Core routine for rho(a,lambda,x), including the reversed step at lambda = 1
+      do i = 1, 2
+         call curve_rho(n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), x, f0, &
+                        ierr, c_null_ptr)
+         call fdjac_rho(curve_rho, n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), &
+                        x, f0, jacr, ierr, c_null_ptr)
+         call assert_integer_equal(ierr, 0, "fdjac_rho error flag")
+         call curve_rhojac(n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), x, &
+                           jacr_exact, ierr, c_null_ptr)
+         call assert_integer_equal(ierr, 0, "curve_rhojac error flag")
+         call assert_vector_close(jacr(:, 1), jacr_exact(:, 1), 1.0e-6_dp, 1.0e-6_dp, &
+                                  "fdjac_rho d/dlambda")
+         do k = 2, n + 1
+            call assert_vector_close(jacr(:, k), jacr_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
+                                     "fdjac_rho d/dx")
+         end do
+      end do
+
+      ! Error flags of the user routine are propagated
+      n_f = 0
+      fail_f_at = 1
+      call fdjac_f(failing_f, 1, x(1:1), f0(1:1), jac1, ierr, c_null_ptr)
+      call assert_true(ierr /= 0, "fdjac_f propagates the error flag")
+      fail_f_at = 0
+   end subroutine test_finite_difference_jacobian
 
    subroutine test_root_finder()
       !! Each outcome of the root finder.

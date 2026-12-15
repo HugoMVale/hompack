@@ -10,10 +10,12 @@ program test_qf
    use hompack
    use test_assertions
    use test_callbacks
+   use test_conformance
    use test_status_assertions
    use test_problems
    implicit none
 
+   call test_conformance_suite()
    call test_zero_find()
    call test_fixed_point()
    call test_curve_tracking()
@@ -33,6 +35,27 @@ program test_qf
    write (*, "(a)") "All qf object-interface tests passed."
 
 contains
+
+   subroutine test_conformance_suite()
+      !! The behavior shared with the other solvers.
+      type(qf_solver) :: solver
+
+      call run_conformance(solver, initialize_qf)
+   end subroutine test_conformance_suite
+
+   subroutine initialize_qf(solver, problem_type, callbacks, n, dima, status)
+      class(hompack_solver_base), intent(inout) :: solver
+      integer, intent(in) :: problem_type
+      type(xf_callbacks), intent(in) :: callbacks
+      integer, intent(in) :: n
+      integer, intent(in), optional :: dima
+      type(hompack_status), intent(out) :: status
+
+      select type (solver)
+      type is (qf_solver)
+         status = solver%initialize(problem_type, callbacks, n, dima=dima)
+      end select
+   end subroutine initialize_qf
 
    subroutine test_zero_find()
       !! Verify zero finding with Brown's multidimensional function.
@@ -263,16 +286,10 @@ contains
       !! Verify the validation of the configuration.
       type(xf_callbacks) :: callbacks
       type(qf_config) :: config
-      type(qf_solver) :: solver
-      type(hompack_status) :: status
       real(dp) :: bad(2)
       integer :: i, field
 
       callbacks%f => linear_zero_f
-
-      status = solver%initialize(HOMPACK_PROBLEM_NONE, callbacks, 1)
-      call assert_input_error(status, "qf_solver.initialize", "`problem_type`", &
-                              "Invalid problem type")
 
       config%max_steps = 0
       call check_config_rejected(callbacks, config, "`config.max_steps`", "Invalid max steps")
@@ -306,11 +323,6 @@ contains
 
       config%sspar%bmax = 0.5_dp
       call check_config_rejected(callbacks, config, "`config.sspar.bmax`", "Expansion factor below one")
-
-
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
-      call assert_input_error(status, "qf_solver.initialize", "`dima` must not", &
-                              "dima for a zero-finding problem")
    end subroutine test_initialize_validation
 
    subroutine check_config_rejected(callbacks, config, detail, message)

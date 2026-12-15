@@ -78,18 +78,19 @@ program test_df
    use hompack
    use test_assertions
    use test_callbacks
+   use test_conformance
    use test_df_callbacks
    use test_problems
    use test_status_assertions
    implicit none
 
+   call test_conformance_suite()
    call test_zero_find()
    call test_fixed_point()
    call test_curve_tracking()
    call test_parameter_update()
    call test_finite_difference_jacobian()
    call test_initialize_validation()
-   call test_solve_validation()
    call test_iteration_limit_restart()
    call test_tolerance_increase_restart()
    call test_reuse_and_restart_rejection()
@@ -101,6 +102,27 @@ program test_df
    write (*, "(a)") "All df object-interface tests passed."
 
 contains
+
+   subroutine test_conformance_suite()
+      !! The behavior shared with the other solvers.
+      type(df_solver) :: solver
+
+      call run_conformance(solver, initialize_df)
+   end subroutine test_conformance_suite
+
+   subroutine initialize_df(solver, problem_type, callbacks, n, dima, status)
+      class(hompack_solver_base), intent(inout) :: solver
+      integer, intent(in) :: problem_type
+      type(xf_callbacks), intent(in) :: callbacks
+      integer, intent(in) :: n
+      integer, intent(in), optional :: dima
+      type(hompack_status), intent(out) :: status
+
+      select type (solver)
+      type is (df_solver)
+         status = solver%initialize(problem_type, callbacks, n, dima=dima)
+      end select
+   end subroutine initialize_df
 
    subroutine test_zero_find()
       !! Verify zero finding with Brown's function.
@@ -260,7 +282,7 @@ contains
    end subroutine test_finite_difference_jacobian
 
    subroutine test_initialize_validation()
-      !! Verify that invalid input of `initialize` is rejected.
+      !! Verify the validation of the configuration and the reinitialization of the workspace.
       type(xf_callbacks) :: callbacks
       type(df_config) :: config
       type(df_solver) :: solver
@@ -269,14 +291,6 @@ contains
       integer :: i, field
 
       callbacks%f => linear_zero_f
-
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 0)
-      call assert_input_error(status, "df_solver.initialize", "`n`", "Zero dimension")
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_input_error(status, "df_solver.initialize", "rho", "Missing rho")
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
-      call assert_input_error(status, "df_solver.initialize", "`dima` must not", &
-                              "dima for a zero-finding problem")
 
       ! A failed allocation can leave the workspace incomplete
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
@@ -308,25 +322,6 @@ contains
          end do
       end do
    end subroutine test_initialize_validation
-
-   subroutine test_solve_validation()
-      !! Verify that invalid input of `solve` is rejected.
-      type(xf_callbacks) :: callbacks
-      type(hompack_result) :: result
-      type(df_solver) :: solver
-      type(hompack_status) :: status
-
-      result = solver%solve([zero])
-      call assert_input_error(result%status, "df_solver.solve", "not been initialized", &
-                              "Solve before initialize")
-
-      callbacks%f => linear_zero_f
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
-      result = solver%solve([zero])
-      call assert_input_error(result%status, "df_solver.solve", "x0", "Wrong x0 length")
-      result = solver%solve([zero, zero], a=[zero, zero])
-      call assert_input_error(result%status, "df_solver.solve", "`a`", "Unexpected a")
-   end subroutine test_solve_validation
 
    subroutine test_iteration_limit_restart()
       !! Verify that a solve continued after iteration limits equals an uninterrupted one.

@@ -4,21 +4,21 @@ program test_nf
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf, ieee_negative_inf
    use iso_c_binding, only: c_int, c_loc, c_null_ptr
    use hompack_kinds, only: dp, eps64
-   use hompack_homotopy, only: fdjac_f, fdjac_rho
    use hompack
    use test_assertions
    use test_callbacks
+   use test_conformance
    use test_status_assertions
    use test_problems
    implicit none
 
+   call test_conformance_suite()
    call test_zero_find()
    call test_fixed_point()
    call test_curve_tracking()
    call test_finite_difference_jacobian()
    call test_solver_defaults_reuse_and_reinitialization()
    call test_initialize_validation()
-   call test_solve_validation()
    call test_non_finite_validation()
    call test_iteration_limit_restart()
    call test_tolerance_increase_restart()
@@ -40,6 +40,27 @@ contains
       callbacks%f => linear_zero_f
       callbacks%fjac => linear_zero_fjac
    end subroutine set_standard_f_callbacks
+
+   subroutine test_conformance_suite()
+      !! The behavior shared with the other solvers.
+      type(nf_solver) :: solver
+
+      call run_conformance(solver, initialize_nf)
+   end subroutine test_conformance_suite
+
+   subroutine initialize_nf(solver, problem_type, callbacks, n, dima, status)
+      class(hompack_solver_base), intent(inout) :: solver
+      integer, intent(in) :: problem_type
+      type(xf_callbacks), intent(in) :: callbacks
+      integer, intent(in) :: n
+      integer, intent(in), optional :: dima
+      type(hompack_status), intent(out) :: status
+
+      select type (solver)
+      type is (nf_solver)
+         status = solver%initialize(problem_type, callbacks, n, dima=dima)
+      end select
+   end subroutine initialize_nf
 
    subroutine test_zero_find()
       !! Verify zero finding with Brown's multidimensional function.
@@ -146,69 +167,14 @@ contains
    end subroutine test_curve_tracking
 
    subroutine test_finite_difference_jacobian()
-      !! Verify the finite-difference Jacobian routines and solves without Jacobian callbacks.
-      integer, parameter :: n = 5
-      real(dp), parameter :: x(n) = [0.5_dp, -1.0_dp, 0.0_dp, 3.0_dp, 100.0_dp]
+      !! Verify solves without Jacobian callbacks.
       real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
-      real(dp) :: f0(n), jac(n, n), jacr(n, n + 1), image(1), residual(5)
-      real(dp) :: jac_exact(n, n), jacr_exact(n, n + 1), jac1(1, 1)
-      integer :: i, k, ierr
+      real(dp) :: image(1), residual(5)
+      integer :: i, ierr
       type(xf_callbacks) :: callbacks
       type(hompack_result) :: result
       type(nf_solver) :: solver
       type(hompack_status) :: status
-
-      ! Core routine for f(x), against the analytic Jacobian. The remaining test problems
-      ! are cross-checked as well, which validates the layout of the full matrix.
-      call brown_f(n, x, f0, ierr, c_null_ptr)
-      call fdjac_f(brown_f, n, x, f0, jac, ierr, c_null_ptr)
-      call assert_integer_equal(ierr, 0, "fdjac_f error flag")
-      call brown_fjac(n, x, jac_exact, ierr, c_null_ptr)
-      call assert_integer_equal(ierr, 0, "brown_fjac error flag")
-      do k = 1, n
-         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-5_dp, 1.0e-6_dp, "fdjac_f column")
-      end do
-
-      call linear_zero_f(n, x, f0, ierr, c_null_ptr)
-      call fdjac_f(linear_zero_f, n, x, f0, jac, ierr, c_null_ptr)
-      call linear_zero_fjac(n, x, jac_exact, ierr, c_null_ptr)
-      do k = 1, n
-         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
-                                  "fdjac_f column of linear problem")
-      end do
-
-      call fixed_point_f(n, x, f0, ierr, c_null_ptr)
-      call fdjac_f(fixed_point_f, n, x, f0, jac, ierr, c_null_ptr)
-      call fixed_point_fjac(n, x, jac_exact, ierr, c_null_ptr)
-      do k = 1, n
-         call assert_vector_close(jac(:, k), jac_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
-                                  "fdjac_f column of fixed-point problem")
-      end do
-
-      ! Core routine for rho(a,lambda,x), including the reversed step at lambda = 1
-      do i = 1, 2
-         call curve_rho(n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), x, f0, &
-                        ierr, c_null_ptr)
-         call fdjac_rho(curve_rho, n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), &
-                        x, f0, jacr, ierr, c_null_ptr)
-         call assert_integer_equal(ierr, 0, "fdjac_rho error flag")
-         call curve_rhojac(n, size(parameter), parameter, merge(0.3_dp, 1.0_dp, i == 1), x, &
-                           jacr_exact, ierr, c_null_ptr)
-         call assert_integer_equal(ierr, 0, "curve_rhojac error flag")
-         call assert_vector_close(jacr(:, 1), jacr_exact(:, 1), 1.0e-6_dp, 1.0e-6_dp, &
-                                  "fdjac_rho d/dlambda")
-         do k = 2, n + 1
-            call assert_vector_close(jacr(:, k), jacr_exact(:, k), 1.0e-6_dp, 1.0e-6_dp, &
-                                     "fdjac_rho d/dx")
-         end do
-      end do
-
-      ! Error flags of the user routine are propagated
-      n_f = 0
-      fail_f_at = 1
-      call fdjac_f(failing_f, 1, x(1:1), f0(1:1), jac1, ierr, c_null_ptr)
-      call assert_true(ierr /= 0, "fdjac_f propagates the error flag")
-      fail_f_at = 0
 
       ! Zero finding without fjac
       callbacks%f => brown_f
@@ -289,59 +255,11 @@ contains
    end subroutine test_solver_defaults_reuse_and_reinitialization
 
    subroutine test_initialize_validation()
-      !! Verify every public initialization validation branch.
+      !! Verify the validation of the configuration.
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
       type(nf_solver) :: solver
       type(hompack_status) :: status
-
-      call set_standard_f_callbacks(callbacks)
-      status = solver%initialize(HOMPACK_PROBLEM_NONE, callbacks, 1)
-      call assert_input_error(status, "nf_solver.initialize", "`problem_type`", &
-                              "Invalid problem type")
-
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 0)
-      call assert_input_error(status, "nf_solver.initialize", "`n`", "Invalid problem dimension")
-
-      callbacks%f => null()
-      callbacks%fjac => linear_zero_fjac
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_input_error(status, "nf_solver.initialize", "Callback `f`", "Missing f")
-
-      callbacks%f => linear_zero_f
-      callbacks%fjac => null()
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
-                            "Missing fjac is allowed")
-
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, dima=1)
-      call assert_input_error(status, "nf_solver.initialize", "`dima` must not", &
-                              "dima for a zero-finding problem")
-      status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, 1, dima=1)
-      call assert_input_error(status, "nf_solver.initialize", "`dima` must not", &
-                              "dima for a fixed-point problem")
-
-      callbacks%f => null()
-      callbacks%fjac => null()
-      callbacks%rho => null()
-      callbacks%rhojac => curve_rhojac
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_input_error(status, "nf_solver.initialize", "Callback `rho`", &
-                              "Missing rho")
-
-      callbacks%rho => curve_rho
-      callbacks%rhojac => null()
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1)
-      call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
-                            "Missing rhojac is allowed")
-
-      callbacks%rho => curve_rho
-      callbacks%rhojac => curve_rhojac
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1)
-      call assert_input_error(status, "nf_solver.initialize", "`dima`", "Missing dima")
-
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=0)
-      call assert_input_error(status, "nf_solver.initialize", "`dima`", "Invalid dima")
 
       call set_standard_f_callbacks(callbacks)
       config%max_steps = 0
@@ -393,60 +311,10 @@ contains
                               "Step-size expansion factor below one")
    end subroutine test_initialize_validation
 
-   subroutine test_solve_validation()
-      !! Verify solve validation and rejection before callback execution.
-      real(dp), parameter :: parameter(2) = [2.0_dp, 3.0_dp]
-      type(callback_probe), target :: probe
-      type(xf_callbacks) :: callbacks
-      type(xf_callbacks) :: curve_callbacks
-      type(hompack_result) :: result
-      type(nf_solver) :: solver
-      type(hompack_status) :: status
-
-      result = solver%solve([zero])
-      call assert_input_error(result%status, "nf_solver.solve", "not been initialized", &
-                              "Solve before initialize")
-      call assert_true(.not. allocated(result%x), "Uninitialized solve has no result x")
-
-      call set_standard_f_callbacks(callbacks)
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
-                            "Solve-validation initialize")
-      result = solver%solve([zero, zero])
-      call assert_input_error(result%status, "nf_solver.solve", "Length of `x0`", &
-                              "Wrong x0 length")
-      call assert_true(.not. allocated(result%x), "Wrong-length x0 has no result x")
-      result = solver%solve([zero], a=[zero])
-      call assert_input_error(result%status, "nf_solver.solve", "must not be provided", &
-                              "Parameter vector for zero finding")
-
-      call reset_callback_probe(probe)
-      curve_callbacks%rho => curve_rho
-      curve_callbacks%rhojac => curve_rhojac
-      curve_callbacks%data = c_loc(probe)
-      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, curve_callbacks, 1, dima=2)
-      call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
-                            "Curve-validation initialize")
-
-      result = solver%solve([parameter(1)])
-      call assert_input_error(result%status, "nf_solver.solve", "must be provided", &
-                              "Missing curve parameter")
-      call assert_integer_equal(probe%f_calls, 0, "Missing parameter does not call rho")
-
-      result = solver%solve([parameter(1)], a=[parameter(1)])
-      call assert_input_error(result%status, "nf_solver.solve", "Length of parameter", &
-                              "Wrong curve-parameter length")
-      call assert_integer_equal(probe%f_calls, 0, &
-                                "Wrong parameter length does not call rho")
-      call assert_true(.not. allocated(result%x), "Invalid curve input has no result x")
-   end subroutine test_solve_validation
-
    subroutine test_non_finite_validation()
-      !! Verify that NaN and infinite inputs are rejected before any callback is called.
-      type(callback_probe), target :: probe
+      !! Verify that non-finite values in the configuration are rejected.
       type(xf_callbacks) :: callbacks
       type(nf_config) :: config
-      type(hompack_result) :: result
       type(nf_solver) :: solver
       type(hompack_status) :: status
       real(dp) :: bad(3)
@@ -455,10 +323,8 @@ contains
       bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf), &
              ieee_value(zero, ieee_negative_inf)]
 
-      call reset_callback_probe(probe)
       callbacks%rho => curve_rho
       callbacks%rhojac => curve_rhojac
-      callbacks%data = c_loc(probe)
 
       do i = 1, size(bad)
          do field = 1, 6
@@ -482,21 +348,7 @@ contains
             call assert_input_error(status, "nf_solver.initialize", "must be finite", &
                                     "Non-finite config")
          end do
-
-         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2)
-         call assert_status(status, HOMPACK_SUCCESS, "nf_solver.initialize", &
-                               "Non-finite input initialize")
-
-         result = solver%solve([zero, bad(i)], a=[zero, zero])
-         call assert_input_error(result%status, "nf_solver.solve", "elements of `x0`", &
-                                 "Non-finite x0")
-
-         result = solver%solve([zero, zero], a=[zero, bad(i)])
-         call assert_input_error(result%status, "nf_solver.solve", "parameter vector `a`", &
-                                 "Non-finite a")
       end do
-
-      call assert_integer_equal(probe%f_calls, 0, "Non-finite input does not call rho")
    end subroutine test_non_finite_validation
 
    subroutine test_iteration_limit_restart()

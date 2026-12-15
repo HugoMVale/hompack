@@ -1,6 +1,7 @@
 test_common_sources = files(
 	'common/test_assertions.f90',
 	'common/test_callbacks.f90',
+	'common/test_conformance.f90',
 	'common/test_problems.f90',
 	'common/test_status_assertions.f90',
 )
