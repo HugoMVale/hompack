@@ -1,8 +1,8 @@
 program test_qf
 !! Test suite for augmented-Jacobian object-interface [[hompack_qf]] functionality.
 !!
-!! What belongs to all solvers (the validation of `solve`, the status messages and the
-!! finite-difference Jacobians) is tested with the normal-flow solver, in `test_nf`.
+!! What belongs to all solvers (life cycle, argument validation, problem types, monitor) is
+!! tested by the common conformance suite; this program covers only what is specific to `qf`.
 
    use:: ieee_arithmetic, only: ieee_value, ieee_quiet_nan, ieee_positive_inf
    use iso_c_binding, only: c_int, c_loc, c_null_ptr
