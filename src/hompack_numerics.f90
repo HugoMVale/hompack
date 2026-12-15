@@ -127,6 +127,16 @@ contains
          self%fb = ft
          self%fc = self%fa
          self%evaluations = 2
+         ! A root at either end of the interval
+         if (self%fb == zero) then
+            self%outcome = ROOT_EXACT
+            return
+         else if (self%fc == zero) then
+            self%b = self%c
+            self%fb = zero
+            self%outcome = ROOT_EXACT
+            return
+         end if
          self%fx = max(abs(self%fb), abs(self%fc))
          self%stage = AT_ITERATE
          call self%iterate()
