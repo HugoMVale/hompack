@@ -439,8 +439,8 @@ contains
             ! Do not request less than this from now on
             state%rtol_min = max(state%rtol_min, state%relerr)
             state%atol_min = max(state%atol_min, state%abserr)
-            ! Change limit on number of iterations
-            state%limit = state%limit - iter
+            ! Change limit on number of iterations; this one took no step
+            state%limit = state%limit - (iter - 1)
             return
          end if
 

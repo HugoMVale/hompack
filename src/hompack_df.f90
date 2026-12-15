@@ -389,7 +389,7 @@ contains
             state%atol_min = state%rtol_min
             ! Before the final stage, the requested accuracy of the answer is kept
             if (state%final_stage) state%answer_tol_min = tol
-            state%limit = state%limit - iter
+            state%limit = state%limit - (iter - 1)
             return
          end if
 
