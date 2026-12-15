@@ -6,7 +6,7 @@ module hompack_problem
    private
 
    public :: xf_callbacks
-   public :: f_t, fjac_t, rho_t, rhojac_t
+   public :: f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t
 
    ! Problem-type "enum"
    integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
