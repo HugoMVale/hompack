@@ -319,6 +319,7 @@ contains
             ! Determine a suitable initial step size
             state%h = min(state%h, 0.1_dp, &
                           sqrt(sqrt(state%relerr*(norm2(state%y) + one) + state%abserr)))
+            state%h = min(max(state%h, sspar%hmin), sspar%hmax)
 
             ! Compute the tangent at the initial point, oriented towards increasing lambda
             state%ypold = zero
