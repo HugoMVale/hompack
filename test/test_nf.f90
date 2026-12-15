@@ -433,6 +433,16 @@ contains
       call assert_status(final%status, HOMPACK_SUCCESS, "nf_solver.solve", &
                             "Solve after tolerance increase")
       call assert_real_close(final%rtol_min, zero, zero, zero, "Bound is cleared")
+
+      ! The attempt that ended in a tolerance increase took no step: it is not charged
+      config%max_steps = 1
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+      partial = solver%solve([zero])
+      call assert_integer_equal(partial%status%code, HOMPACK_TOL_INCREASED, "Single-step budget")
+      solver%config%track_rtol = 0.5e-4_dp
+      solver%config%track_atol = 0.5e-4_dp
+      final = solver%restart()
+      call assert_true(final%steps >= 1, "Budget is kept after a tolerance increase")
    end subroutine test_tolerance_increase_restart
 
    subroutine test_restart_rejection()
