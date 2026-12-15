@@ -275,7 +275,10 @@ contains
 
             call system%derivative(t, p, yp, status)
             nonfinite = status == HOMPACK_NONFINITE
-            if (status /= HOMPACK_NONE .and. .not. nonfinite) return
+            if (status /= HOMPACK_NONE .and. .not. nonfinite) then
+               t = self%told
+               return
+            end if
 
             if (.not. nonfinite) then
 
@@ -312,7 +315,10 @@ contains
                   end if
                   call system%derivative(t, ynew, yp, status)
                   nonfinite = status == HOMPACK_NONFINITE
-                  if (status /= HOMPACK_NONE .and. .not. nonfinite) return
+                  if (status /= HOMPACK_NONE .and. .not. nonfinite) then
+                     t = self%told
+                     return
+                  end if
                   if (.not. nonfinite) exit
                end if
 
