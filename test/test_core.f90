@@ -128,6 +128,23 @@ contains
       call homotopy_map(callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, bad, rho, &
                         nfev, status)
       call assert_integer_equal(status, HOMPACK_NONFINITE, "non-finite map")
+
+      ! Evaluations of finite differences are counted as made: the second call fails
+      block
+         real(dp) :: jac(n, n + 1)
+         integer :: njev
+         type(xf_callbacks) :: fd_callbacks
+         fd_callbacks%f => failing_f
+         n_f = 0
+         fail_f_at = 2
+         nfev = 0
+         njev = 0
+         call homotopy_jacobian(fd_callbacks, HOMPACK_PROBLEM_ZERO_FIND, n, a, lambda, x, jac, &
+                                nfev, njev, status)
+         call assert_integer_equal(status, HOMPACK_CALLBACK_ERROR, "failing finite difference")
+         call assert_integer_equal(nfev, 2, "evaluations up to the failed finite difference")
+         fail_f_at = 0
+      end block
    end subroutine test_map_errors
 
    subroutine test_finite_difference_jacobian()
@@ -231,6 +248,21 @@ contains
          call finder%update((finder%t - 1)**2 + 1)
       end do
       call assert_integer_equal(finder%outcome, ROOT_NO_SIGN_CHANGE, "no sign change")
+
+      ! Roots at the ends of the interval
+      call finder%start(0.0_dp, 1.0_dp, tol, tol)
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(finder%t)
+      end do
+      call assert_integer_equal(finder%outcome, ROOT_EXACT, "root at first end")
+      call assert_real_close(finder%b, 0.0_dp, tol, tol, "root value at first end")
+
+      call finder%start(0.0_dp, 1.0_dp, tol, tol)
+      do while (finder%outcome == ROOT_RUNNING)
+         call finder%update(finder%t - 1)
+      end do
+      call assert_integer_equal(finder%outcome, ROOT_EXACT, "root at second end")
+      call assert_real_close(finder%b, 1.0_dp, tol, tol, "root value at second end")
    end subroutine test_root_finder
 
 end program test_core
