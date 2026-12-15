@@ -564,6 +564,7 @@ contains
          xim1 = xi - one
 
          ! Initialize 'wtemp' for computing 'gtemp'
+         wtemp = zero
          xiq = xi
          temp1 = one ! set by the loop; this only silences a spurious compiler warning
          do iq = 1, kp1
