@@ -114,7 +114,10 @@ module hompack_problem
       !! after every accepted step along the curve; a failed step is not reported. The last
       !! step taken before convergence crosses \(\lambda = 1\); the solution at
       !! \(\lambda = 1\) is then computed by root-finding and is not reported to the monitor.
-      !! Argument `x` is valid only for the duration of the call.
+      !! The `df` solver can also go back from a step that passed \(\lambda = 1\), so the next
+      !! `s` it reports can be smaller than the previous one.
+      !! Argument `x` is valid only for the duration of the call. The routine must not call
+      !! the solver that is calling it.
          import :: dp, c_ptr
          integer, intent(in) :: n
             !! Problem dimension.
