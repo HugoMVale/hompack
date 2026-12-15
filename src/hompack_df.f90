@@ -543,7 +543,8 @@ contains
       associate (state => self%state, ws => self%state%workspace)
 
          n = state%n
-         call homotopy_jacobian(self%callbacks, state%problem_type, n, state%a, y(1), &
+         ! The section 'a(:)' avoids an array temporary of the allocatable component
+         call homotopy_jacobian(self%callbacks, state%problem_type, n, state%a(:), y(1), &
                                 y(2:n + 1), ws%qr, state%nfev, state%njev, status)
          if (status /= HOMPACK_NONE) return
 
