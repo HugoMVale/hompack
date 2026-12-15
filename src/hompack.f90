@@ -22,7 +22,8 @@ module hompack
 !!```
 
    use hompack_kinds, only: dp
-   use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
+   use hompack_problem, only: xf_callbacks, f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t, &
+                              HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                               HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_status_codes, only: hompack_status, HOMPACK_STATUS_TABLE, HOMPACK_NONE, &
                                    HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, &
@@ -44,6 +45,7 @@ module hompack
 
    ! Problem definition
    public :: xf_callbacks
+   public :: f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
 
