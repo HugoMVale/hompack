@@ -404,6 +404,7 @@ contains
       if (state%start) then
          call tangent(state, callbacks, state%y, state%ypold, state%yp, state%rho)
          if (state%status /= HOMPACK_NONE) return
+         state%h = min(max(state%h, sspar%hmin), sspar%hmax)
       end if
 
       failed = .false.
