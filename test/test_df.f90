@@ -516,11 +516,14 @@ contains
             write (label, "(a,i0,a,i0)") "Failing callback ", i, " at call ", call_number
             call assert_status(result%status, HOMPACK_CALLBACK_ERROR, "df_solver.solve", &
                                label)
+            if (result%steps == 0) then
+               call assert_real_close(result%arc_length, zero, zero, zero, &
+                                      trim(label)//": no arc length without a step")
+            end if
          end do
       end do
 
-      ! 'f', as called to compute a new 'a' at a restart
-      call set_standard_f_callbacks(callbacks)
+      ! 'f', as called to compute a new 'a' at a restart      call set_standard_f_callbacks(callbacks)
       callbacks%f => failing_at_restart_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
       result = solver%solve([zero])
