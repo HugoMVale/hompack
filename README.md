@@ -125,6 +125,10 @@ meson compile -C builddir
 ./builddir/c/example/qf_fixed_point_c
 ```
 
+### Installation and supported interface
+
+`meson install -C builddir` installs the library, the C header, the Fortran module files and the licence. The supported interfaces are the Fortran module `hompack` and the C API declared in `hompack.h`. The other `.mod` files, and the symbols of the internal `hompack_*` modules that the shared library necessarily exports, are implementation details and may change without notice.
+
 ## Licence
 
 * The original `hompack` code is public domain.
