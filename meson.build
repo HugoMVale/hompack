@@ -149,6 +149,17 @@ hompack_source = files(
 
 all_sources = hompack_source + blas_source
 
+# Windows exports every symbol of a DLL, unless told otherwise. The vendored BLAS and LAPACK
+# routines are built as a separate static library, whose symbols the linker keeps private.
+export_args = []
+export_files = []
+ref_blas_link = []
+if get_option('build_shared') and os == 'windows' and blas_source.length() > 0
+  ref_blas_link = static_library('hompack_refblas', blas_source)
+  all_sources = hompack_source
+  export_args = ['-Wl,--exclude-libs,ALL']
+endif
+
 
 # Library
 alls_deps = []
@@ -159,11 +170,9 @@ endif
 if get_option('build_shared')
   # Export only the public symbols, so that the vendored BLAS and LAPACK routines do not
   # leak into the symbol namespace of a host process, where they could replace the routines
-  # of another BLAS. Windows DLLs and macOS two-level namespaces resolve symbols per library,
-  # but macOS gets the same list for a smaller public surface.
+  # of another BLAS. macOS two-level namespaces resolve symbols per library, but macOS gets
+  # the same list for a smaller public surface. Windows is handled above.
   export_dir = meson.project_source_root() / 'export'
-  export_args = []
-  export_files = []
   if os in ['linux', 'freebsd', 'netbsd', 'openbsd', 'dragonfly']
     export_args = ['-Wl,--version-script=' + export_dir / 'hompack.map']
     export_files = files('export/hompack.map')
@@ -177,6 +186,7 @@ if get_option('build_shared')
     sources: all_sources,
     dependencies: alls_deps,
     link_args: export_args,
+    link_with: ref_blas_link,
     link_depends: export_files,
     install: true
   )
@@ -237,11 +247,13 @@ if get_option('build_tests')
   # The shared library must not export anything but HOMPACK's own symbols
   python = find_program('python3', 'python', required: false)
   nm = find_program('nm', required: false)
-  if get_option('build_shared') and python.found() and nm.found() and os in ['linux', 'darwin']
+  objdump = find_program('objdump', 'x86_64-w64-mingw32-objdump', required: false)
+  export_tool = os == 'windows' ? objdump : nm
+  if get_option('build_shared') and python.found() and export_tool.found() and os in ['linux', 'darwin', 'windows']
     test(
       'exports',
       python,
-      args: [files('export/check_exports.py'), hompack_lib],
+      args: [files('export/check_exports.py'), hompack_lib, export_tool],
       suite: 'unit',
     )
   endif
