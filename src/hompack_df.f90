@@ -1,5 +1,5 @@
 module hompack_df
-!! Specific routines for the [[fixpdf]] solver, which follows the zero curve of the
+!! Specific routines for the [[df_solver]] solver, which follows the zero curve of the
 !! homotopy map by integrating the ordinary differential equation that defines it.
 
    use ieee_arithmetic, only: ieee_is_finite
@@ -97,7 +97,7 @@ module hompack_df
    end type
 
    type, extends(hompack_solver_base) :: df_solver
-   !! Container to hold the state variables and user-supplied callbacks for [[fixpdf]].
+   !! Container to hold the state variables and user-supplied callbacks for the solver.
       type(df_state) :: state
       type(df_config) :: config
    contains

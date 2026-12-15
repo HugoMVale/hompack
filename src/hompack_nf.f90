@@ -241,7 +241,7 @@ contains
    end subroutine resolve_config
 
    subroutine nf_state_take_step(self, callbacks, config)
-   !! Take one step along the zero curve with [[stepnf]].
+   !! Take one step along the zero curve with `stepnf`.
 
       class(nf_state), intent(inout) :: self
          !! State object.
@@ -293,7 +293,7 @@ contains
    !! This subroutine takes one step along the zero curve of the homotopy map using a
    !! predictor-corrector algorithm. The predictor uses a Hermite cubic interpolant, and
    !! the corrector returns to the zero curve along the flow normal to the Davidenko flow.
-   !! [[stepnf]] also estimates a step size `h` for the next step along the zero curve.
+   !! `stepnf` also estimates a step size `h` for the next step along the zero curve.
 
       type(nf_state), intent(inout) :: state
          !! State variables of the solver.
@@ -513,7 +513,7 @@ contains
       integer, intent(inout) :: njev
          !! Number of evaluations of `fjac` or `rhojac`, see [[homotopy_jacobian]].
       integer, intent(out) :: status
-         !! Status:
+         !! Outcome of the call:
          !!
          !! * `HOMPACK_NONE` : normal return.
          !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
@@ -585,7 +585,7 @@ contains
    end subroutine tangnf
 
    pure subroutine nf_workspace_alloc(self, n, stat)
-   !! Initializes [[nf_workspace]], i.e., (re)allocates all allocatable arrays and sets them
+   !! Initializes `nf_workspace`, i.e., (re)allocates all allocatable arrays and sets them
    !! to zero.
 
       class(nf_workspace), intent(inout) :: self

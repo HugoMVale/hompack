@@ -5,7 +5,6 @@ summary: hompack is a package for solving nonlinear systems of equations by homo
 src_dir: src
          example
 output_dir: _site
-page_dir: doc
 extra_mods: iso_fortran_env:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fFORTRAN_005fENV.html
             iso_c_binding:https://gcc.gnu.org/onlinedocs/gfortran/ISO_005fC_005fBINDING.html#ISO_005fC_005fBINDING
 source: true

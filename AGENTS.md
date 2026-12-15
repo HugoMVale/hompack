@@ -80,6 +80,8 @@ Optional meson flags:
 - **Implicit typing**: Not allowed.
 - **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/hompack_blas_interfaces.f90` and `src/hompack_lapack_interfaces.f90`.
 - **Precision**: Use kinds defined in `src/hompack_kinds.f90` instead of hard-coded precision specifiers.
+- **Tests**: behavior shared by all solvers (life cycle, argument validation, problem types, monitor) belongs in `test/common/test_conformance.f90`, which every solver test runs; solver tests only cover what is specific to the method. Tests of a module's routines go in the test program of that module (e.g. `test_core.f90` for `hompack_homotopy`).
+- **Documentation**: comments use FORD syntax (`!!`). `[[name]]` links only resolve to public entities (use backticks for private ones, and `[[type:binding]]` for type-bound procedures); build with `ford ./api-doc-ford.md`, which should give no warnings.
 - The project links against **OpenBLAS** (`link = ["openblas"]` in `fpm.toml`).
 
 ## Important notes

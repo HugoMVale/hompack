@@ -201,7 +201,7 @@ contains
    end subroutine resolve_config
 
    subroutine qf_state_take_step(self, callbacks, config)
-   !! Take one step along the zero curve with [[stepqf]].
+   !! Take one step along the zero curve with `stepqf`.
 
       class(qf_state), intent(inout) :: self
          !! State object.
@@ -382,7 +382,7 @@ contains
    !! predictor-corrector algorithm. The predictor uses a Hermite cubic interpolant, and the
    !! corrector is a quasi-Newton iteration on the augmented map, see [[hompack_qf]]. If the
    !! iteration fails, the Jacobian is evaluated anew at the predicted point, and the step
-   !! size is reduced. [[stepqf]] also estimates a step size `h` for the next step along the
+   !! size is reduced. `stepqf` also estimates a step size `h` for the next step along the
    !! zero curve.
 
       type(qf_state), intent(inout) :: state

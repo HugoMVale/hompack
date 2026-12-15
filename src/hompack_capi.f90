@@ -36,13 +36,13 @@ module hompack_capi
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
    integer :: k_
-      !! Implied-do variable of the initialization of [[status_strings]].
+      !! Implied-do variable of the initialization of `status_strings`.
 
    character(kind=c_char, len=HOMPACK_STATUS_TEXT_LEN + 1), target :: &
       status_strings(size(HOMPACK_STATUS_TABLE)) = &
       [character(kind=c_char, len=HOMPACK_STATUS_TEXT_LEN + 1) :: &
        (trim(HOMPACK_STATUS_TABLE(k_)%text)//c_null_char, k_=1, size(HOMPACK_STATUS_TABLE))]
-      !! NUL-terminated copies of the texts of [[HOMPACK_STATUS_TABLE]], row by row. Never
+      !! NUL-terminated copies of the texts of [[hompack_status_codes:HOMPACK_STATUS_TABLE]], row by row. Never
       !! modified, hence thread-safe.
 
    character(kind=c_char, len=*), parameter :: &

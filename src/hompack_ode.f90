@@ -49,7 +49,7 @@ module hompack_ode
 
    type :: adams_integrator
    !! State of an integration. The solution `y` itself is owned by the caller, which passes
-   !! it to [[adams_step]] and [[adams_interpolate]].
+   !! it to [[adams_integrator:step]] and [[adams_integrator:interpolate]].
       real(dp) :: t = zero
          !! Independent variable.
       real(dp) :: h = zero
@@ -61,7 +61,7 @@ module hompack_ode
       integer :: order_old = 0
          !! Order of the last successful step.
       logical :: start = .true.
-         !! Whether the next call to [[adams_step]] starts a new integration.
+         !! Whether the next call to [[adams_integrator:step]] starts a new integration.
       real(dp), allocatable :: yp(:)
          !! Derivative of the solution at `t`, after a successful step.
 
