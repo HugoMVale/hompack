@@ -17,7 +17,7 @@ module hompack_sparse_linearization
    implicit none
    private
 
-   public :: new_sparse_linearization
+   public :: sparse_linearization, new_sparse_linearization
 
    real(dp), parameter :: NEWTON_REDUCTION = 1.0e-6_dp
       !! Relative residual of the system solved for the Newton step. Since the corrector
@@ -43,7 +43,8 @@ module hompack_sparse_linearization
    !! has full rank and `c` is not orthogonal to its kernel:
    !! \[ M = \begin{bmatrix} \partial\rho/\partial x & \partial\rho/\partial\lambda \\
    !! c_x^T & c_\lambda \end{bmatrix} \]
-   !! The tangent at the previous point is used as `c`. The system is solved with the GMRES
+   !! The tangent at the previous point is used as `c`, multiplied by the size of the
+   !! Jacobian, so that the accuracy does not depend on the scale of the homotopy map. The system is solved with the GMRES
    !! method, preconditioned with an ILU(0) factorization. With \(\lambda\) as the last
    !! unknown, the dense row and column cause no fill-in that the factorization has to drop.
       integer :: n = 0
@@ -74,11 +75,15 @@ module hompack_sparse_linearization
       real(dp), allocatable :: v(:), vh(:), xh(:), h(:), map(:)
          !! Workspace for the evaluation of the Jacobian. `Shape: (n)`.
    contains
+      procedure :: initialize => sparse_linearization_initialize
       procedure :: evaluate => sparse_linearization_evaluate
       procedure :: tangent => sparse_linearization_tangent
       procedure :: newton_step => sparse_linearization_newton_step
+      procedure :: hyperplane_step => sparse_linearization_hyperplane_step
       procedure, private :: evaluate_fd => sparse_linearization_evaluate_fd
+      procedure, private :: set_last_row => sparse_linearization_set_last_row
       procedure, private :: solve_kernel => sparse_linearization_solve_kernel
+      procedure, private :: solve_step => sparse_linearization_solve_step
    end type sparse_linearization
 
 contains
@@ -100,19 +105,41 @@ contains
          !! Error status of the allocation.
 
       type(sparse_linearization), allocatable :: sparse
+
+      allocate (sparse, stat=stat)
+      if (stat /= 0) return
+      call sparse%initialize(callbacks, n, row_ptr, col_ind, stat)
+      if (stat == 0) call move_alloc(sparse, linearization)
+
+   end subroutine new_sparse_linearization
+
+   subroutine sparse_linearization_initialize(self, callbacks, n, row_ptr, col_ind, stat)
+   !! Set the callbacks and the sparsity pattern, and allocate the arrays.
+
+      class(sparse_linearization), intent(out) :: self
+         !! Linearization. Not usable if `stat` is not zero.
+      type(xs_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in), contiguous :: row_ptr(:)
+         !! Position of the first nonzero of each row of the Jacobian. `Shape: (n+1)`.
+      integer, intent(in), contiguous :: col_ind(:)
+         !! Column of each nonzero, see [[check_csr_pattern]]. `Shape: (nnz)`.
+      integer, intent(out) :: stat
+         !! Error status of the allocation.
+
       integer, allocatable :: rows(:), columns(:), entry(:), jac_position(:), &
                               column_position(:)
       integer :: i, nnz, p, q
 
       nnz = size(col_ind)
-      allocate (sparse, stat=stat)
+      allocate (self%row_ptr(n + 1), self%col_ind(nnz), self%jac_entry(nnz), &
+                self%column_entry(n), stat=stat)
       if (stat /= 0) return
-      allocate (sparse%row_ptr(n + 1), sparse%col_ind(nnz), sparse%jac_entry(nnz), &
-                sparse%column_entry(n), stat=stat)
-      if (stat /= 0) return
-      allocate (sparse%values(nnz), sparse%drho_dlambda(n), sparse%b(n + 1), &
-                sparse%z(n + 1), sparse%v(n), sparse%vh(n), sparse%xh(n), sparse%h(n), &
-                sparse%map(n), source=zero, stat=stat)
+      allocate (self%values(nnz), self%drho_dlambda(n), self%b(n + 1), &
+                self%z(n + 1), self%v(n), self%vh(n), self%xh(n), self%h(n), &
+                self%map(n), source=zero, stat=stat)
       if (stat /= 0) return
 
       ! Pattern of 'M': each row of the Jacobian and one more element, and a full row
@@ -135,26 +162,25 @@ contains
       columns(p + 1:) = [(i, i=1, n + 1)]
       rows(n + 2) = size(columns) + 1
 
-      call new_csr_matrix(sparse%matrix, n + 1, n + 1, rows, columns, entry, stat, &
+      call new_csr_matrix(self%matrix, n + 1, n + 1, rows, columns, entry, stat, &
                           add_diagonal=.true.)
       if (stat /= 0) return
-      sparse%jac_entry = entry(jac_position)
-      sparse%column_entry = entry(column_position)
-      call new_ilu_factorization(sparse%ilu, sparse%matrix, stat)
+      self%jac_entry = entry(jac_position)
+      self%column_entry = entry(column_position)
+      call new_ilu_factorization(self%ilu, self%matrix, stat)
       if (stat /= 0) return
-      call new_gmres_solver(sparse%gmres, n + 1, stat)
+      call new_gmres_solver(self%gmres, n + 1, stat)
       if (stat /= 0) return
-      call new_jacobian_coloring(sparse%coloring, n, row_ptr, col_ind, stat)
+      call new_jacobian_coloring(self%coloring, n, row_ptr, col_ind, stat)
       if (stat /= 0) return
 
-      sparse%n = n
-      sparse%callbacks = callbacks
-      sparse%row_ptr = row_ptr
-      sparse%col_ind = col_ind
-      sparse%has_rhojac = associated(callbacks%rhojacs)
-      call move_alloc(sparse, linearization)
+      self%n = n
+      self%callbacks = callbacks
+      self%row_ptr = row_ptr
+      self%col_ind = col_ind
+      self%has_rhojac = associated(callbacks%rhojacs)
 
-   end subroutine new_sparse_linearization
+   end subroutine sparse_linearization_initialize
 
    pure subroutine new_jacobian_coloring(coloring, n, row_ptr, col_ind, stat)
    !! Color the columns of the Jacobian, and sort its nonzeros by color.
@@ -383,28 +409,85 @@ contains
 
    end subroutine sparse_linearization_tangent
 
-   subroutine sparse_linearization_solve_kernel(self, status)
-   !! Set the last row of `M` to `b`, factorize the preconditioner, and find the vector `z` in
-   !! the kernel of the Jacobian whose scalar product with `b` is one.
+   subroutine sparse_linearization_set_last_row(self, c, scale, status)
+   !! Set the last row of `M` to `c`, multiplied by the size of the Jacobian, and factorize
+   !! the preconditioner. A row of zeros in the Jacobian is reported as a loss of rank: the
+   !! iterative method does not notice it if its initial approximation solves the system.
 
       class(sparse_linearization), intent(inout) :: self
-         !! On input, `z` is the initial approximation.
+      real(dp), intent(in), contiguous :: c(:)
+         !! Unit vector, with \(\lambda\) as the last unknown. `Shape: (n+1)`.
+      real(dp), intent(out) :: scale
+         !! Size of the Jacobian.
+      integer, intent(out) :: status
+         !! `HOMPACK_NONE` or `HOMPACK_RANK_LOSS`.
+
+      real(dp) :: row_scale
+      integer :: i
+
+      status = HOMPACK_RANK_LOSS
+      scale = zero
+
+      associate (matrix => self%matrix)
+         do i = 1, self%n
+            row_scale = maxval(abs(matrix%values(matrix%row_ptr(i):matrix%row_ptr(i + 1) - 1)))
+            if (row_scale <= zero) return
+            scale = max(scale, row_scale)
+         end do
+         matrix%values(matrix%row_ptr(self%n + 1):) = scale*c
+         status = HOMPACK_NONE
+         call self%ilu%factorize(matrix)
+      end associate
+
+   end subroutine sparse_linearization_set_last_row
+
+   subroutine sparse_linearization_solve_kernel(self, status)
+   !! Find the vector `z` in the kernel of the Jacobian whose scalar product with `b` is one.
+
+      class(sparse_linearization), intent(inout) :: self
+         !! On input, `b` is the vector that becomes the last row of `M`, and `z` the initial
+         !! approximation.
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS`, `HOMPACK_LINEAR_FAILED` or
          !! `HOMPACK_MEMORY_ERROR`.
 
+      real(dp) :: scale
       integer :: iterations, gmres_status
 
-      associate (n => self%n, matrix => self%matrix)
-         matrix%values(matrix%row_ptr(n + 1):) = self%b
-         call self%ilu%factorize(matrix)
-         self%b = zero
-         self%b(n + 1) = one
-         call self%gmres%solve(matrix, self%ilu, self%b, self%z, iterations, gmres_status)
-         status = to_hompack_status(gmres_status)
-      end associate
+      call self%set_last_row(self%b(:), scale, status)
+      if (status /= HOMPACK_NONE) return
+      self%b = zero
+      self%b(self%n + 1) = scale
+      call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, iterations, gmres_status)
+      status = to_hompack_status(gmres_status)
 
    end subroutine sparse_linearization_solve_kernel
+
+   subroutine sparse_linearization_solve_step(self, rho, dz, status)
+   !! Solve `[d rho] dz = -rho`, with `dz` orthogonal to the last row of `M`.
+
+      class(sparse_linearization), intent(inout) :: self
+      real(dp), intent(in), contiguous :: rho(:)
+         !! Value of the homotopy map. `Shape: (n)`.
+      real(dp), intent(out), contiguous :: dz(:)
+         !! Solution. `Shape: (n+1)`.
+      integer, intent(out) :: status
+         !! Same as in `solve_kernel`.
+
+      integer :: iterations, gmres_status
+
+      associate (n => self%n)
+         self%b(1:n) = -rho
+         self%b(n + 1) = zero
+         self%z = zero
+         call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, iterations, &
+                               gmres_status, reduction=NEWTON_REDUCTION)
+         status = to_hompack_status(gmres_status)
+         dz(1) = self%z(n + 1)
+         dz(2:) = self%z(1:n)
+      end associate
+
+   end subroutine sparse_linearization_solve_step
 
    subroutine sparse_linearization_newton_step(self, rho, yp, dz, status)
    !! Compute the Newton step with the matrix set by `tangent`. See
@@ -416,27 +499,38 @@ contains
       real(dp), intent(out), contiguous :: dz(:)
       integer, intent(out) :: status
 
-      integer :: iterations, gmres_status
+      call self%solve_step(rho, dz, status)
 
-      associate (n => self%n)
-
-         self%b(1:n) = -rho
-         self%b(n + 1) = zero
-         self%z = zero
-         call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, iterations, &
-                               gmres_status, reduction=NEWTON_REDUCTION)
-         status = to_hompack_status(gmres_status)
-         if (status /= HOMPACK_NONE) return
-
-         ! Any solution of [d rho] dz = -rho, without its component in the kernel, is the
-         ! solution of minimum norm
-         dz(1) = self%z(n + 1)
-         dz(2:) = self%z(1:n)
-         dz = dz - dot_product(dz, yp)*yp
-
-      end associate
+      ! Any solution, without its component in the kernel, is the one of minimum norm
+      if (status == HOMPACK_NONE) dz = dz - dot_product(dz, yp)*yp
 
    end subroutine sparse_linearization_newton_step
+
+   subroutine sparse_linearization_hyperplane_step(self, rho, normal, dz, status)
+   !! Compute the Newton step in a hyperplane: the solution of `[d rho] dz = -rho` that is
+   !! orthogonal to `normal`. Unlike `newton_step`, it can be called right after `evaluate`,
+   !! because it does not need the tangent.
+
+      class(sparse_linearization), intent(inout) :: self
+      real(dp), intent(in), contiguous :: rho(:)
+         !! Value of the homotopy map. `Shape: (n)`.
+      real(dp), intent(in), contiguous :: normal(:)
+         !! Unit normal vector of the hyperplane. `Shape: (n+1)`.
+      real(dp), intent(out), contiguous :: dz(:)
+         !! Newton step. `Shape: (n+1)`.
+      integer, intent(out) :: status
+         !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS` (also if the hyperplane contains the tangent),
+         !! `HOMPACK_LINEAR_FAILED` or `HOMPACK_MEMORY_ERROR`.
+
+      real(dp) :: scale
+
+      self%b(1:self%n) = normal(2:)
+      self%b(self%n + 1) = normal(1)
+      call self%set_last_row(self%b(:), scale, status)
+      if (status /= HOMPACK_NONE) return
+      call self%solve_step(rho, dz, status)
+
+   end subroutine sparse_linearization_hyperplane_step
 
    pure integer function to_hompack_status(gmres_status) result(status)
    !! Translate the status of the iterative solver.

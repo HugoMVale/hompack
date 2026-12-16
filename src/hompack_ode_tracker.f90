@@ -166,6 +166,8 @@ contains
          !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
          !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not be
          !!   avoided by reducing the step size.
+         !! * `HOMPACK_LINEAR_FAILED` : a linear system could not be solved, which could not
+         !!   be avoided by reducing the step size. Only with a sparse Jacobian.
          !! * `HOMPACK_STOPPED` : the `monitor` callback returned a nonzero flag.
          !! * `HOMPACK_INACCURATE` : the point at \(\lambda=1\) could not be located
          !!   accurately.

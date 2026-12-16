@@ -11,10 +11,14 @@ module test_sparse_callbacks
 
    public :: to_sparse_callbacks, full_pattern
    public :: coupled_fjacs, fold_rhojacs, unsolvable_rhojacs
+   public :: scaled_fold_rho, scaled_fold_rhojacs
 
    ! Dense callbacks called by the adapters
    procedure(fjac_t), pointer :: dense_fjac => null()
    procedure(rhojac_t), pointer :: dense_rhojac => null()
+
+   real(dp), parameter :: FOLD_SCALE = 1.0e-12_dp
+      !! Factor of the rescaled fold problem.
 
    integer, public :: unsolvable_calls = 0
       !! Number of calls to `unsolvable_rhojacs`.
@@ -114,9 +118,42 @@ contains
       ierr = 0
    end subroutine fold_rhojacs
 
+   subroutine scaled_fold_rho(n, dima, a, lambda, x, v, ierr, data)
+      !! Evaluate the fold problem, multiplied by a small number.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      call fold_rho(n, dima, a, lambda, x, v, ierr, data)
+      v = FOLD_SCALE*v
+   end subroutine scaled_fold_rho
+
+   subroutine scaled_fold_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
+      !! Evaluate the Jacobian of [[scaled_fold_rho]].
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      integer, intent(in) :: nnz
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: values(nnz)
+      real(dp), intent(out) :: drho_dlambda(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      call fold_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
+      values = FOLD_SCALE*values
+      drho_dlambda = FOLD_SCALE*drho_dlambda
+   end subroutine scaled_fold_rhojacs
+
    subroutine unsolvable_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
       !! For a diagonal pattern: a regular Jacobian at the initial point, and afterwards one
-      !! with elements so small that the preconditioner overflows.
+      !! with another kernel, and elements so small that the preconditioner overflows.
       integer, intent(in) :: n
       integer, intent(in) :: dima
       integer, intent(in) :: nnz
@@ -130,7 +167,7 @@ contains
 
       unsolvable_calls = unsolvable_calls + 1
       values = merge(1.0_dp, tiny(1.0_dp)*1.0e-10_dp, unsolvable_calls == 1)
-      drho_dlambda = values(1)
+      drho_dlambda = merge(values(1), -values(1), unsolvable_calls == 1)
       ierr = 0
    end subroutine unsolvable_rhojacs
 

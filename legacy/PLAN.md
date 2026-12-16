@@ -61,7 +61,7 @@ Each wave ends with all tests passing, and can be merged on its own.
 | 1 | Dense refactoring: linearization type, three shared cores, split callbacks | Dense results and evaluation counts are unchanged | done |
 | 2 | Sparse kernels: CSR, ILU(0), GMRES, colouring | Unit tests pass against dense LAPACK, including the `ILUFDS` case | done |
 | 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | done |
-| 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | |
+| 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | done |
 | 5 | C API (0-based indices, ABI version 3), examples, README, FORD | C tests and export check pass | |
 | 6 | Sparse direct LU with a fill-reducing ordering; choice of the default | Fold problem compared up to `n = 22500` | |
 | 7 | Delete the ported legacy files; two-thread test; release v0.3.0 | Only the polynomial code is left here | |
@@ -78,6 +78,10 @@ Notes:
   loss.
 * The Newton step is only solved to a relative residual of `1e-6`, which halves its iterations
   without changing the results.
+* `qs` takes its Newton step directly in the hyperplane normal to the previous tangent, which is
+  the last row of the bordered matrix. So it solves one linear system per iteration, not two.
+* GMRES cannot detect every rank loss: it stops at once if the previous tangent still solves the
+  system. Only rows of zeros are checked for. The direct solver of wave 6 should do better.
 * The fold problem with `mu = 9`, `n = 22500` takes 28 s with `ns`, mostly in GMRES.
 * Wave 5 breaks the C ABI, so `hompack-python` needs a matching update.
 

@@ -19,6 +19,7 @@ program test_ns
    call test_fold(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_NS, "mild")
    call test_fold(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_NS, "folded")
    call test_finite_differences()
+   call test_scaled_problem()
    call test_invalid_pattern()
    call test_failures()
    call test_interleaved_solvers()
@@ -219,6 +220,30 @@ contains
       call assert_vector_close(result%x, COUPLED_SOLUTION, 1e-10_dp, zero, &
                                "fd coupled solution")
    end subroutine test_finite_differences
+
+   subroutine test_scaled_problem()
+      !! The scale of the homotopy map does not affect the results.
+      integer, parameter :: n = 100
+      type(xs_callbacks) :: callbacks
+      type(ns_solver) :: solver
+      type(hompack_status) :: status
+      type(hompack_result) :: expected
+      integer, allocatable :: row_ptr(:), col_ind(:)
+      real(dp) :: x0(n)
+
+      x0 = zero
+      call fold_pattern(n, row_ptr, col_ind)
+      callbacks%rho => fold_rho
+      callbacks%rhojacs => fold_rhojacs
+      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
+                                 dima=2)
+      expected = solver%solve(x0, FOLD_A_MILD)
+      callbacks%rho => scaled_fold_rho
+      callbacks%rhojacs => scaled_fold_rhojacs
+      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
+                                 dima=2)
+      call check_same(solver%solve(x0, FOLD_A_MILD), expected, "scaled fold", 1e-9_dp)
+   end subroutine test_scaled_problem
 
    subroutine test_invalid_pattern()
       !! An invalid pattern leaves the solver unusable.

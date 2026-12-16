@@ -150,6 +150,8 @@ hompack_source = files(
   'src/hompack_df.f90',
   'src/hompack_qf.f90',
   'src/hompack_ns.f90',
+  'src/hompack_ds.f90',
+  'src/hompack_qs.f90',
   'src/hompack_nf_capi.f90',
   'src/hompack_df_capi.f90',
   'src/hompack_qf_capi.f90',

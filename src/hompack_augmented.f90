@@ -11,7 +11,7 @@ module hompack_augmented
    use hompack_problem, only: problem_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
-                                   HOMPACK_NONFINITE
+                                   HOMPACK_NONFINITE, HOMPACK_LINEAR_FAILED
    use hompack_numerics, only: qofs
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
@@ -176,8 +176,10 @@ contains
 
          if (accepted) exit
 
-         ! Failures to converge and non-finite values are cured by reducing 'h'
-         if (state%status /= HOMPACK_NONE .and. state%status /= HOMPACK_NONFINITE) return
+         ! Failures to converge, non-finite values and linear systems that could not be solved
+         ! are cured by reducing 'h'
+         if (all(state%status /= [HOMPACK_NONE, HOMPACK_NONFINITE, HOMPACK_LINEAR_FAILED])) &
+            return
          if (state%h <= state%min_step()) then
             if (state%status == HOMPACK_NONE) state%status = HOMPACK_NEWTON_FAILED
             return

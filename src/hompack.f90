@@ -6,8 +6,9 @@ module hompack
 !! internal, and may change without notice.
 !!
 !! Each method has a solver type: [[nf_solver]], [[df_solver]] and [[qf_solver]] for dense
-!! Jacobians, and [[ns_solver]] for sparse ones. Its settings are in a configuration type;
-!! `ns_solver` uses that of `nf_solver`, [[nf_config]]. All solvers extend
+!! Jacobians, and [[ns_solver]], [[ds_solver]] and [[qs_solver]] for sparse ones. The settings
+!! are in a configuration type, shared by the dense and the sparse solver of each method:
+!! [[nf_config]], [[df_config]] and [[qf_config]]. All solvers extend
 !! [[hompack_solver_base]], which provides `solve` and `restart`, so code that drives a solve
 !! can be written once for all methods.
 !!
@@ -44,7 +45,9 @@ module hompack
    use hompack_nf, only: nf_solver
    use hompack_df, only: df_solver
    use hompack_qf, only: qf_solver
+   use hompack_ds, only: ds_solver
    use hompack_ns, only: ns_solver
+   use hompack_qs, only: qs_solver
    implicit none
    private
 
@@ -69,6 +72,6 @@ module hompack
    public :: nf_solver, nf_config, nf_step_bounds
    public :: df_solver, df_config
    public :: qf_solver, qf_config, step_bounds
-   public :: ns_solver
+   public :: ns_solver, ds_solver, qs_solver
 
 end module hompack

@@ -137,8 +137,8 @@ module hompack_problem
 
       subroutine rhoa_t(n, dima, a, lambda, x, ierr, data)
       !! User routine to compute a parameter vector \(a\) such that
-      !! \(\rho(a, \lambda, x) = 0\) at the given point, used by the `df` solver to restart
-      !! the curve from a point on it.
+      !! \(\rho(a, \lambda, x) = 0\) at the given point, used by the `df` and `ds` solvers to
+      !! restart the curve from a point on it.
          import :: dp, c_ptr
          integer, intent(in) :: n
             !! Problem dimension.
@@ -161,8 +161,8 @@ module hompack_problem
       !! after every accepted step along the curve; a failed step is not reported. The last
       !! step taken before convergence crosses \(\lambda = 1\); the solution at
       !! \(\lambda = 1\) is then computed by root-finding and is not reported to the monitor.
-      !! The `df` solver can also go back from a step that passed \(\lambda = 1\), so the next
-      !! `s` it reports can be smaller than the previous one.
+      !! The `df` and `ds` solvers can also go back from a step that passed \(\lambda = 1\), so
+      !! the next `s` they report can be smaller than the previous one.
       !! Argument `x` is valid only for the duration of the call. The routine must not call
       !! the solver that is calling it.
          import :: dp, c_ptr
@@ -196,7 +196,7 @@ module hompack_problem
       procedure(rho_t), nopass, pointer :: rho => null()
          !! Homotopy function \(\rho(a, \lambda, x)\).
       procedure(rhoa_t), nopass, pointer :: rhoa => null()
-         !! Optional routine to recompute \(a\) when the `df` solver restarts a curve.
+         !! Optional routine to recompute \(a\) when the `df` or `ds` solver restarts a curve.
       procedure(monitor_t), nopass, pointer :: monitor => null()
          !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr

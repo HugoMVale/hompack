@@ -114,7 +114,7 @@ contains
                                  reduction)
    !! Solve `A*x = b`.
    !!
-   !! The aim is to reduce the residual to about 100 units of roundoff, relative to the largest
+   !! The aim is to reduce the residual to about 10 units of roundoff, relative to the largest
    !! of `b` and the initial residual, or to the rounding error of `A*x`, if that is larger. If
    !! the residual stops decreasing before that, a somewhat larger one is also accepted.
       class(gmres_solver), intent(inout) :: self
@@ -150,9 +150,9 @@ contains
 
          call residual(rnorm)
          scale = max(rnorm, dnrm2(n, b, 1))
-         rtol = max(100.0_dp, 1.01_dp*real(size(matrix%values), dp)/n)*eps64
+         rtol = max(10.0_dp, 1.01_dp*real(size(matrix%values), dp)/n)*eps64
          if (present(reduction)) rtol = max(rtol, reduction)
-         tol_loose = rtol**(2.0_dp/3.0_dp)*scale
+         tol_loose = max(rtol, 100*eps64)**(2.0_dp/3.0_dp)*scale
          anorm = zero
          do i = 1, n
             associate (first => matrix%row_ptr(i), last => matrix%row_ptr(i + 1) - 1)

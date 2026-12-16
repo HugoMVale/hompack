@@ -56,8 +56,10 @@ contains
          !! together, so this usually costs much fewer than `n` additional evaluations of `f`
          !! (or `rho`) per Jacobian, and limits its relative accuracy to about
          !! `sqrt(epsilon)`.
-         !! In this case, rank loss of the Jacobian may not be detected, and may instead be
-         !! reported as a lost curve or a Newton failure.
+         !!
+         !! Rank loss of the Jacobian may not be detected, because the linear systems are solved
+         !! iteratively, and may instead be reported as a lost curve, a Newton failure, or a
+         !! failure of the linear solver.
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), contiguous :: row_ptr(:)

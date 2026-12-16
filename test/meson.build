@@ -11,6 +11,7 @@ test_common_sources = files(
 tests = [
 	'test_core.f90',
 	'test_df.f90',
+	'test_ds.f90',
 	'test_gmres.f90',
 	'test_ilu.f90',
 	'test_nf.f90',
@@ -18,6 +19,7 @@ tests = [
 	'test_ode.f90',
 	'test_qf.f90',
 	'test_qr_factorization.f90',
+	'test_qs.f90',
 	'test_sparse_matrix.f90',
 	'test_sparse_reference.f90',
 ]
