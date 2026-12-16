@@ -1,19 +1,21 @@
 # C interface
 
 The public header is [`include/hompack/hompack.h`](include/hompack/hompack.h).
-The currently supported interfaces are the object interfaces of the normal-flow (`nf`),
-ordinary differential equation (`df`) and augmented Jacobian matrix (`qf`) solvers.
+It covers the normal-flow (`nf`), ordinary differential equation (`df`) and augmented Jacobian
+matrix (`qf`) solvers, and their variants for sparse Jacobians (`ns`, `ds` and `qs`).
 It is designed to be used directly from C or C++, and as the base of bindings for other
 languages through their C foreign-function interface (for example, Python's `ctypes`).
 
 Status codes (`hompack_status_code`), callback types (`hompack_f_fn`, ...) and the result
 structure (`hompack_result`) are shared by all solvers; the handle, the configuration and the
-functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`, `hompack_qf_*`). The
-text below uses `nf`; unless noted otherwise, it applies to `df` and `qf` with the names changed.
+functions of each solver carry its name (`hompack_nf_*`, `hompack_df_*`, ...). The text
+below uses `nf`; unless noted otherwise, it applies to the other solvers with the names changed.
 
 Complete programs are in [`example/nf_zero_find.c`](example/nf_zero_find.c) (zero finding
 with `nf`), [`example/df_curve_track.c`](example/df_curve_track.c) (curve tracking with
-`df`) and [`example/qf_fixed_point.c`](example/qf_fixed_point.c) (fixed point with `qf`).
+`df`), [`example/qf_fixed_point.c`](example/qf_fixed_point.c) (fixed point with `qf`) and
+[`example/ns_zero_find.c`](example/ns_zero_find.c) (zero finding with a sparse Jacobian, with
+`ns`).
 
 ## Overview
 
@@ -41,12 +43,40 @@ hompack_nf_destroy(solver);
 
 Curve tracking is initialized with `hompack_nf_init_rho(solver, n, dima, rho, rhojac,
 monitor, user_data, config)`, and the parameter vector `a` is passed to `hompack_nf_solve`.
-For the other problem types, `a` must be `NULL`. `hompack_df_init_rho` takes one more
-callback, `rhoa`, after `rhojac` (see below).
+For the other problem types, `a` must be `NULL`. `hompack_df_init_rho` and
+`hompack_ds_init_rho` take one more callback, `rhoa`, after the Jacobian (see below).
 
 An initialized solver can solve any number of times, each time starting anew from the given
 point. A solve that ended with `HOMPACK_ITER_LIMIT` or `HOMPACK_TOL_INCREASED` can instead
 be continued with `hompack_nf_restart`.
+
+## Sparse Jacobians
+
+`ns`, `ds` and `qs` take the sparsity pattern of the Jacobian with respect to `x` at
+initialization, and Jacobian callbacks that only evaluate the nonzeros:
+
+```c
+/* [ 2 1 ]
+ * [ 0 3 ] */
+const int row_ptr[] = {0, 2, 3};
+const int col_ind[] = {0, 1, 1};
+
+status = hompack_ns_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, row_ptr, col_ind,
+                           f, fjacs, monitor, user_data, NULL);
+```
+
+- The format is compressed sparse row (CSR), with indices starting at 0: the nonzeros of row
+  `i` are those from `row_ptr[i]` to `row_ptr[i + 1] - 1`, and `col_ind` holds their columns.
+  These are the arrays `indptr` and `indices` of a SciPy `csr_array`, as 32-bit integers.
+- The columns of a row can be in any order, but must not be repeated. The pattern must include
+  every element that is not always zero; the diagonal has no special role.
+- The solver copies the pattern, so the arrays can be released after the call. A callback that
+  needs the pattern can get it through `data`.
+- `fjacs` fills `values[p]` with the derivative of `f[i]` with respect to `x[col_ind[p]]`, for
+  the `nnz` nonzeros. `rhojacs` does the same for `rho`, and also fills `drho_dlambda`, the
+  `n` derivatives with respect to `lambda`.
+- Without these callbacks, the pattern is used to approximate the Jacobian with few evaluations
+  of `f` or `rho`: usually about as many as there are nonzeros in the fullest rows, instead of `n`.
 
 ## Callbacks
 
@@ -57,14 +87,14 @@ solve at the current point, which returns `HOMPACK_STOPPED`. No callback is call
 one has failed or requested a stop.
 
 - `x`, `v` and `a` are contiguous arrays of `n`, `n` and `dima` values.
-- The Jacobian callbacks fill the whole matrix in a single call, column-major (Fortran order)
+- The dense Jacobian callbacks fill the whole matrix in a single call, column-major (Fortran order)
   with leading dimension `n`: `jac[i + j*n]`. `fjac` fills an `n` by `n` matrix; `rhojac`
   fills `n` by `n + 1`, where column 0 is the derivative with respect to `lambda`.
 - `fjac` and `rhojac` are optional. If null, the Jacobian is approximated by forward finite
   differences, at the cost of `n` (or `n + 1`) extra evaluations of `f` (or `rho`).
 - The `monitor` is called after every accepted step along the curve with the step count, the
   number of evaluations, the arc length, `lambda` and the current `x`.
-- `df` only: `rhoa` (optional) overwrites `a` with the parameter vector for which the zero
+- `df` and `ds` only: `rhoa` (optional) overwrites `a` with the parameter vector for which the zero
   curve passes through the given point. The solver calls it when it restarts the curve, which
   removes the integration error made until then, provided that the solutions of
   `rho(a, 1, x) = 0` do not depend on `a`.
@@ -122,12 +152,17 @@ of interest. A zero-initialized configuration is rejected, because its tolerance
 
 `hompack_qf_config` has the same fields as `hompack_nf_config`; the default of `bmax` differs.
 The `qf` solver updates an approximation of the Jacobian instead of evaluating it at every
-iteration, so it suits problems whose Jacobian is expensive; `njev` counts evaluations of the Jacobian callback, and `nfev` those of `f` or `rho`, including finite differences.
+iteration, so it suits problems whose Jacobian is expensive. This does not apply to `qs`.
+`njev` counts evaluations of the Jacobian callback, and `nfev` those of `f` or `rho`, including
+finite differences.
 
 `hompack_df_config` has three fields: `answer_tol`, the tolerance of the solution; `track_tol`, the
 tolerance while following the curve (nonpositive: chosen from `answer_tol`); and `max_steps`.
 Without a Newton correction, the accuracy of `df` can be limited by finite-difference
 Jacobians, and, for curve tracking without `rhoa`, by `track_tol`.
+
+`hompack_ns_config`, `hompack_ds_config` and `hompack_qs_config` are other names for the
+configurations of `nf`, `df` and `qf`.
 
 ## Threads
 
@@ -136,7 +171,7 @@ A single handle must not be used by two threads at the same time.
 
 ## ABI version
 
-`HOMPACK_ABI_VERSION` in the header is incremented whenever a function signature, a struct
-layout or an enumeration value changes. Bindings that mirror the declarations, rather than
+`HOMPACK_ABI_VERSION` in the header is incremented whenever a function is added, or a function
+signature, a struct layout or an enumeration value changes. Bindings that mirror the declarations, rather than
 compiling against the header, should check that `hompack_abi_version()` returns the value
 they were written for.

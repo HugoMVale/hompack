@@ -125,16 +125,27 @@ contains
       call check_error(row_ptr, [3, 2, 0, 1, 3], "out of range in row 3")
       call check_error(row_ptr, [3, 5, 4, 1, 3], "out of range in row 1")
       call check_error(row_ptr, [3, 2, 4, 1, 4], "repeated column in row 3")
+
+      ! The same patterns numbered from 0, as in C
+      call check_csr_pattern(nrow, ncol, row_ptr - 1, col_ind - 1, message, base=0)
+      call assert_true(.not. allocated(message), "valid pattern, base 0")
+      call check_error(row_ptr, col_ind, "start at 0", base=0)
+      call check_error([0, 2, 1, 5], col_ind - 1, "not decrease; see row 1", base=0)
+      call check_error([0, 2, 2, 4], col_ind - 1, "size of `col_ind`", base=0)
+      call check_error(row_ptr - 1, [2, 1, -1, 0, 2], "out of range in row 2", base=0)
+      call check_error(row_ptr - 1, [2, 4, 3, 0, 2], "out of range in row 0", base=0)
+      call check_error(row_ptr - 1, [2, 1, 3, 0, 3], "repeated column in row 2", base=0)
    end subroutine test_invalid_patterns
 
-   subroutine check_error(bad_row_ptr, bad_col_ind, expected)
+   subroutine check_error(bad_row_ptr, bad_col_ind, expected, base)
       integer, intent(in), contiguous :: bad_row_ptr(:)
       integer, intent(in), contiguous :: bad_col_ind(:)
       character(len=*), intent(in) :: expected
+      integer, intent(in), optional :: base
 
       character(len=:), allocatable :: message
 
-      call check_csr_pattern(nrow, ncol, bad_row_ptr, bad_col_ind, message)
+      call check_csr_pattern(nrow, ncol, bad_row_ptr, bad_col_ind, message, base)
       call assert_true(allocated(message), "invalid pattern: "//expected)
       call assert_true(index(message, expected) > 0, "message: "//expected)
    end subroutine check_error

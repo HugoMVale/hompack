@@ -21,7 +21,7 @@ The first version of the library, named HOMPACK, was originally released in 1987
 | Modularization                                                     | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
 | Removal of `DATA` statements, labeled do loops, and (most) `goto`s | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
 | Addition of `intent(in/out)` to all procedures                     | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| C API                                                              | ✅   | ✅  | ✅  |  —   |  —   |  —   |
+| C API                                                              | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
 
 Project-wide modernization items:
 
@@ -52,7 +52,7 @@ other modules of the library are internal.
 * `qf` (augmented Jacobian matrix) also predicts and corrects, but with quasi-Newton iterations that update an approximation of the Jacobian instead of evaluating it at every iteration. It usually evaluates the Jacobian only about once per step, so it suits problems whose Jacobian is expensive.
 * `df` (ordinary differential equation) integrates the differential equation that defines the curve. It is generally more robust, but may be slower by a factor of two.
 
-For large systems with a sparse Jacobian, `ns`, `qs` and `ds` are the same methods with a sparse linear solver, and use the same configurations. The exception is the corrector of `qs`, which evaluates the Jacobian at every iteration, like `ns`. They take the sparsity pattern of the Jacobian at initialization (`row_ptr` and `col_ind`, in compressed sparse row format), and the Jacobian callbacks only evaluate the nonzeros. Without these callbacks, the pattern is used to approximate the Jacobian with few function evaluations.
+For large systems with a sparse Jacobian, `ns`, `qs` and `ds` are the same methods with a sparse linear solver, and use the same configurations. The exception is the corrector of `qs`, which evaluates the Jacobian at every iteration, like `ns`. They take the sparsity pattern of the Jacobian at initialization (`row_ptr` and `col_ind`, in compressed sparse row format; indices start at 1 in Fortran, and at 0 in C), and the Jacobian callbacks only evaluate the nonzeros. Without these callbacks, the pattern is used to approximate the Jacobian with few function evaluations.
 
 For curve tracking, `df` can use an additional callback, `rhoa`, which recomputes the parameter vector of the homotopy when the curve is restarted. Without it, the solution is typically less accurate than the requested tolerance.
 
@@ -86,6 +86,7 @@ To run the provided examples, do:
 fpm run --example nf_zero_find --profile release
 fpm run --example df_curve_track --profile release
 fpm run --example qf_fixed_point --profile release
+fpm run --example ns_zero_find --profile release
 ```
 
 ### With meson
@@ -125,6 +126,8 @@ meson compile -C builddir
 ./builddir/c/example/df_curve_track_c
 ./builddir/example/qf_fixed_point
 ./builddir/c/example/qf_fixed_point_c
+./builddir/example/ns_zero_find
+./builddir/c/example/ns_zero_find_c
 ```
 
 ### Installation and supported interface

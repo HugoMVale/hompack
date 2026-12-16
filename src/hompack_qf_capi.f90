@@ -23,6 +23,9 @@ module hompack_qf_capi
    public :: hompack_qf_get_config
    public :: hompack_qf_message
 
+   ! Used by the bindings of `qs`, which has the same configuration
+   public :: qf_config_from_c, qf_config_to_c
+
    type, bind(C) :: qf_config_c
    !! Mirror of `hompack_qf_config`.
       real(c_double) :: track_rtol
@@ -78,7 +81,7 @@ contains
       type(qf_config) :: config
 
       if (.not. c_associated(config_ptr)) return
-      call config_to_c(config, config_ptr)
+      call qf_config_to_c(config, config_ptr)
 
    end subroutine hompack_qf_config_defaults
 
@@ -209,7 +212,7 @@ contains
 
       select type (solver => context%solver)
       type is (qf_solver)
-         call config_to_c(solver%config, config_ptr)
+         call qf_config_to_c(solver%config, config_ptr)
          code = HOMPACK_SUCCESS
       end select
 
@@ -252,7 +255,7 @@ contains
       type(qf_config) :: config
       type(hompack_status) :: status
 
-      if (c_associated(config_ptr)) call config_from_c(config_ptr, config)
+      if (c_associated(config_ptr)) call qf_config_from_c(config_ptr, config)
 
       code = HOMPACK_INPUT_ERROR
       select type (solver => context%solver)
@@ -263,7 +266,7 @@ contains
 
    end function finish_init
 
-   subroutine config_from_c(config_ptr, config)
+   subroutine qf_config_from_c(config_ptr, config)
    !! Convert a C configuration into a Fortran [[qf_config]].
 
       type(c_ptr), intent(in) :: config_ptr
@@ -284,9 +287,9 @@ contains
       config%sspar%bmax = c%bmax
       config%max_steps = int(c%max_steps)
 
-   end subroutine config_from_c
+   end subroutine qf_config_from_c
 
-   subroutine config_to_c(config, config_ptr)
+   subroutine qf_config_to_c(config, config_ptr)
    !! Copy a Fortran [[qf_config]] into a C configuration.
 
       type(qf_config), intent(in) :: config
@@ -301,6 +304,6 @@ contains
                       answer_atol=config%answer_atol, hmin=config%sspar%hmin, &
                       hmax=config%sspar%hmax, bmin=config%sspar%bmin, &
                       bmax=config%sspar%bmax, max_steps=int(config%max_steps, c_int))
-   end subroutine config_to_c
+   end subroutine qf_config_to_c
 
 end module hompack_qf_capi

@@ -23,6 +23,9 @@ module hompack_nf_capi
    public :: hompack_nf_get_config
    public :: hompack_nf_message
 
+   ! Used by the bindings of `ns`, which has the same configuration
+   public :: nf_config_from_c, nf_config_to_c
+
    type, bind(C) :: nf_config_c
    !! Mirror of `hompack_nf_config`.
       real(c_double) :: track_rtol
@@ -88,7 +91,7 @@ contains
       type(nf_config) :: config
 
       if (.not. c_associated(config_ptr)) return
-      call config_to_c(config, config_ptr)
+      call nf_config_to_c(config, config_ptr)
 
    end subroutine hompack_nf_config_defaults
 
@@ -219,7 +222,7 @@ contains
 
       select type (solver => context%solver)
       type is (nf_solver)
-         call config_to_c(solver%config, config_ptr)
+         call nf_config_to_c(solver%config, config_ptr)
          code = HOMPACK_SUCCESS
       end select
 
@@ -262,7 +265,7 @@ contains
       type(nf_config) :: config
       type(hompack_status) :: status
 
-      if (c_associated(config_ptr)) call config_from_c(config_ptr, config)
+      if (c_associated(config_ptr)) call nf_config_from_c(config_ptr, config)
 
       code = HOMPACK_INPUT_ERROR
       select type (solver => context%solver)
@@ -273,7 +276,7 @@ contains
 
    end function finish_init
 
-   subroutine config_from_c(config_ptr, config)
+   subroutine nf_config_from_c(config_ptr, config)
    !! Convert a C configuration into a Fortran [[nf_config]].
 
       type(c_ptr), intent(in) :: config_ptr
@@ -299,9 +302,9 @@ contains
       config%sspar%p = c%p
       config%max_steps = int(c%max_steps)
 
-   end subroutine config_from_c
+   end subroutine nf_config_from_c
 
-   subroutine config_to_c(config, config_ptr)
+   subroutine nf_config_to_c(config, config_ptr)
    !! Copy a Fortran [[nf_config]] into a C configuration.
 
       type(nf_config), intent(in) :: config
@@ -319,6 +322,6 @@ contains
                       hmax=config%sspar%hmax, bmin=config%sspar%bmin, &
                       bmax=config%sspar%bmax, p=config%sspar%p, &
                       max_steps=int(config%max_steps, c_int))
-   end subroutine config_to_c
+   end subroutine nf_config_to_c
 
 end module hompack_nf_capi
