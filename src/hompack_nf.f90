@@ -3,7 +3,7 @@ module hompack_nf
 !! Jacobian.
 
    use hompack_kinds, only: dp
-   use hompack_problem, only: xf_callbacks
+   use hompack_problem, only: problem_callbacks, xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS
    use hompack_linearization, only: new_dense_linearization
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
@@ -106,11 +106,13 @@ contains
 
    end subroutine nf_solver_reset_state
 
-   subroutine nf_solver_track(self, new_budget, result)
+   subroutine nf_solver_track(self, callbacks, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
       logical, intent(in) :: new_budget
          !! Whether `config%max_steps` steps are allowed, instead of those left over.
       type(hompack_result), intent(inout) :: result
@@ -119,7 +121,7 @@ contains
       integer :: code
 
       if (new_budget) self%state%limit = self%config%max_steps
-      call track_curve(self%state, self%callbacks, self%config, code)
+      call track_curve(self%state, callbacks, self%config, code)
       call self%state%result(code, result)
 
    end subroutine nf_solver_track

@@ -113,8 +113,10 @@ contains
 
    subroutine test_invalid_patterns()
       character(len=:), allocatable :: message
+      integer :: stat
 
-      call check_csr_pattern(nrow, ncol, row_ptr, col_ind, message)
+      call check_csr_pattern(nrow, ncol, row_ptr, col_ind, message, stat)
+      call assert_integer_equal(stat, 0, "pattern stat")
       call assert_true(.not. allocated(message), "valid pattern")
 
       call check_error(row_ptr(:nrow), col_ind, "one element more")
@@ -127,7 +129,7 @@ contains
       call check_error(row_ptr, [3, 2, 4, 1, 4], "repeated column in row 3")
 
       ! The same patterns numbered from 0, as in C
-      call check_csr_pattern(nrow, ncol, row_ptr - 1, col_ind - 1, message, base=0)
+      call check_csr_pattern(nrow, ncol, row_ptr - 1, col_ind - 1, message, stat, base=0)
       call assert_true(.not. allocated(message), "valid pattern, base 0")
       call check_error(row_ptr, col_ind, "start at 0", base=0)
       call check_error([0, 2, 1, 5], col_ind - 1, "not decrease; see row 1", base=0)
@@ -149,12 +151,12 @@ contains
 
       character(len=:), allocatable :: message
       character(len=12) :: number
-      integer :: columns(row), i
+      integer :: columns(row), i, stat
 
       columns = [(i, i=1, row)]
       columns(row) = row + 1
       write (number, "(i0)") row
-      call check_csr_pattern(row, row, [(i, i=1, row + 1)], columns, message)
+      call check_csr_pattern(row, row, [(i, i=1, row + 1)], columns, message, stat)
       call assert_true(allocated(message), "invalid column in row "//number)
       call assert_true(message == "`col_ind` is out of range in row "//trim(number), &
                        "message: "//message)
@@ -167,8 +169,9 @@ contains
       integer, intent(in), optional :: base
 
       character(len=:), allocatable :: message
+      integer :: stat
 
-      call check_csr_pattern(nrow, ncol, bad_row_ptr, bad_col_ind, message, base)
+      call check_csr_pattern(nrow, ncol, bad_row_ptr, bad_col_ind, message, stat, base)
       call assert_true(allocated(message), "invalid pattern: "//expected)
       call assert_true(index(message, expected) > 0, "message: "//expected)
    end subroutine check_error

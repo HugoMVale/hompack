@@ -2,7 +2,7 @@ module hompack_df
 !! The [[df_solver]] solver: the algorithm of [[hompack_ode_tracker]] with a dense Jacobian.
 
    use hompack_kinds, only: dp
-   use hompack_problem, only: xf_callbacks
+   use hompack_problem, only: problem_callbacks, xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS
    use hompack_linearization, only: new_dense_linearization
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
@@ -105,11 +105,13 @@ contains
 
    end subroutine df_solver_reset_state
 
-   subroutine df_solver_track(self, new_budget, result)
+   subroutine df_solver_track(self, callbacks, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(df_solver), intent(inout) :: self
          !! Solver object.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
       logical, intent(in) :: new_budget
          !! Whether `config%max_steps` steps are allowed, instead of those left over.
       type(hompack_result), intent(inout) :: result
@@ -118,7 +120,7 @@ contains
       integer :: code
 
       if (new_budget) self%state%limit = self%config%max_steps
-      call track_curve_ode(self%state, self%callbacks, self%config, code)
+      call track_curve_ode(self%state, callbacks, self%config, code)
       call self%state%result(code, result)
 
    end subroutine df_solver_track

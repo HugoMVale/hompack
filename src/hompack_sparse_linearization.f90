@@ -2,6 +2,7 @@ module hompack_sparse_linearization
 !! Linearization of the homotopy map with a sparse Jacobian, see [[hompack_linearization]].
 
    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+   use, intrinsic :: iso_fortran_env, only: int64
    use hompack_kinds, only: dp, zero, one
    use hompack_problem, only: xs_callbacks, HOMPACK_PROBLEM_CURVE_TRACK, &
                               HOMPACK_PROBLEM_FIX_POINT
@@ -13,8 +14,7 @@ module hompack_sparse_linearization
    use hompack_sparse_matrix, only: csr_matrix, new_csr_matrix, color_columns
    use hompack_ilu, only: ilu_factorization, new_ilu_factorization
    use hompack_sparse_lu, only: sparse_lu, new_sparse_lu, LU_OK, LU_SINGULAR, LU_MEMORY_ERROR
-   use hompack_gmres, only: gmres_solver, new_gmres_solver, GMRES_CONVERGED, GMRES_SINGULAR, &
-                            GMRES_MEMORY_ERROR
+   use hompack_gmres, only: gmres_solver, new_gmres_solver, GMRES_CONVERGED, GMRES_MEMORY_ERROR
    implicit none
    private
 
@@ -29,6 +29,8 @@ module hompack_sparse_linearization
    integer, parameter, public :: HOMPACK_LINEAR_ITERATIVE = 2
       !! GMRES method, preconditioned with an incomplete factorization, ILU(0). It needs little
       !! memory, but can take many iterations or fail, and may not detect a loss of rank.
+      !! It can also fail because the preconditioner is poor, although the Jacobian has full
+      !! rank: try the direct solver if it returns `HOMPACK_LINEAR_FAILED`.
 
    real(dp), parameter :: NEWTON_REDUCTION = 1.0e-6_dp
       !! Relative residual of the system solved for the Newton step. Since the corrector
@@ -162,6 +164,9 @@ contains
       integer :: i, nnz, p, q
 
       nnz = size(col_ind)
+      ! The positions in 'M', with the added diagonal, must fit in an integer
+      stat = 1
+      if (int(nnz, int64) + 3_int64*n + 2 > huge(nnz)) return
       allocate (self%row_ptr(n + 1), self%col_ind(nnz), self%jac_entry(nnz), &
                 self%column_entry(n), stat=stat)
       if (stat /= 0) return
@@ -494,7 +499,16 @@ contains
 
       if (self%linear_solver == HOMPACK_LINEAR_DIRECT) then
          call self%lu%solve(self%matrix, self%b(:), self%z(:), lu_status)
-         status = merge(HOMPACK_NONE, HOMPACK_LINEAR_FAILED, lu_status == LU_OK)
+         select case (lu_status)
+         case (LU_OK)
+            status = HOMPACK_NONE
+         case (LU_SINGULAR)
+            status = HOMPACK_RANK_LOSS
+         case (LU_MEMORY_ERROR)
+            status = HOMPACK_MEMORY_ERROR
+         case default
+            status = HOMPACK_LINEAR_FAILED
+         end select
          return
       end if
 
@@ -503,11 +517,11 @@ contains
       select case (gmres_status)
       case (GMRES_CONVERGED)
          status = HOMPACK_NONE
-      case (GMRES_SINGULAR)
-         status = HOMPACK_RANK_LOSS
       case (GMRES_MEMORY_ERROR)
          status = HOMPACK_MEMORY_ERROR
       case default
+         ! Also if the method found a singular matrix: it includes the preconditioner, which can be
+         ! nearly singular when the Jacobian is not
          status = HOMPACK_LINEAR_FAILED
       end select
 

@@ -5,7 +5,7 @@ module hompack_qs
    use hompack_kinds, only: dp, zero
    use hompack_problem, only: problem_callbacks, xs_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
-                                   HOMPACK_INPUT_ERROR, &
+                                   HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
                                    HOMPACK_RANK_LOSS
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
@@ -104,7 +104,11 @@ contains
       call self%begin_initialize(problem_type, callbacks%problem_callbacks, n, dima, status)
       if (status%code /= HOMPACK_NONE) return
 
-      call check_csr_pattern(n, n, row_ptr, col_ind, message)
+      call check_csr_pattern(n, n, row_ptr, col_ind, message, stat)
+      if (stat /= 0) then
+         status%code = HOMPACK_MEMORY_ERROR
+         return
+      end if
       if (allocated(message)) then
          status%code = HOMPACK_INPUT_ERROR
          status%text = "Invalid sparsity pattern: "//message//"."
@@ -159,11 +163,13 @@ contains
 
    end subroutine qs_solver_reset_state
 
-   subroutine qs_solver_track(self, new_budget, result)
+   subroutine qs_solver_track(self, callbacks, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(qs_solver), intent(inout) :: self
          !! Solver object.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
       logical, intent(in) :: new_budget
          !! Whether `config%max_steps` steps are allowed, instead of those left over.
       type(hompack_result), intent(inout) :: result
@@ -172,7 +178,7 @@ contains
       integer :: code
 
       if (new_budget) self%state%limit = self%config%max_steps
-      call track_curve(self%state, self%callbacks, self%config, code)
+      call track_curve(self%state, callbacks, self%config, code)
       call self%state%result(code, result)
 
    end subroutine qs_solver_track

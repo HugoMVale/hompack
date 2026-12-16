@@ -181,6 +181,8 @@ contains
       n = matrix%nrow
       nnz = size(matrix%col_ind)
       graph%n = n
+      stat = 1
+      if (2_int64*nnz + n > huge(nnz)) return
       call transpose_pattern(n, matrix%row_ptr, matrix%col_ind, col_ptr, row_ind, position, stat)
       if (stat /= 0) return
       allocate (graph%list(2*nnz + n), graph%workspace(2*nnz + n), graph%start(n), &

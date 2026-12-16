@@ -75,8 +75,9 @@ enum hompack_linear_solver {
      *  much more memory than the Jacobian, above all for problems in three dimensions. */
     HOMPACK_LINEAR_DIRECT = 1,
     /** GMRES method, preconditioned with an incomplete factorization, ILU(0). It needs little
-     *  memory, but can take many iterations or fail (`HOMPACK_LINEAR_FAILED`). It may not
-     *  detect a rank loss, and instead report a lost curve or a Newton failure. */
+     *  memory, but can take many iterations or fail (`HOMPACK_LINEAR_FAILED`), even if the
+     *  Jacobian has full rank: then, try the direct solver. It may not detect a rank loss, and
+     *  instead report another failure. */
     HOMPACK_LINEAR_ITERATIVE = 2
 };
 

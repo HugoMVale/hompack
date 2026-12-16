@@ -1,6 +1,7 @@
 module hompack_sparse_lu
 !! LU factorization of sparse matrices, for the direct solution of linear systems.
 
+   use, intrinsic :: iso_fortran_env, only: int64
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_sparse_matrix, only: csr_matrix
    use hompack_ordering, only: minimum_degree_order
@@ -19,14 +20,18 @@ module hompack_sparse_lu
       !! A memory allocation failed.
 
    real(dp), parameter :: DIAGONAL_TOL = 1.0e-3_dp
-      !! Smallest diagonal element accepted as a pivot, relative to the largest candidate.
+      !! Smallest diagonal element accepted as a pivot, relative to the largest candidate. Not
+      !! used if `robust`.
    real(dp), parameter :: SPARSE_TOL = 1.0e-5_dp
       !! Smallest element accepted as a pivot instead of one of a dense unknown, relative to
-      !! the largest element of the equation.
+      !! the largest element of the equation. Not used if `robust`.
    real(dp), parameter :: MAX_CONDITION = 0.01_dp/eps64
       !! Condition number above which a matrix is considered singular.
    real(dp), parameter :: MAX_ERROR = 1.0e-8_dp
       !! Largest backward error of an acceptable solution.
+   real(dp), parameter :: MAX_ERROR_FAST = 1.0e-12_dp
+      !! Largest backward error that does not require a `robust` factorization. The refinement
+      !! gives a smaller one, unless the factors have grown.
    integer, parameter :: MAX_REFINEMENTS = 5
       !! Maximum number of steps of iterative refinement.
 
@@ -35,6 +40,9 @@ module hompack_sparse_lu
    !! order that is chosen once, from the sparsity pattern, to reduce the fill-in. At each step,
    !! the unknown to eliminate is chosen among those of the equation, from the values. The one
    !! on the diagonal is preferred, because it agrees with the order of the equations.
+   !!
+   !! This preference keeps the factors sparse, but does not bound their growth. If they turn out
+   !! to be useless, the matrix is factorized again with the largest element as the pivot.
    !!
    !! With `B` the matrix `A` after scaling its columns and permuting both its rows and
    !! columns, the factors are such that `B^T = L*U`, with a unit diagonal in `L`. Both are
@@ -46,6 +54,8 @@ module hompack_sparse_lu
          !! Number of nonzeros of `L`, without the diagonal.
       integer :: nnz_u = 0
          !! Number of nonzeros of `U`, without the diagonal.
+      logical, private :: robust = .false.
+         !! Whether the pivot of each step is the largest element, whatever the fill-in.
       integer, allocatable, private :: equation(:)
          !! Equation eliminated at each step. `Shape: (n)`.
       integer, allocatable, private :: unknown(:)
@@ -78,6 +88,8 @@ module hompack_sparse_lu
    contains
       procedure :: factorize => sparse_lu_factorize
       procedure :: solve => sparse_lu_solve
+      procedure, private :: eliminate => sparse_lu_eliminate
+      procedure, private :: refine => sparse_lu_refine
       procedure, private :: find_pattern => sparse_lu_find_pattern
       procedure, private :: choose_pivot => sparse_lu_choose_pivot
       procedure, private :: solve_residual => sparse_lu_solve_residual
@@ -96,18 +108,18 @@ contains
       integer, intent(out) :: stat
          !! Allocation status: zero on success.
 
-      integer :: n, ndense, nnz
+      integer :: n, ndense, room
 
       n = matrix%nrow
-      nnz = size(matrix%col_ind)
+      ! Initial room for the factors, which increases when needed
+      room = int(min(2_int64*size(matrix%col_ind) + n, int(huge(room), int64)))
       lu%n = n
       allocate (lu%equation(n), lu%unknown(n), lu%step(n), lu%l_ptr(n + 1), lu%u_ptr(n + 1), &
-                lu%pattern(n), lu%stack(n), lu%next(n), lu%visited(n), lu%l_ind(2*nnz + n), &
-                lu%u_ind(2*nnz + n), source=0, stat=stat)
+                lu%pattern(n), lu%stack(n), lu%next(n), lu%visited(n), lu%l_ind(room), &
+                lu%u_ind(room), source=0, stat=stat)
       if (stat /= 0) return
       allocate (lu%scale(n), lu%pivot(n), lu%column(n), lu%y(n), lu%residual(n), &
-                lu%correction(n), lu%l_val(2*nnz + n), lu%u_val(2*nnz + n), source=zero, &
-                stat=stat)
+                lu%correction(n), lu%l_val(room), lu%u_val(room), source=zero, stat=stat)
       if (stat /= 0) return
       allocate (lu%is_dense(n), source=.false., stat=stat)
       if (stat /= 0) return
@@ -126,8 +138,7 @@ contains
       integer, intent(out) :: status
          !! `LU_OK`, `LU_SINGULAR` or `LU_MEMORY_ERROR`.
 
-      real(dp) :: largest, value
-      integer :: first, i, j, k, p, q, s, stat
+      integer :: j, p
 
       status = LU_SINGULAR
       self%scale = zero
@@ -137,6 +148,28 @@ contains
       end do
       if (.not. all(self%scale > zero)) return
 
+      ! A matrix that is not singular can look so if the factors have grown
+      call self%eliminate(matrix, .false., status)
+      if (status == LU_SINGULAR) call self%eliminate(matrix, .true., status)
+
+   end subroutine sparse_lu_factorize
+
+   subroutine sparse_lu_eliminate(self, matrix, robust, status)
+   !! Compute the factors with one of the rules to choose the pivots.
+      class(sparse_lu), intent(inout) :: self
+         !! Factorization, with `scale` set.
+      type(csr_matrix), intent(in) :: matrix
+         !! Matrix to factorize.
+      logical, intent(in) :: robust
+         !! Whether the pivot of each step is the largest element, whatever the fill-in.
+      integer, intent(out) :: status
+         !! `LU_OK`, `LU_SINGULAR` or `LU_MEMORY_ERROR`.
+
+      real(dp) :: largest, value
+      integer :: first, i, j, k, p, q, s, stat
+
+      status = LU_SINGULAR
+      self%robust = robust
       self%step = 0
       self%visited = 0
       self%column = zero
@@ -204,7 +237,7 @@ contains
 
       if (.not. self%is_singular(matrix)) status = LU_OK
 
-   end subroutine sparse_lu_factorize
+   end subroutine sparse_lu_eliminate
 
    pure subroutine sparse_lu_find_pattern(self, matrix, k, first)
    !! Find the unknowns of equation `k` after the elimination of the previous steps: those that
@@ -274,7 +307,7 @@ contains
    !!
    !! The unknown on the diagonal is chosen unless it is too small. A dense unknown is only
    !! chosen if the others nearly vanish, because eliminating it early would fill the
-   !! factors.
+   !! factors. If `robust`, the largest element is chosen instead.
       class(sparse_lu), intent(in) :: self
       integer, intent(in) :: i
          !! Equation.
@@ -306,8 +339,9 @@ contains
       end do
 
       if (largest_dense > largest_sparse .and. &
-          (self%is_dense(i) .or. largest_sparse <= SPARSE_TOL*largest)) pivot = dense_pivot
-      if (pivot == 0 .or. self%step(i) /= 0) return
+          (self%robust .or. self%is_dense(i) .or. largest_sparse <= SPARSE_TOL*largest)) &
+         pivot = dense_pivot
+      if (pivot == 0 .or. self%robust .or. self%step(i) /= 0) return
       if (self%is_dense(i) .neqv. self%is_dense(pivot)) return
       if (abs(self%column(i)) >= DIAGONAL_TOL*abs(self%column(pivot)) .and. &
           abs(self%column(i)) > zero) pivot = i
@@ -384,9 +418,35 @@ contains
       real(dp), intent(out), contiguous :: x(:)
          !! Solution. `Shape: (n)`.
       integer, intent(out) :: status
-         !! `LU_OK` or `LU_INACCURATE`.
+         !! `LU_OK`, `LU_INACCURATE`, `LU_SINGULAR` or `LU_MEMORY_ERROR`.
 
-      real(dp) :: error, previous_error
+      real(dp) :: error
+
+      status = LU_OK
+      call self%refine(matrix, b, x, error)
+      if (.not. self%robust) then
+         if (error <= MAX_ERROR_FAST) return
+         call self%eliminate(matrix, .true., status)
+         if (status /= LU_OK) return
+         call self%refine(matrix, b, x, error)
+      end if
+      if (.not. error <= MAX_ERROR) status = LU_INACCURATE
+
+   end subroutine sparse_lu_solve
+
+   subroutine sparse_lu_refine(self, matrix, b, x, error)
+   !! Solve `A*x = b` with the present factors, and iterative refinement.
+      class(sparse_lu), intent(inout) :: self
+      type(csr_matrix), intent(in) :: matrix
+         !! Matrix that was factorized.
+      real(dp), intent(in), contiguous :: b(:)
+         !! Right-hand side. `Shape: (n)`.
+      real(dp), intent(out), contiguous :: x(:)
+         !! Solution. `Shape: (n)`.
+      real(dp), intent(out) :: error
+         !! Backward error of the solution, see `get_residual`.
+
+      real(dp) :: previous_error
       integer :: i
 
       self%residual = b
@@ -408,10 +468,7 @@ contains
          exit
       end do
 
-      status = LU_OK
-      if (.not. error <= MAX_ERROR) status = LU_INACCURATE
-
-   end subroutine sparse_lu_solve
+   end subroutine sparse_lu_refine
 
    pure subroutine get_residual(matrix, b, x, residual, error)
    !! Compute the residual of an approximate solution of `A*x = b`.
@@ -425,26 +482,33 @@ contains
          !! Residual `b - A*x`. Not complete if `x` is not finite. `Shape: (n)`.
       real(dp), intent(out) :: error
          !! Smallest relative change of the elements of `A` and `b` such that `x` is the exact
-         !! solution. Not finite if `x` is not finite.
+         !! solution. Not finite if `x` is not finite. In equations whose terms are all
+         !! negligible compared with the size of `x`, it is relative to a small multiple of
+         !! that size instead (Arioli, Demmel and Duff, 1989): rounding errors, or an
+         !! underflow, can be as large as the terms themselves.
 
-      real(dp) :: absolute, term, total
+      real(dp) :: absolute, row_norm, term, total, x_norm
       integer :: i, p
 
       error = zero
+      x_norm = maxval(abs(x))
       do i = 1, matrix%nrow
          total = b(i)
          absolute = abs(b(i))
+         row_norm = zero
          do p = matrix%row_ptr(i), matrix%row_ptr(i + 1) - 1
             term = matrix%values(p)*x(matrix%col_ind(p))
             total = total - term
             absolute = absolute + abs(term)
+            row_norm = row_norm + abs(matrix%values(p))
          end do
          residual(i) = total
          if (.not. absolute <= huge(absolute)) then
             error = absolute
             return
          end if
-         if (absolute > zero) error = max(error, abs(total)/absolute)
+         absolute = max(absolute, matrix%nrow*eps64*row_norm*x_norm, tiny(one)/eps64)
+         error = max(error, abs(total)/absolute)
       end do
 
    end subroutine get_residual

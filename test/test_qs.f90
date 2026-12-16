@@ -81,7 +81,8 @@ contains
          if (k == 1) callbacks%fjacs => coupled_fjacs
          if (k == 2) callbacks%fjacs => null()
          status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, COUPLED_N, &
-                                    COUPLED_ROW_PTR, COUPLED_COL_IND, config=config)
+                                    COUPLED_ROW_PTR, COUPLED_COL_IND, config=config, &
+                                    linear_solver=linear_solver)
          result = solver%solve(COUPLED_X0)
          call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "coupled status")
          call assert_vector_close(result%x, COUPLED_SOLUTION, 1e-10_dp, zero, "coupled solution")
@@ -140,7 +141,8 @@ contains
       callbacks%f => coupled_f
       callbacks%fjacs => coupled_fjacs
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, COUPLED_N, &
-                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=config)
+                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=config, &
+                                 linear_solver=linear_solver)
       result = solver%solve(COUPLED_X0)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "zero atol status")
       call assert_vector_close(result%x, COUPLED_SOLUTION, 1e-10_dp, zero, "zero atol solution")

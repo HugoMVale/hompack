@@ -2,7 +2,8 @@ program test_ns
 !! Test suite for the sparse normal-flow solver of [[hompack_ns]]. The algorithm is that of
 !! `nf`, so these tests are about the sparse Jacobian.
 
-   use hompack_kinds, only: dp, zero
+   use iso_c_binding, only: c_ptr
+   use hompack_kinds, only: dp, zero, one
    use hompack
    use test_assertions
    use test_callbacks
@@ -28,6 +29,7 @@ program test_ns
       call test_finite_differences()
       call test_scaled_problem()
       call test_invalid_pattern()
+      call test_chain()
       call test_failures()
       call test_interleaved_solvers()
    end do
@@ -156,7 +158,8 @@ contains
       callbacks%f => coupled_f
       callbacks%fjacs => coupled_fjacs
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, COUPLED_N, &
-                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=coupled_config())
+                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=coupled_config(), &
+                                 linear_solver=linear_solver)
       result = solver%solve(COUPLED_X0)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "coupled status")
       call assert_vector_close(result%x, COUPLED_SOLUTION, 1e-10_dp, zero, "coupled solution")
@@ -229,7 +232,8 @@ contains
       callbacks = xs_callbacks()
       callbacks%f => coupled_f
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, COUPLED_N, &
-                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=coupled_config())
+                                 COUPLED_ROW_PTR, COUPLED_COL_IND, config=coupled_config(), &
+                                 linear_solver=linear_solver)
       result = solver%solve(COUPLED_X0)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "fd coupled status")
       call assert_vector_close(result%x, COUPLED_SOLUTION, 1e-10_dp, zero, &
@@ -335,6 +339,68 @@ contains
                          "Linear solver failure")
       call assert_true(unsolvable_calls > 3, "Linear solver failure reduces the step size")
    end subroutine test_failures
+
+   subroutine chain_rho(n, dima, a, lambda, x, v, ierr, data)
+      !! Periodic chain, with a full row and column. The solution at lambda=1 is x = 1.
+      integer, intent(in) :: n, dima
+      real(dp), intent(in) :: a(dima), lambda, x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v = matmul(chain_matrix(n, a(1)), x - lambda)
+      ierr = 0
+   end subroutine chain_rho
+
+   pure function chain_matrix(n, diagonal) result(matrix)
+      integer, intent(in) :: n
+      real(dp), intent(in) :: diagonal
+      real(dp) :: matrix(n, n)
+
+      integer :: i
+
+      matrix = zero
+      do i = 1, n
+         matrix(i, mod(i, n) + 1) = one
+         matrix(i, i) = matrix(i, i) + diagonal
+         matrix(i, n) = matrix(i, n) + 0.3_dp
+         matrix(n, i) = matrix(n, i) + 0.2_dp
+      end do
+   end function chain_matrix
+
+   subroutine test_chain()
+      !! A Jacobian whose factors can grow exponentially is not mistaken for a singular one.
+      integer, parameter :: sizes(2) = [60, 150]
+      real(dp), parameter :: a(1) = [0.1_dp]
+      type(xs_callbacks) :: callbacks
+      type(ns_solver) :: solver
+      type(hompack_status) :: status
+      type(hompack_result) :: result
+      integer, allocatable :: row_ptr(:), col_ind(:)
+      integer :: i, j, k, n
+
+      callbacks%rho => chain_rho
+      do k = 1, size(sizes)
+         n = sizes(k)
+         row_ptr = [1]
+         col_ind = [integer ::]
+         do i = 1, n
+            col_ind = [col_ind, pack([(j, j=1, n)], [(i == n .or. j == n .or. j == i .or. &
+                                                      j == i + 1, j=1, n)])]
+            row_ptr = [row_ptr, size(col_ind) + 1]
+         end do
+         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
+                                    dima=1, linear_solver=linear_solver)
+         result = solver%solve([(zero, i=1, n)], a)
+         if (linear_solver == HOMPACK_LINEAR_DIRECT) then
+            call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "chain status")
+            call assert_vector_close(result%x, [(one, i=1, n)], 1e-8_dp, zero, "chain solution")
+         else
+            ! The preconditioner is useless, but this is not a rank loss
+            call assert_true(result%status%code /= HOMPACK_RANK_LOSS, "chain iterative status")
+         end if
+      end do
+   end subroutine test_chain
 
    subroutine test_interleaved_solvers()
       !! Two solvers do not share any data: alternating their steps does not change the result.

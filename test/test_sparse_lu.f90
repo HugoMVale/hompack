@@ -15,6 +15,8 @@ program test_sparse_lu
    call test_grid()
    call test_dense_border()
    call test_pivoting()
+   call test_growth()
+   call test_negligible_unknowns()
    call test_scaling()
    call test_singular()
 
@@ -282,6 +284,85 @@ contains
       call new_sparse_lu(lu, matrix, stat)
       call check_solve(lu, matrix, "small pivot", 1e-14_dp)
    end subroutine test_pivoting
+
+   subroutine test_growth()
+      !! Matrices that are far from singular, but whose factors grow exponentially unless a
+      !! dense unknown is eliminated early.
+      integer, parameter :: sizes(4) = [60, 110, 150, 300]
+      real(dp), parameter :: diagonals(3) = [0.7_dp, 0.5_dp, 0.1_dp]
+      real(dp), allocatable :: dense(:, :)
+      type(csr_matrix) :: matrix
+      type(sparse_lu) :: lu
+      character(len=32) :: message
+      real(dp) :: h
+      integer :: i, j, k, n, stat
+
+      do k = 1, size(sizes)
+         n = sizes(k)
+         allocate (dense(n, n))
+
+         ! Periodic chain, with a full row and column
+         do j = 1, size(diagonals)
+            dense = zero
+            do i = 1, n
+               dense(i, mod(i, n) + 1) = one
+               dense(i, i) = dense(i, i) + diagonals(j)
+               dense(i, n) = dense(i, n) + 0.3_dp
+               dense(n, i) = dense(n, i) + 0.2_dp
+            end do
+            write (message, "(a, i0, a, f3.1)") "chain ", n, " ", diagonals(j)
+            call dense_to_matrix(dense, matrix)
+            call new_sparse_lu(lu, matrix, stat)
+            call check_solve(lu, matrix, trim(message), 1e-12_dp)
+         end do
+
+         ! u' = -60*u + p, with an unknown p and a given mean of u
+         dense = zero
+         h = one/(n - 2)
+         do i = 1, n - 2
+            dense(i, i) = 30*h - one
+            dense(i, i + 1) = 30*h + one
+            dense(i, n) = -10*h
+         end do
+         dense(n - 1, n - 1) = one
+         dense(n, :n - 1) = one/(n - 1)
+         write (message, "(a, i0)") "mean ", n
+         call dense_to_matrix(dense, matrix)
+         call new_sparse_lu(lu, matrix, stat)
+         call check_solve(lu, matrix, trim(message), 1e-12_dp)
+
+         deallocate (dense)
+      end do
+   end subroutine test_growth
+
+   subroutine test_negligible_unknowns()
+      !! Unknowns that decay until they underflow do not make the solution inaccurate.
+      integer, parameter :: n = 300
+      real(dp), allocatable :: dense(:, :)
+      real(dp) :: b(n), x(n)
+      type(csr_matrix) :: matrix
+      type(sparse_lu) :: lu
+      integer :: i, k, stat, status
+
+      allocate (dense(n, n), source=zero)
+      do i = 1, n
+         dense(i, i) = 100.0_dp
+         if (i > 1) dense(i, i - 1) = -one
+         if (i < n) dense(i, i + 1) = -one
+      end do
+      call dense_to_matrix(dense, matrix)
+      call new_sparse_lu(lu, matrix, stat)
+      call lu%factorize(matrix, status)
+      call assert_integer_equal(status, LU_OK, "decay factorize")
+      do k = 1, 2
+         b = zero
+         b(1) = merge(one, 1e-300_dp, k == 1)
+         call lu%solve(matrix, b, x, status)
+         call assert_integer_equal(status, LU_OK, "decay solve")
+         call assert_real_close(x(1)/b(1), 0.0100010002_dp, 1e-10_dp, zero, "decay first unknown")
+         call assert_real_close(x(2)/x(1), x(1)/b(1), zero, 1e-10_dp, "decay ratio")
+      end do
+   end subroutine test_negligible_unknowns
 
    subroutine test_scaling()
       !! The scale of the equations and unknowns is not mistaken for a singular matrix.

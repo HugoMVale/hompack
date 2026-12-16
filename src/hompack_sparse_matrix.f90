@@ -33,7 +33,7 @@ module hompack_sparse_matrix
 
 contains
 
-   pure subroutine check_csr_pattern(nrow, ncol, row_ptr, col_ind, message, base)
+   pure subroutine check_csr_pattern(nrow, ncol, row_ptr, col_ind, message, stat, base)
    !! Check that a sparsity pattern is valid.
       integer, intent(in) :: nrow
          !! Number of rows.
@@ -45,6 +45,8 @@ contains
          !! Column of each nonzero, in any order within a row.
       character(len=:), allocatable, intent(out) :: message
          !! Description of the first error; not allocated if the pattern is valid.
+      integer, intent(out) :: stat
+         !! Allocation status: zero on success. Otherwise, the pattern was not checked.
       integer, intent(in), optional :: base
          !! Number of the first row and column, and of the first nonzero: 1 (default) in
          !! Fortran, or 0 in C.
@@ -52,6 +54,7 @@ contains
       integer, allocatable :: last_row(:)
       integer :: base_, i, j, p
 
+      stat = 0
       base_ = 1
       if (present(base)) base_ = base
 
@@ -75,7 +78,8 @@ contains
          return
       end if
 
-      allocate (last_row(ncol), source=0)
+      allocate (last_row(ncol), source=0, stat=stat)
+      if (stat /= 0) return
       do i = 1, nrow
          do p = row_ptr(i) - base_ + 1, row_ptr(i + 1) - base_
             if (col_ind(p) < base_ .or. col_ind(p) > ncol - 1 + base_) then

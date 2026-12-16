@@ -141,11 +141,13 @@ contains
 
    end subroutine qf_solver_reset_state
 
-   subroutine qf_solver_track(self, new_budget, result)
+   subroutine qf_solver_track(self, callbacks, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(qf_solver), intent(inout) :: self
          !! Solver object.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
       logical, intent(in) :: new_budget
          !! Whether `config%max_steps` steps are allowed, instead of those left over.
       type(hompack_result), intent(inout) :: result
@@ -154,7 +156,7 @@ contains
       integer :: code
 
       if (new_budget) self%state%limit = self%config%max_steps
-      call track_curve(self%state, self%callbacks, self%config, code)
+      call track_curve(self%state, callbacks, self%config, code)
       call self%state%result(code, result)
 
    end subroutine qf_solver_track

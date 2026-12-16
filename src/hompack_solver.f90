@@ -113,8 +113,9 @@ module hompack_solver
          !! Whether the last initialization succeeded.
       integer :: last_code = HOMPACK_NONE
          !! Status code of the last solve or restart.
-      type(problem_callbacks) :: callbacks
-         !! User-supplied callbacks.
+      type(problem_callbacks), private :: callbacks
+         !! User-supplied callbacks. Private, because the state can hold a copy of them: to change
+         !! them, initialize the solver again.
    contains
       procedure, non_overridable :: solve => hompack_solver_base_solve
       procedure, non_overridable :: restart => hompack_solver_base_restart
@@ -145,12 +146,13 @@ module hompack_solver
          real(dp), intent(in), optional :: a(:)
       end subroutine reset_state_i
 
-      subroutine track_i(self, new_budget, result)
+      subroutine track_i(self, callbacks, new_budget, result)
       !! Track the zero curve from the current state, and populate the result. If
       !! `new_budget`, `config%max_steps` steps are allowed; otherwise, those left over by
       !! the previous call.
-         import :: hompack_solver_base, hompack_result
+         import :: hompack_solver_base, hompack_result, problem_callbacks
          class(hompack_solver_base), intent(inout) :: self
+         type(problem_callbacks), intent(in) :: callbacks
          logical, intent(in) :: new_budget
          type(hompack_result), intent(inout) :: result
       end subroutine track_i
@@ -313,7 +315,7 @@ contains
       if (result%status%code /= HOMPACK_NONE) return
 
       call self%reset_state(x0, a)
-      call self%track(.true., result)
+      call self%track(self%callbacks, .true., result)
       self%last_code = result%status%code
 
    end function hompack_solver_base_solve
@@ -331,7 +333,7 @@ contains
       call self%check_restart(result%status)
       if (result%status%code /= HOMPACK_NONE) return
 
-      call self%track(self%last_code == HOMPACK_ITER_LIMIT, result)
+      call self%track(self%callbacks, self%last_code == HOMPACK_ITER_LIMIT, result)
       self%last_code = result%status%code
 
    end function hompack_solver_base_restart

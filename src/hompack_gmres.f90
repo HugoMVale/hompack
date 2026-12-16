@@ -2,6 +2,7 @@ module hompack_gmres
 !! Iterative solution of sparse linear systems with the preconditioned GMRES method.
 
    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
+   use, intrinsic :: iso_fortran_env, only: int64
    use hompack_kinds, only: dp, zero, one, eps64
    use hompack_sparse_matrix, only: csr_matrix
    use hompack_ilu, only: ilu_factorization
@@ -17,7 +18,7 @@ module hompack_gmres
    integer, parameter, public :: GMRES_ITER_LIMIT = 1
       !! Too many iterations.
    integer, parameter, public :: GMRES_SINGULAR = 2
-      !! The matrix is singular, or nearly so.
+      !! The matrix, or its product with the preconditioner, is singular, or nearly so.
    integer, parameter, public :: GMRES_STAGNATED = 3
       !! The residual stopped decreasing.
    integer, parameter, public :: GMRES_NONFINITE = 4
@@ -69,14 +70,14 @@ contains
       integer, intent(out) :: stat
          !! Allocation status: zero on success.
       integer, intent(in), optional :: restart
-         !! Dimension of the Krylov subspace at which the method Default: 50.
+         !! Dimension of the Krylov subspace at which the method restarts. Default: 50.
 
       solver%n = n
       solver%restart = 50
       if (present(restart)) solver%restart = restart
       solver%restart = max(1, min(solver%restart, n))
       solver%restart_max = min(max(200, int(sqrt(real(n, dp))), solver%restart), n)
-      solver%max_iterations = 15*n
+      solver%max_iterations = int(min(15_int64*n, int(huge(n), int64)))
 
       associate (k => solver%restart_max)
          allocate (solver%tau(k + 1), solver%r(k, k), solver%c(k), solver%s(k), &
