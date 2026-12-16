@@ -18,6 +18,7 @@ program test_sparse_lu
    call test_growth()
    call test_negligible_unknowns()
    call test_scaling()
+   call test_extreme_scales()
    call test_singular()
 
    write (*, "(a)") "All sparse LU tests passed."
@@ -390,6 +391,52 @@ contains
       call assert_integer_equal(status, LU_OK, "scaled solve")
       call assert_vector_close(x*col_scale, expected, 1e-14_dp, zero, "scaled solution")
    end subroutine test_scaling
+
+   subroutine test_extreme_scales()
+      !! The results do not depend on the size of the matrix or of the right-hand side, up to the
+      !! largest and smallest numbers.
+      real(dp), parameter :: scales(6) = [huge(one)/4, 1e300_dp, 1e150_dp, 1e-150_dp, &
+                                          1e-300_dp, 4*tiny(one)]
+      real(dp), parameter :: regular(2, 2) = reshape([one, one, one, -one], [2, 2])
+      real(dp), parameter :: nearly_singular(2, 2) = &
+                             reshape([one, one, one, one - 2.0_dp**(-51)], [2, 2])
+      type(csr_matrix) :: matrix
+      type(sparse_lu) :: lu
+      real(dp) :: x(2)
+      character(len=32) :: message
+      integer :: i, j, stat, status
+
+      do i = 1, size(scales)
+         write (message, "(a, es8.1)") "scale ", scales(i)
+         call check_singular(scales(i)*nearly_singular, trim(message)//" singular")
+         call dense_to_matrix(scales(i)*regular, matrix)
+         call new_sparse_lu(lu, matrix, stat)
+         call lu%factorize(matrix, status)
+         call assert_integer_equal(status, LU_OK, trim(message)//" factorize")
+
+         ! The solution is [1, 2]
+         call lu%solve(matrix, scales(i)*[3.0_dp, -one], x, status)
+         call assert_integer_equal(status, LU_OK, trim(message)//" solve")
+         call assert_vector_close(x, [one, 2.0_dp], 1e-15_dp, zero, trim(message)//" solution")
+      end do
+
+      ! A matrix and a right-hand side of different sizes
+      do j = 1, 2
+         call dense_to_matrix(merge(1e-200_dp, 1e200_dp, j == 1)*regular, matrix)
+         call new_sparse_lu(lu, matrix, stat)
+         call lu%factorize(matrix, status)
+         call lu%solve(matrix, [3.0_dp, -one], x, status)
+         call assert_integer_equal(status, LU_OK, "other scale solve")
+         x = x*merge(1e-200_dp, 1e200_dp, j == 1)
+         call assert_vector_close(x, [one, 2.0_dp], 1e-14_dp, zero, "other scale solution")
+      end do
+
+      ! The solution cannot be represented
+      call dense_to_matrix(1e-200_dp*regular, matrix)
+      call lu%factorize(matrix, status)
+      call lu%solve(matrix, 1e200_dp*[3.0_dp, -one], x, status)
+      call assert_integer_equal(status, LU_INACCURATE, "overflow")
+   end subroutine test_extreme_scales
 
    subroutine check_singular(dense, message)
       real(dp), intent(in) :: dense(:, :)

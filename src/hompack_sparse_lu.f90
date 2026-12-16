@@ -65,8 +65,14 @@ module hompack_sparse_lu
       logical, allocatable, private :: is_dense(:)
          !! Whether each unknown, and the equation with the same number, is connected to a
          !! large part of the others. `Shape: (n)`.
-      real(dp), allocatable, private :: scale(:)
-         !! Largest absolute value of each column of `A`. `Shape: (n)`.
+      integer, private :: size_exponent = 0
+         !! Size of the matrix, as a power of two. All computations use `A*unit`, with
+         !! `unit = 2**(-size_exponent)`, so that they neither overflow nor underflow because of
+         !! the scale of `A`.
+      real(dp), private :: unit = one
+         !! Factor that brings the elements of `A` to a size of at most one. It is exact.
+      real(dp), allocatable, private :: column_scale(:)
+         !! Largest absolute value of each column of `A*unit`. `Shape: (n)`.
       integer, allocatable, private :: l_ptr(:), u_ptr(:)
          !! Position of the first nonzero of each column of `L` and `U`. `Shape: (n+1)`.
       integer, allocatable, private :: l_ind(:)
@@ -83,6 +89,8 @@ module hompack_sparse_lu
          !! Values of the column that is being eliminated, zero otherwise. `Shape: (n)`.
       real(dp), allocatable, private :: residual(:), correction(:)
          !! Right-hand side and solution of `solve_residual`. `Shape: (n)`.
+      real(dp), allocatable, private :: b(:)
+         !! Right-hand side of the system, scaled to a size of at most one. `Shape: (n)`.
       real(dp), allocatable, private :: y(:)
          !! Workspace. `Shape: (n)`.
    contains
@@ -118,8 +126,8 @@ contains
                 lu%pattern(n), lu%stack(n), lu%next(n), lu%visited(n), lu%l_ind(room), &
                 lu%u_ind(room), source=0, stat=stat)
       if (stat /= 0) return
-      allocate (lu%scale(n), lu%pivot(n), lu%column(n), lu%y(n), lu%residual(n), &
-                lu%correction(n), lu%l_val(room), lu%u_val(room), source=zero, stat=stat)
+      allocate (lu%column_scale(n), lu%pivot(n), lu%column(n), lu%y(n), lu%residual(n), &
+                lu%correction(n), lu%b(n), lu%l_val(room), lu%u_val(room), source=zero, stat=stat)
       if (stat /= 0) return
       allocate (lu%is_dense(n), source=.false., stat=stat)
       if (stat /= 0) return
@@ -141,12 +149,14 @@ contains
       integer :: j, p
 
       status = LU_SINGULAR
-      self%scale = zero
+      self%size_exponent = get_exponent(matrix%values)
+      self%unit = scale(one, -self%size_exponent)
+      self%column_scale = zero
       do p = 1, size(matrix%values)
          j = matrix%col_ind(p)
-         self%scale(j) = max(self%scale(j), abs(matrix%values(p)))
+         self%column_scale(j) = max(self%column_scale(j), abs(matrix%values(p)*self%unit))
       end do
-      if (.not. all(self%scale > zero)) return
+      if (.not. all(self%column_scale > zero)) return
 
       ! A matrix that is not singular can look so if the factors have grown
       call self%eliminate(matrix, .false., status)
@@ -157,7 +167,7 @@ contains
    subroutine sparse_lu_eliminate(self, matrix, robust, status)
    !! Compute the factors with one of the rules to choose the pivots.
       class(sparse_lu), intent(inout) :: self
-         !! Factorization, with `scale` set.
+         !! Factorization, with `unit` and `column_scale` set.
       type(csr_matrix), intent(in) :: matrix
          !! Matrix to factorize.
       logical, intent(in) :: robust
@@ -193,7 +203,7 @@ contains
          largest = zero
          do p = matrix%row_ptr(i), matrix%row_ptr(i + 1) - 1
             j = matrix%col_ind(p)
-            self%column(j) = matrix%values(p)/self%scale(j)
+            self%column(j) = (matrix%values(p)*self%unit)/self%column_scale(j)
             if (.not. self%is_dense(j)) largest = max(largest, abs(self%column(j)))
          end do
 
@@ -349,7 +359,7 @@ contains
    end function sparse_lu_choose_pivot
 
    pure subroutine sparse_lu_solve_residual(self)
-   !! Solve `A*correction = residual` with the factors.
+   !! Solve `(A*unit)*correction = residual` with the factors.
       class(sparse_lu), intent(inout) :: self
 
       real(dp) :: total
@@ -370,7 +380,7 @@ contains
          end do
          self%correction(self%unknown(k)) = total
       end do
-      self%correction = self%correction/self%scale
+      self%correction = self%correction/self%column_scale
 
    end subroutine sparse_lu_solve_residual
 
@@ -387,7 +397,8 @@ contains
       integer :: i, p
 
       do i = 1, self%n
-         largest = maxval(abs(matrix%values(matrix%row_ptr(i):matrix%row_ptr(i + 1) - 1)))
+         largest = maxval(abs(matrix%values(matrix%row_ptr(i):matrix%row_ptr(i + 1) - 1)* &
+                              self%unit))
          self%residual(i) = largest*(one + 0.5_dp*sin(real(i, dp)**2))
          if (mod(i, 2) == 0) self%residual(i) = -self%residual(i)
       end do
@@ -398,8 +409,8 @@ contains
          total = zero
          largest = zero
          do p = matrix%row_ptr(i), matrix%row_ptr(i + 1) - 1
-            total = total + abs(matrix%values(p)*self%correction(matrix%col_ind(p)))
-            largest = max(largest, abs(matrix%values(p)))
+            total = total + abs((matrix%values(p)*self%unit)*self%correction(matrix%col_ind(p)))
+            largest = max(largest, abs(matrix%values(p)*self%unit))
          end do
          ! The total is not a number if the solution overflowed
          if (.not. total <= MAX_CONDITION*largest) return
@@ -447,19 +458,22 @@ contains
          !! Backward error of the solution, see `get_residual`.
 
       real(dp) :: previous_error
-      integer :: i
+      integer :: b_exponent, i
 
-      self%residual = b
+      ! The unknowns are found for a right-hand side of the size of one, and then scaled
+      b_exponent = get_exponent(b)
+      self%b = b*scale(one, -b_exponent)
+      self%residual = self%b
       call self%solve_residual()
       x = self%correction
-      call get_residual(matrix, b, x, self%residual, error)
+      call get_residual(matrix, self%unit, self%b, x, self%residual, error)
       do i = 1, MAX_REFINEMENTS
          if (.not. error > eps64) exit
          previous_error = error
          call self%solve_residual()
          self%y = x
          x = x + self%correction
-         call get_residual(matrix, b, x, self%residual, error)
+         call get_residual(matrix, self%unit, self%b, x, self%residual, error)
          if (error <= 0.5_dp*previous_error) cycle
          if (.not. error <= previous_error) then
             x = self%y
@@ -468,18 +482,33 @@ contains
          exit
       end do
 
+      x = scale(x, b_exponent - self%size_exponent)
+      if (.not. all(abs(x) <= huge(x))) error = huge(error)
+
    end subroutine sparse_lu_refine
 
-   pure subroutine get_residual(matrix, b, x, residual, error)
-   !! Compute the residual of an approximate solution of `A*x = b`.
+   pure integer function get_exponent(values) result(power)
+   !! Find the power of two just above the largest absolute value, or a value close to it if
+   !! that one or its inverse cannot be represented.
+      real(dp), intent(in), contiguous :: values(:)
+         !! Values. The result is of no use, but valid, if they are not finite.
+
+      power = max(-1000, min(exponent(maxval(abs(values))), 1024))
+
+   end function get_exponent
+
+   pure subroutine get_residual(matrix, unit, b, x, residual, error)
+   !! Compute the residual of an approximate solution of `(A*unit)*x = b`.
       type(csr_matrix), intent(in) :: matrix
          !! Matrix `A`.
+      real(dp), intent(in) :: unit
+         !! Factor that brings the elements of `A` to a size of at most one.
       real(dp), intent(in), contiguous :: b(:)
          !! Right-hand side. `Shape: (n)`.
       real(dp), intent(in), contiguous :: x(:)
          !! Approximate solution. `Shape: (n)`.
       real(dp), intent(out), contiguous :: residual(:)
-         !! Residual `b - A*x`. Not complete if `x` is not finite. `Shape: (n)`.
+         !! Residual `b - (A*unit)*x`. Not complete if `x` is not finite. `Shape: (n)`.
       real(dp), intent(out) :: error
          !! Smallest relative change of the elements of `A` and `b` such that `x` is the exact
          !! solution. Not finite if `x` is not finite. In equations whose terms are all
@@ -497,10 +526,10 @@ contains
          absolute = abs(b(i))
          row_norm = zero
          do p = matrix%row_ptr(i), matrix%row_ptr(i + 1) - 1
-            term = matrix%values(p)*x(matrix%col_ind(p))
+            term = (matrix%values(p)*unit)*x(matrix%col_ind(p))
             total = total - term
             absolute = absolute + abs(term)
-            row_norm = row_norm + abs(matrix%values(p))
+            row_norm = row_norm + abs(matrix%values(p)*unit)
          end do
          residual(i) = total
          if (.not. absolute <= huge(absolute)) then
