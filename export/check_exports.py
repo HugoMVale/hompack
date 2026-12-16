@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check that a shared library exports only HOMPACK symbols.
+"""Check that a shared library exports only HOMPACK symbols, and every function of the C API.
 
 Usage: check_exports.py LIBRARY TOOL, where TOOL is `nm` (Linux and macOS) or `objdump`
 (Windows).
@@ -9,6 +9,9 @@ import platform
 import re
 import subprocess
 import sys
+from pathlib import Path
+
+HEADER = Path(__file__).resolve().parent.parent / "c" / "include" / "hompack" / "hompack.h"
 
 # C API, then Fortran module procedures as mangled by gfortran and flang. The Mach-O
 # prefix adds one underscore.
@@ -46,9 +49,27 @@ def exported_names(library: str, tool: str) -> list[str] | None:
     return [line.split()[-1] for line in run.stdout.splitlines() if line.strip()]
 
 
+def declared_c_api() -> set[str]:
+    """Names of the functions declared in the public C header."""
+    text = HEADER.read_text(encoding="utf-8")
+    return set(re.findall(r"^HOMPACK_EXTERN\b[^;(]*?\b(hompack_\w+)\s*\(", text, re.MULTILINE))
+
+
 def main(library: str, tool: str) -> int:
     names = exported_names(library, tool)
     if names is None:
+        return 1
+    required = declared_c_api()
+    if not required:
+        print(f"No C API functions found in {HEADER}")
+        return 1
+    # Mach-O prefixes every C symbol with an underscore
+    offset = 1 if platform.system() == "Darwin" else 0
+    missing = required - {n[offset:] for n in names}
+    if missing:
+        print(f"{library} does not export {len(missing)} functions of the C API:")
+        for n in sorted(missing):
+            print("  " + n)
         return 1
     print(f"{len(names)} symbols exported; the first ones are:")
     for name in names[:10]:
