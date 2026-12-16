@@ -6,39 +6,30 @@
 
 ## Description
 
-`hompack` is a package for finding zeros or fixed points of nonlinear systems using globally convergent probability-one homotopy algorithms.
+`hompack` is a Fortran library, with a C API, for finding zeros or fixed points of nonlinear systems using globally convergent probability-one homotopy algorithms. It can also track the zero curve of a user-defined homotopy. These methods follow a curve that leads to a solution from almost any starting point, so they are useful when a good initial guess is not available and Newton-like methods fail.
 
-## History
+It is a modernization of HOMPACK90 [^2][^3], the Fortran 90 successor of the original HOMPACK [^1], rewritten to be easier to use and maintain:
 
-The first version of the library, named HOMPACK, was originally released in 1987 [^1], and the last "official" update, named HOMPACK90, dates from 1997 [^2].
+* Six solvers with a common interface, for dense and sparse Jacobians.
+* Modern, modular Fortran 2018, with a single public module.
+* A [C API](./c/README.md), and [Python bindings](https://github.com/HugoMVale/hompack-python) in a companion repository.
+* Thread safety: distinct solvers can be used concurrently.
+* Optional Jacobians: without them, finite differences are used.
+* [API documentation](https://hugomvale.github.io/hompack/) generated with FORD.
 
-`hompack` is (will be) a modernization of the HOMPACK90 code [^3], intended to make the library easier to use and maintain. The library provides six solver methods (`df`, `nf`, `qf`, `ds`, `ns`, and `qs`) and the table below tracks their modernization progress:
-
-| Change                                                             | `df` | `nf` | `qf` | `ds` | `ns` | `qs` |
-|:-------------------------------------------------------------------|:----:|:----:|:----:|:----:|:----:|:----:|
-| Fixed-form (`.f`) to free-form (`.f90`)                            | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| Upper case to lower case                                           | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| Modularization                                                     | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| Removal of `DATA` statements, labeled do loops, and (most) `goto`s | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| Addition of `intent(in/out)` to all procedures                     | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-| C API                                                              | ✅   | ✅  | ✅  | ✅  | ✅  | ✅  |
-
-Project-wide modernization items:
-
-* ✅ Addition of explicit interfaces to BLAS/LAPACK routines.
-* ✅ Automatic code documentation with FORD.
-* ✅ Python bindings, available in the companion repo [hompack-python](https://github.com/HugoMVale/hompack-python).
-
-|    Version    | Year |   Standard   |
-|:-------------:|:----:|:------------:|
-|  hompack      | 202x | Fortran 2018 |
-|  HOMPACK90    | 1997 |  FORTRAN 90  |
-|  HOMPACK      | 1987 |  FORTRAN 77  |
+The polynomial system solver of HOMPACK90 has not been ported yet, and is not part of the library.
 
 ## Solvers
 
-The modernized solvers share the same interface, so switching between them only changes the
-names of the types (in C, of the functions) and the settings in the configuration.
+| Method                             | Dense Jacobian | Sparse Jacobian |
+|:-----------------------------------|:--------------:|:---------------:|
+| Normal flow                        |      `nf`      |      `ns`       |
+| Augmented Jacobian matrix          |      `qf`      |      `qs`       |
+| Ordinary differential equation     |      `df`      |      `ds`       |
+
+The solvers share the same interface, so switching between them only changes the
+names of the types (in C, of the functions), the settings in the configuration and, between
+dense and sparse, the Jacobian callbacks.
 
 An initialized solver can `solve` any number of times, from different starting points or with
 different parameter vectors, and `restart` continues a solve that ran out of steps or could not
