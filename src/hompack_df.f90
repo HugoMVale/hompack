@@ -11,7 +11,7 @@ module hompack_df
                                    HOMPACK_LOST_CURVE, HOMPACK_INPUT_ERROR, &
                                    HOMPACK_CALLBACK_ERROR, &
                                    HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
-   use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
+   use hompack_homotopy, only: homotopy_map, homotopy_jacobian, factor_jacobian, kernel_tangent
    use hompack_numerics, only: root_finder, ROOT_RUNNING
    use hompack_ode, only: ode_system, adams_integrator
    use hompack_solver, only: solver_config, check_solver_config, curve_state, &
@@ -326,6 +326,7 @@ contains
 
          if (state%final_stage) then
             call find_end_point(state, max(config%answer_tol, state%answer_tol_min), code)
+            call check_homotopy_map(state, callbacks, code)
             return
          end if
 
@@ -521,6 +522,30 @@ contains
       end associate
 
    end subroutine find_end_point
+
+   subroutine check_homotopy_map(state, callbacks, code)
+   !! Evaluate `rho` at the final point of a curve-tracking problem with `rhojac`, which is
+   !! otherwise never called, and report a failure or a non-finite value.
+
+      type(df_state), intent(inout) :: state
+         !! State of the solver.
+      type(xf_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
+      integer, intent(inout) :: code
+         !! Status of the solve, replaced if the evaluation fails.
+
+      real(dp) :: rho(state%n)
+      integer :: status
+
+      if (state%problem_type /= HOMPACK_PROBLEM_CURVE_TRACK) return
+      if (.not. associated(callbacks%rhojac)) return
+      if (code /= HOMPACK_SUCCESS .and. code /= HOMPACK_INACCURATE) return
+
+      call homotopy_map(callbacks, state%problem_type, state%n, state%a(:), state%y(1), &
+                        state%y(2:state%n + 1), rho, state%nfev, status)
+      if (status /= HOMPACK_NONE) code = status
+
+   end subroutine check_homotopy_map
 
    subroutine tangent_field_derivative(self, t, y, yp, status)
    !! Compute the unit tangent vector to the zero curve at `y`, oriented like the previous
