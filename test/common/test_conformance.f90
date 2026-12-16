@@ -45,7 +45,43 @@ contains
       call check_problem_types(solver, initialize)
       call check_monitor(solver, initialize)
       call check_nonfinite_initial_point(solver, initialize)
+      call check_curve_tracking_robustness(solver, initialize)
    end subroutine run_conformance
+
+   subroutine check_curve_tracking_robustness(solver, initialize)
+      !! A rescaled homotopy has the same solution, and an undefined `rho` is not ignored
+      !! when its Jacobian is supplied.
+      class(hompack_solver_base), intent(inout) :: solver
+      procedure(initialize_i) :: initialize
+
+      type(xf_callbacks) :: callbacks
+      type(hompack_result) :: result
+      type(hompack_status) :: status
+      character(len=:), allocatable :: name
+      integer :: k
+
+      name = solver%type_name()
+
+      do k = 1, 2
+         callbacks = xf_callbacks()
+         callbacks%rho => scaled_rho
+         if (k == 2) callbacks%rhojac => scaled_rhojac
+         call initialize(solver, HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1, &
+                         status=status)
+         result = solver%solve([zero], a=[zero])
+         call assert_status(result%status, HOMPACK_SUCCESS, name//".solve", &
+                            "Scaled homotopy")
+         call assert_vector_close(result%x, [one], 1.0e-6_dp, 1.0e-6_dp, "Scaled solution")
+      end do
+
+      callbacks = xf_callbacks()
+      callbacks%rho => nan_rho
+      callbacks%rhojac => nan_rhojac
+      call initialize(solver, HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1, &
+                      status=status)
+      result = solver%solve([zero], a=[zero])
+      call assert_true(result%status%code /= HOMPACK_SUCCESS, "Undefined rho is detected")
+   end subroutine check_curve_tracking_robustness
 
    subroutine check_lifecycle(solver, initialize)
       !! `solve` and `restart` need an initialized solver, and `restart` an unfinished solve.
