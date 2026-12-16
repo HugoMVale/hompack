@@ -106,6 +106,8 @@ Notes:
 * The thread test of wave 7 found a race: gfortran stores the length of `character(len=:),
   allocatable` function results in static memory. About 1 % of the messages about invalid
   patterns were wrong. No function has such a result any more.
+* Helgrind and DRD found another race, in the I/O library of gfortran, reached by the internal
+  `write` in those same messages. The library does no Fortran I/O any more.
 
 ## Reference data
 

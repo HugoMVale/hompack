@@ -292,11 +292,30 @@ contains
    end subroutine transpose_pattern
 
    pure function to_string(i) result(string)
-   !! Convert an integer to a string.
+   !! Convert an integer to a string. An internal `write` is not used, because the I/O library of
+   !! gfortran is not free of data races between threads.
       integer, intent(in) :: i
       character(len=12) :: string
 
-      write (string, "(i0)") i
+      character(len=12) :: digits
+      integer :: first, rest
+
+      ! The remainders are taken from a negative number, so that '-huge(i) - 1' is also valid
+      digits = ""
+      first = len(digits) + 1
+      rest = i
+      if (i > 0) rest = -i
+      do
+         first = first - 1
+         digits(first:first) = achar(iachar("0") - mod(rest, 10))
+         rest = rest/10
+         if (rest == 0) exit
+      end do
+      if (i < 0) then
+         first = first - 1
+         digits(first:first) = "-"
+      end if
+      string = digits(first:)
 
    end function to_string
 

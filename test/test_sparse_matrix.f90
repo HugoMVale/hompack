@@ -135,7 +135,30 @@ contains
       call check_error(row_ptr - 1, [2, 1, -1, 0, 2], "out of range in row 2", base=0)
       call check_error(row_ptr - 1, [2, 4, 3, 0, 2], "out of range in row 0", base=0)
       call check_error(row_ptr - 1, [2, 1, 3, 0, 3], "repeated column in row 2", base=0)
+
+      ! Row numbers with several digits
+      call check_wide_row(9)
+      call check_wide_row(10)
+      call check_wide_row(1203)
+      call check_wide_row(100000)
    end subroutine test_invalid_patterns
+
+   subroutine check_wide_row(row)
+      !! Check the message about an invalid column in a given row of a diagonal matrix.
+      integer, intent(in) :: row
+
+      character(len=:), allocatable :: message
+      character(len=12) :: number
+      integer :: columns(row), i
+
+      columns = [(i, i=1, row)]
+      columns(row) = row + 1
+      write (number, "(i0)") row
+      call check_csr_pattern(row, row, [(i, i=1, row + 1)], columns, message)
+      call assert_true(allocated(message), "invalid column in row "//number)
+      call assert_true(message == "`col_ind` is out of range in row "//trim(number), &
+                       "message: "//message)
+   end subroutine check_wide_row
 
    subroutine check_error(bad_row_ptr, bad_col_ind, expected, base)
       integer, intent(in), contiguous :: bad_row_ptr(:)
