@@ -42,6 +42,9 @@ module hompack_qf
          !! Factorization of the approximate augmented Jacobian. Its first `n` rows
          !! approximate the Jacobian of the homotopy map, and its last row is a tangent
          !! vector.
+      real(dp) :: row_scale = one
+         !! Factor applied to the last row of the augmented Jacobian, so that it is not
+         !! dominated by or negligible against the Jacobian of the homotopy map.
       real(dp), allocatable :: jac(:, :)
          !! Workspace for the Jacobian of the homotopy map. `Shape: (n, n+1)`.
       real(dp), allocatable :: augmented(:, :)
@@ -242,7 +245,7 @@ contains
 
       state%z_prev = state%y
       state%f_prev(1:state%n) = state%rho
-      state%f_prev(state%n + 1) = dot_product(state%yp, state%y)
+      state%f_prev(state%n + 1) = state%row_scale*dot_product(state%yp, state%y)
 
    end subroutine anchor_at_current_point
 
@@ -261,7 +264,7 @@ contains
       associate (n => state%n)
          call homotopy_map(callbacks, state%problem_type, n, state%a, z(1), z(2:n + 1), &
                            f(1:n), state%nfev, state%status)
-         f(n + 1) = dot_product(state%yp, z)
+         f(n + 1) = state%row_scale*dot_product(state%yp, z)
       end associate
 
    end subroutine augmented_map
@@ -313,8 +316,9 @@ contains
    end subroutine qf_state_correct
 
    subroutine factorize_augmented(state, callbacks, z, last_row, rho)
-   !! Evaluate the Jacobian of the homotopy map at `z`, append `last_row` to it, and
-   !! factorize the result.
+   !! Evaluate the Jacobian of the homotopy map at `z`, append `last_row`, multiplied by
+   !! the size of the Jacobian, to it, and factorize the result. The scaling makes the rank
+   !! check independent of the scale of the homotopy map.
 
       class(qf_state), intent(inout) :: state
          !! State object. `status` is set.
@@ -327,6 +331,8 @@ contains
       real(dp), intent(out) :: rho(state%n)
          !! Homotopy map at `z`.
 
+      real(dp) :: s
+
       associate (n => state%n)
 
          call homotopy_jacobian(callbacks, state%problem_type, n, state%a, z(1), &
@@ -334,8 +340,12 @@ contains
                                 state%status, rho=rho)
          if (state%status /= HOMPACK_NONE) return
 
+         s = maxval(abs(state%jac))
+         if (s <= zero) s = one
+         state%row_scale = s
+
          state%augmented(1:n, :) = state%jac
-         state%augmented(n + 1, :) = last_row
+         state%augmented(n + 1, :) = s*last_row
          call state%qr%factorize(state%augmented, state%status)
 
       end associate
@@ -373,7 +383,7 @@ contains
       yp = yp/norm2(yp)
 
       ! Replace the last row, ypold, by yp
-      call state%qr%update(e, yp - ypold)
+      call state%qr%update(e, state%row_scale*(yp - ypold))
 
    end subroutine tangent
 
@@ -503,7 +513,7 @@ contains
 
          state%z_prev = z
          state%f_prev(1:state%n) = rho
-         state%f_prev(state%n + 1) = dot_product(state%yp, z)
+         state%f_prev(state%n + 1) = state%row_scale*dot_product(state%yp, z)
 
          call quasi_newton_step(state, state%f_prev, dz)
          if (state%status == HOMPACK_NONE) z = z + dz
