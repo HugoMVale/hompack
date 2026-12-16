@@ -27,7 +27,7 @@ module hompack_predictor_corrector
       real(dp) :: hmin = zero
          !! Minimum step size.
       real(dp) :: hmax = zero
-         !! Maximum step size.
+         !! Maximum step size. If nonpositive, the default value `max(1, 0.1*sqrt(n))` is used.
       real(dp) :: bmin = zero
          !! Minimum step-size reduction factor.
       real(dp) :: bmax = zero
@@ -301,12 +301,15 @@ contains
       class(step_bounds), intent(inout) :: sspar
          !! Step-size bounds.
       integer, intent(in) :: n
-         !! Problem dimension, on which the default `hmin` depends.
+         !! Problem dimension, on which the default `hmin` and `hmax` depend.
       real(dp), intent(in) :: bmax
          !! Default maximum step-size expansion factor, which depends on the method.
 
       if (sspar%hmin <= zero) sspar%hmin = (sqrt(real(n + 1, dp)) + 4.0_dp)*eps64
-      if (sspar%hmax <= zero) sspar%hmax = one
+      ! The arc length of similar curves grows with sqrt(n), and so must the step size, or the
+      ! number of steps would grow too. Much larger values can make the solver jump to
+      ! another curve
+      if (sspar%hmax <= zero) sspar%hmax = max(one, 0.1_dp*sqrt(real(n, dp)))
       if (sspar%bmin <= zero) sspar%bmin = 0.1_dp
       if (sspar%bmax <= zero) sspar%bmax = bmax
 

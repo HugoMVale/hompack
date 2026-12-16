@@ -16,6 +16,7 @@ program test_sparse_reference
    call test_fold_solution(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_NS, "mild")
    call test_fold_solution(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_NS, &
                            "folded")
+   call test_fold_larger_grid()
 
    write (*, "(a)") "All sparse reference tests passed."
 
@@ -139,6 +140,27 @@ contains
       call assert_real_close(norm2(result%x), x_norm, zero, 1e-8_dp, message//" fold norm")
       call check_run(result, reference, message//" fold")
    end subroutine test_fold_solution
+
+   subroutine test_fold_larger_grid()
+      !! Verify that the default maximum step size, which grows with the problem size, does
+      !! not make the solver jump to another curve, as larger values do for this problem.
+      integer, parameter :: n = 400
+      type(xf_callbacks) :: callbacks
+      type(nf_solver) :: solver
+      type(hompack_status) :: status
+      type(hompack_result) :: result
+      real(dp) :: x0(n)
+
+      callbacks%rho => fold_rho
+      callbacks%rhojac => fold_rhojac
+      x0 = zero
+      status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, dima=2)
+      result = solver%solve(x0, FOLD_A_MILD)
+      call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "larger grid status")
+      ! The solution approximates the one of the same differential equation
+      call assert_real_close(maxval(result%x), FOLD_MAX_MILD, zero, 0.01_dp, &
+                             "larger grid maximum")
+   end subroutine test_fold_larger_grid
 
    subroutine check_run(result, reference, message)
       !! Compare the arc length and the number of Jacobians with those of the original code.

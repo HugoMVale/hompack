@@ -11,8 +11,9 @@ which makes the solvers thread-safe.
 1. The symmetric skyline format (`MODE = 1`) is dropped. The only format is CSR.
 2. A sparse direct solver is written in wave 6, with no new dependency. Its benchmark decides
    whether it or GMRES is the default.
-3. The default `hmax` is scaled with the square root of the problem size, also for `nf` and
-   `qf`, in a separate commit after wave 1, because it changes their results.
+3. The default `hmax` grows with the problem size, also for `nf` and `qf`:
+   `max(1, 0.1*sqrt(n))` (done). Plain `sqrt(n)` is unsafe: it makes `nf` and `qf` jump to
+   another curve in the fold problem with `mu = 9`, `n = 25`.
 
 ## Findings about the legacy code
 

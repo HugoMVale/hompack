@@ -289,7 +289,7 @@ typedef struct hompack_nf_config {
     double dideal;
     /** Minimum step size; nonpositive: `(sqrt(n + 1) + 4)*epsilon`. */
     double hmin;
-    /** Maximum step size; nonpositive: 1. */
+    /** Maximum step size; nonpositive: `max(1, 0.1*sqrt(n))`. */
     double hmax;
     /** Minimum step-size reduction factor; nonpositive: 0.1. */
     double bmin;
@@ -686,7 +686,7 @@ typedef struct hompack_qf_config {
     double answer_atol;
     /** Minimum step size; nonpositive: `(sqrt(n + 1) + 4)*epsilon`. */
     double hmin;
-    /** Maximum step size; nonpositive: 1. */
+    /** Maximum step size; nonpositive: `max(1, 0.1*sqrt(n))`. */
     double hmax;
     /** Minimum step-size reduction factor; nonpositive: 0.1. */
     double bmin;

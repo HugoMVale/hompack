@@ -226,7 +226,11 @@ contains
                              zero, zero, "Default track_rtol is set at initialization")
       call assert_real_close(solver%config%sspar%hmax, one, zero, zero, &
                              "Default hmax is set at initialization")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 400)
+      call assert_real_close(solver%config%sspar%hmax, 2.0_dp, zero, 1.0e-14_dp, &
+                             "Default hmax grows with the problem size")
 
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       first = solver%solve([zero, zero])
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       second = solver%solve([zero, zero])
