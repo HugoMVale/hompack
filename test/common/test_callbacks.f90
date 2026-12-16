@@ -92,6 +92,83 @@ contains
       ierr = 0
    end subroutine cubic_nan_f
 
+   subroutine scaled_rho(n, dima, a, lambda, x, v, ierr, data)
+   !! Evaluate the homotopy `1e-20*(x - lambda)`, whose zero curve is `x = lambda`.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v = 1.0e-20_dp*(x - lambda)
+      ierr = 0
+   end subroutine scaled_rho
+
+   subroutine scaled_rhojac(n, dima, a, lambda, x, jac, ierr, data)
+   !! Evaluate the Jacobian of [[scaled_rho]].
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: k
+
+      jac = zero
+      jac(:, 1) = -1.0e-20_dp
+      do k = 1, n
+         jac(k, k + 1) = 1.0e-20_dp
+      end do
+      ierr = 0
+   end subroutine scaled_rhojac
+
+   subroutine nan_rho(n, dima, a, lambda, x, v, ierr, data)
+   !! Evaluate the homotopy `x - lambda`, which is undefined (NaN) for `lambda > 0.3`.
+      use ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      if (lambda > 0.3_dp) then
+         v = ieee_value(one, ieee_quiet_nan)
+      else
+         v = x - lambda
+      end if
+      ierr = 0
+   end subroutine nan_rho
+
+   subroutine nan_rhojac(n, dima, a, lambda, x, jac, ierr, data)
+   !! Evaluate the Jacobian of `x - lambda`, which is finite everywhere.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer :: k
+
+      jac = zero
+      jac(:, 1) = -one
+      do k = 1, n
+         jac(k, k + 1) = one
+      end do
+      ierr = 0
+   end subroutine nan_rhojac
+
    subroutine failing_f(n, x, v, ierr, data)
    !! Evaluate a linear function and fail at call number `fail_f_at`.
       integer, intent(in) :: n
