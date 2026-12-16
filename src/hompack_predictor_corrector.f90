@@ -8,7 +8,7 @@ module hompack_predictor_corrector
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_problem, only: xf_callbacks
+   use hompack_problem, only: problem_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
@@ -81,17 +81,17 @@ module hompack_predictor_corrector
       subroutine take_step_i(self, callbacks, config)
       !! Take one step along the zero curve, with the tolerances and step-size parameters
       !! of `config`, which must be the configuration of the method.
-         import :: pc_state, xf_callbacks, pc_config
+         import :: pc_state, problem_callbacks, pc_config
          class(pc_state), intent(inout) :: self
-         type(xf_callbacks), intent(in) :: callbacks
+         type(problem_callbacks), intent(in) :: callbacks
          class(pc_config), intent(in) :: config
       end subroutine take_step_i
 
       subroutine correct_i(self, callbacks, z, dz)
       !! Compute the step `dz` that brings the point `z` closer to the zero curve.
-         import :: dp, pc_state, xf_callbacks
+         import :: dp, pc_state, problem_callbacks
          class(pc_state), intent(inout) :: self
-         type(xf_callbacks), intent(in) :: callbacks
+         type(problem_callbacks), intent(in) :: callbacks
          real(dp), intent(in), contiguous :: z(:)
          real(dp), intent(out), contiguous :: dz(:)
       end subroutine correct_i
@@ -224,7 +224,7 @@ contains
 
       class(pc_state), intent(inout) :: self
          !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
 
    end subroutine pc_state_begin_end_game
@@ -385,7 +385,7 @@ contains
          !! State of the solver, set to the start conditions by `pc_state%reset`. On a
          !! restart (after `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`), the state left
          !! by the previous call. `state%limit` is the number of steps allowed in this call.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       class(pc_config), intent(in) :: config
          !! Configuration of the solver, with defaults already substituted.
@@ -486,7 +486,7 @@ contains
 
       class(pc_state), intent(inout) :: state
          !! State of the solver.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       real(dp), intent(in) :: relerr
          !! Relative convergence tolerance.

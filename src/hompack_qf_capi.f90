@@ -8,7 +8,8 @@ module hompack_qf_capi
                            message_handle, store_init_status
    use hompack_problem, only: HOMPACK_PROBLEM_CURVE_TRACK, xf_callbacks
    use hompack_status_codes, only: HOMPACK_INPUT_ERROR, HOMPACK_SUCCESS, hompack_status
-   use hompack_qf, only: qf_config, qf_solver
+   use hompack_augmented, only: qf_config
+   use hompack_qf, only: qf_solver
    implicit none
    private
 

@@ -34,11 +34,11 @@ which makes the solvers thread-safe.
 hompack_sparse_matrix     CSR pattern: validate, sort, add diagonal, colour columns
 hompack_gmres, _ilu       pure kernels, no module state
 hompack_linearization     abstract: evaluate(y) / tangent / newton_step
-  |- dense                the present QR code
+  |- dense                QR with column pivoting (`nf`, `df`)
   `- sparse               bordered system [J; e_k], GMRES or direct
 hompack_normal_flow       shared core -> nf_solver, ns_solver
 hompack_ode_tracker       shared core -> df_solver, ds_solver
-hompack_augmented         shared core -> qf_solver (Broyden), qs_solver (Newton)
+hompack_augmented         shared core -> qf_solver (Broyden, own QR), qs_solver (Newton)
 ```
 
 * The sparsity pattern is given once, to `initialize`; callbacks only fill in values:
@@ -46,7 +46,7 @@ hompack_augmented         shared core -> qf_solver (Broyden), qs_solver (Newton)
   `rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)`.
 * `drho_dlambda` is a separate dense vector, without the sign change of the legacy code.
 * The user does not need to store the diagonal, nor to sort the columns.
-* `xf_callbacks` and the new `xs_callbacks` extend a base type with `f`, `rho`, `rhoa`,
+* `xf_callbacks` and the new `xs_callbacks` extend `problem_callbacks`, which holds `f`, `rho`, `rhoa`,
   `monitor` and `data`.
 * The Jacobian callbacks stay optional: finite differences use a colouring of the columns.
 
@@ -57,7 +57,7 @@ Each wave ends with all tests passing, and can be merged on its own.
 | # | Content | Done when | Status |
 |---|---|---|---|
 | 0 | Test problems and reference data from the original code | Data and problems are in `test/common` | done |
-| 1 | Dense refactoring: linearization type, three shared cores, split callbacks | Dense results and evaluation counts are unchanged | |
+| 1 | Dense refactoring: linearization type, three shared cores, split callbacks | Dense results and evaluation counts are unchanged | done |
 | 2 | Sparse kernels: CSR, ILU(0), GMRES, colouring | Unit tests pass against dense LAPACK, including the `ILUFDS` case | |
 | 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | |
 | 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | |

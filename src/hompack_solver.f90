@@ -10,7 +10,7 @@ module hompack_solver
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one
-   use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_NONE, &
+   use hompack_problem, only: problem_callbacks, HOMPACK_PROBLEM_NONE, &
                               HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
                               HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
@@ -110,7 +110,7 @@ module hompack_solver
          !! Whether the last initialization succeeded.
       integer :: last_code = HOMPACK_NONE
          !! Status code of the last solve or restart.
-      type(xf_callbacks) :: callbacks
+      type(problem_callbacks) :: callbacks
          !! User-supplied callbacks.
    contains
       procedure, non_overridable :: solve => hompack_solver_base_solve
@@ -256,7 +256,7 @@ contains
 
       class(curve_state), intent(inout) :: self
          !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
       logical, intent(out) :: stop_requested
          !! Whether the `monitor` asked to stop.
@@ -340,7 +340,7 @@ contains
          !! Solver object.
       integer, intent(in) :: problem_type
          !! Problem type.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
       integer, intent(in) :: n
          !! Problem dimension.

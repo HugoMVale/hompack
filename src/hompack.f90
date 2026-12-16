@@ -34,9 +34,12 @@ module hompack
                                    HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
    use hompack_solver, only: hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds
-   use hompack_nf, only: nf_solver, nf_config, nf_step_bounds
-   use hompack_df, only: df_solver, df_config
-   use hompack_qf, only: qf_solver, qf_config
+   use hompack_normal_flow, only: nf_config, nf_step_bounds
+   use hompack_ode_tracker, only: df_config
+   use hompack_augmented, only: qf_config
+   use hompack_nf, only: nf_solver
+   use hompack_df, only: df_solver
+   use hompack_qf, only: qf_solver
    implicit none
    private
 

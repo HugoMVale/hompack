@@ -5,7 +5,7 @@ module hompack_problem
    implicit none
    private
 
-   public :: xf_callbacks
+   public :: problem_callbacks, xf_callbacks
    public :: f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t
 
    ! Problem-type "enum"
@@ -141,21 +141,27 @@ module hompack_problem
       end subroutine monitor_t
    end interface
 
-   type :: xf_callbacks
-   !! Container to hold user routines for f-suffix (dense Jacobian) methods.
+   type :: problem_callbacks
+   !! User routines common to all methods. The routines that evaluate the Jacobian depend on
+   !! how it is stored, and are added by the extensions of this type.
       procedure(f_t), nopass, pointer :: f => null()
          !! Vector function \(f(x)\).
-      procedure(fjac_t), nopass, pointer :: fjac => null()
-         !! Optional routine to compute the Jacobian of \(f(x)\).
       procedure(rho_t), nopass, pointer :: rho => null()
          !! Homotopy function \(\rho(a, \lambda, x)\).
-      procedure(rhojac_t), nopass, pointer :: rhojac => null()
-         !! Optional routine to compute the Jacobian of \(\rho(a, \lambda, x)\).
       procedure(rhoa_t), nopass, pointer :: rhoa => null()
          !! Optional routine to recompute \(a\) when the `df` solver restarts a curve.
       procedure(monitor_t), nopass, pointer :: monitor => null()
          !! Optional routine called after every step along the curve.
       type(c_ptr) :: data = c_null_ptr
+         !! User-defined data passed to all the routines.
+   end type
+
+   type, extends(problem_callbacks) :: xf_callbacks
+   !! Container to hold user routines for f-suffix (dense Jacobian) methods.
+      procedure(fjac_t), nopass, pointer :: fjac => null()
+         !! Optional routine to compute the Jacobian of \(f(x)\).
+      procedure(rhojac_t), nopass, pointer :: rhojac => null()
+         !! Optional routine to compute the Jacobian of \(\rho(a, \lambda, x)\).
    end type
 
 end module hompack_problem
