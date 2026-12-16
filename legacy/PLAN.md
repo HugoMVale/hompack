@@ -59,7 +59,7 @@ Each wave ends with all tests passing, and can be merged on its own.
 |---|---|---|---|
 | 0 | Test problems and reference data from the original code | Data and problems are in `test/common` | done |
 | 1 | Dense refactoring: linearization type, three shared cores, split callbacks | Dense results and evaluation counts are unchanged | done |
-| 2 | Sparse kernels: CSR, ILU(0), GMRES, colouring | Unit tests pass against dense LAPACK, including the `ILUFDS` case | |
+| 2 | Sparse kernels: CSR, ILU(0), GMRES, colouring | Unit tests pass against dense LAPACK, including the `ILUFDS` case | done |
 | 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | |
 | 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | |
 | 5 | C API (0-based indices, ABI version 3), examples, README, FORD | C tests and export check pass | |
@@ -69,6 +69,11 @@ Each wave ends with all tests passing, and can be merged on its own.
 Notes:
 
 * `hompack_core_legacy.f` also contains routines of the polynomial solver, so wave 7 trims it.
+* GMRES restarts at a dimension of 50, not 8. In the fold problem with `n = 22500`, the hardest
+  of four systems needs 1142 iterations instead of 6881 (7 s instead of 20 s). One system still
+  takes seconds, so the direct solver of wave 6 matters for large problems.
+* Storing the last row of the bordered matrix as a full row, to improve ILU(0), does not reduce
+  the iterations noticeably. So wave 3 can store it with two entries.
 * Wave 5 breaks the C ABI, so `hompack-python` needs a matching update.
 
 ## Reference data
