@@ -61,8 +61,8 @@ contains
 
    end subroutine hompack_ds_config_defaults
 
-   function hompack_ds_init_f(handle, problem_type, n, row_ptr, col_ind, f, fjacs, monitor, &
-                              data, config_ptr) result(code) bind(C)
+   function hompack_ds_init_f(handle, problem_type, n, row_ptr, col_ind, linear_solver, f, &
+                              fjacs, monitor, data, config_ptr) result(code) bind(C)
    !! Initialize or reinitialize a solver for a fixed-point or zero-finding problem.
    !! A failed call leaves the solver uninitialized.
 
@@ -77,6 +77,8 @@ contains
          !! values.
       type(c_ptr), value :: col_ind
          !! Pointer to the column of each nonzero, starting at 0, `row_ptr[n]` values.
+      integer(c_int), value :: linear_solver
+         !! `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
       type(c_funptr), value :: f
          !! C function of type `hompack_f_fn`.
       type(c_funptr), value :: fjacs
@@ -97,12 +99,12 @@ contains
       if (.not. prepare_f_init(handle, problem_type, f, fjacs, monitor, data, context, &
                                callbacks)) return
       code = finish_init(context, callbacks, int(problem_type), int(n), row_ptr, &
-                         col_ind, config_ptr)
+                         col_ind, int(linear_solver), config_ptr)
 
    end function hompack_ds_init_f
 
-   function hompack_ds_init_rho(handle, n, dima, row_ptr, col_ind, rho, rhojacs, rhoa, &
-                                monitor, data, config_ptr) result(code) bind(C)
+   function hompack_ds_init_rho(handle, n, dima, row_ptr, col_ind, linear_solver, rho, &
+                                rhojacs, rhoa, monitor, data, config_ptr) result(code) bind(C)
    !! Initialize or reinitialize a solver for tracking the zero curve of a homotopy
    !! map. A failed call leaves the solver uninitialized.
 
@@ -117,6 +119,8 @@ contains
          !! values.
       type(c_ptr), value :: col_ind
          !! Pointer to the column of each nonzero, starting at 0, `row_ptr[n]` values.
+      integer(c_int), value :: linear_solver
+         !! `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
       type(c_funptr), value :: rho
          !! C function of type `hompack_rho_fn`.
       type(c_funptr), value :: rhojacs
@@ -139,7 +143,7 @@ contains
       if (.not. prepare_rho_init(handle, rho, rhojacs, monitor, data, context, callbacks, &
                                  rhoa)) return
       code = finish_init(context, callbacks, HOMPACK_PROBLEM_CURVE_TRACK, int(n), row_ptr, &
-                         col_ind, config_ptr, dima=int(dima))
+                         col_ind, int(linear_solver), config_ptr, dima=int(dima))
 
    end function hompack_ds_init_rho
 
@@ -226,7 +230,7 @@ contains
    ! --------------------------------------------------------------------------------------
 
    integer(c_int) function finish_init(context, callbacks, problem_type, n, row_ptr_c, &
-                                       col_ind_c, config_ptr, dima) result(code)
+                                       col_ind_c, linear_solver, config_ptr, dima) result(code)
    !! Initialize the Fortran solver and store the resulting status.
 
       type(capi_context), intent(inout) :: context
@@ -241,6 +245,8 @@ contains
          !! Pointer to the position of the first nonzero of each row, starting at 0.
       type(c_ptr), intent(in) :: col_ind_c
          !! Pointer to the column of each nonzero, starting at 0.
+      integer, intent(in) :: linear_solver
+         !! Linear solver.
       type(c_ptr), intent(in) :: config_ptr
          !! Pointer to a `hompack_ds_config`, or null to use the defaults.
       integer, intent(in), optional :: dima
@@ -258,7 +264,7 @@ contains
       select type (solver => context%solver)
       type is (ds_solver)
          status = solver%initialize(problem_type, callbacks, n, row_ptr, col_ind, dima=dima, &
-                                    config=config)
+                                    config=config, linear_solver=linear_solver)
          code = store_init_status(context, problem_type, status)
       end select
 

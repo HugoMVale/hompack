@@ -10,7 +10,7 @@ module hompack_sparse_matrix
    implicit none
    private
 
-   public :: new_csr_matrix, check_csr_pattern, color_columns
+   public :: new_csr_matrix, check_csr_pattern, color_columns, transpose_pattern
 
    type, public :: csr_matrix
    !! Sparse matrix in CSR format, with the columns of each row in increasing order.

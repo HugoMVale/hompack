@@ -71,7 +71,7 @@ module hompack_status_codes
          "The point at lambda=1 could not be located accurately; the Jacobian may be &
          &nearly singular there."), &
       hompack_status_info(HOMPACK_LINEAR_FAILED, "ERROR", &
-         "The iterative solution of a linear system failed, at points that could not be &
+         "The solution of a linear system failed, at points that could not be &
          &avoided by reducing the step size; the Jacobian may be nearly singular."), &
       hompack_status_info(HOMPACK_STATUS_UNKNOWN, "ERROR", &
          "Unknown status.") &

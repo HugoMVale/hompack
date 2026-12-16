@@ -20,6 +20,7 @@ tests = [
 	'test_qf.f90',
 	'test_qr_factorization.f90',
 	'test_qs.f90',
+	'test_sparse_lu.f90',
 	'test_sparse_matrix.f90',
 	'test_sparse_reference.f90',
 ]

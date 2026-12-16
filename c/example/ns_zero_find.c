@@ -96,7 +96,8 @@ int main(void)
      * pattern, they only take a few evaluations of the function. */
     bratu_pattern(&problem);
     int status = hompack_ns_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, N, problem.row_ptr,
-                                   problem.col_ind, bratu_f, bratu_fjacs, NULL, &problem, NULL);
+                                   problem.col_ind, HOMPACK_LINEAR_DIRECT, bratu_f, bratu_fjacs,
+                                   NULL, &problem, NULL);
     if (status != HOMPACK_SUCCESS) {
         fprintf(stderr, "%s\n", hompack_ns_message(solver));
         hompack_ns_destroy(solver);

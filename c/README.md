@@ -62,7 +62,7 @@ const int row_ptr[] = {0, 2, 3};
 const int col_ind[] = {0, 1, 1};
 
 status = hompack_ns_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, row_ptr, col_ind,
-                           f, fjacs, monitor, user_data, NULL);
+                           HOMPACK_LINEAR_DIRECT, f, fjacs, monitor, user_data, NULL);
 ```
 
 - The format is compressed sparse row (CSR), with indices starting at 0: the nonzeros of row
@@ -77,6 +77,10 @@ status = hompack_ns_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, row_ptr, col_in
   `n` derivatives with respect to `lambda`.
 - Without these callbacks, the pattern is used to approximate the Jacobian with few evaluations
   of `f` or `rho`: usually about as many as there are nonzeros in the fullest rows, instead of `n`.
+- `HOMPACK_LINEAR_DIRECT` solves the linear systems with an LU factorization, and is the best
+  choice in general. `HOMPACK_LINEAR_ITERATIVE` uses the GMRES method instead. It is for large
+  problems whose factors take too much memory or time, such as those in three dimensions, but
+  it can fail, and may not detect a rank loss of the Jacobian.
 
 ## Callbacks
 

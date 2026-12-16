@@ -13,16 +13,24 @@ program test_ns
    use test_status_assertions
    implicit none
 
-   call test_conformance_suite()
-   call test_full_pattern()
-   call test_coupled()
-   call test_fold(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_NS, "mild")
-   call test_fold(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_NS, "folded")
-   call test_finite_differences()
-   call test_scaled_problem()
-   call test_invalid_pattern()
-   call test_failures()
-   call test_interleaved_solvers()
+   integer, parameter :: LINEAR_SOLVERS(2) = [HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE]
+   integer :: linear_solver
+      !! Linear solver used by the tests, all of which run with both.
+   integer :: i
+
+   do i = 1, size(LINEAR_SOLVERS)
+      linear_solver = LINEAR_SOLVERS(i)
+      call test_conformance_suite()
+      call test_full_pattern()
+      call test_coupled()
+      call test_fold(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_NS, "mild")
+      call test_fold(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_NS, "folded")
+      call test_finite_differences()
+      call test_scaled_problem()
+      call test_invalid_pattern()
+      call test_failures()
+      call test_interleaved_solvers()
+   end do
 
    write (*, "(a)") "All ns object-interface tests passed."
 
@@ -49,7 +57,8 @@ contains
       select type (solver)
       type is (ns_solver)
          status = solver%initialize(problem_type, to_sparse_callbacks(callbacks), n, row_ptr, &
-                                    col_ind, dima=dima)
+                                    col_ind, dima=dima, &
+                                    linear_solver=linear_solver)
       class default
          error stop "initialize_ns: unexpected solver type"
       end select
@@ -91,7 +100,8 @@ contains
       status = nf%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n)
       dense = nf%solve(x0)
       status = ns%initialize(HOMPACK_PROBLEM_ZERO_FIND, to_sparse_callbacks(callbacks), n, &
-                             row_ptr, col_ind)
+                             row_ptr, col_ind, &
+                             linear_solver=linear_solver)
       call check_same(ns%solve(x0), dense, "brown", 1e-9_dp)
 
       callbacks = xf_callbacks()
@@ -100,7 +110,8 @@ contains
       status = nf%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, n)
       dense = nf%solve(x0)
       status = ns%initialize(HOMPACK_PROBLEM_FIX_POINT, to_sparse_callbacks(callbacks), n, &
-                             row_ptr, col_ind)
+                             row_ptr, col_ind, &
+                             linear_solver=linear_solver)
       ! The path is sensitive: changing 'x0' by 1e-14 changes the arc length as much
       call check_same(ns%solve(x0), dense, "watson", 1e-3_dp)
 
@@ -110,7 +121,8 @@ contains
       status = nf%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, dima=n)
       dense = nf%solve(x0, x0)
       status = ns%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(callbacks), n, &
-                             row_ptr, col_ind, dima=n)
+                             row_ptr, col_ind, dima=n, &
+                             linear_solver=linear_solver)
       call check_same(ns%solve(x0, x0), dense, "blend", 1e-9_dp)
    end subroutine test_full_pattern
 
@@ -177,7 +189,8 @@ contains
       x0 = zero
       call fold_pattern(FOLD_N, row_ptr, col_ind)
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, FOLD_N, row_ptr, &
-                                 col_ind, dima=2, config=config)
+                                 col_ind, dima=2, config=config, &
+                                 linear_solver=linear_solver)
       result = solver%solve(x0, a)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, message//" fold status")
       call assert_real_close(maxval(result%x), x_max, zero, 1e-8_dp, message//" fold maximum")
@@ -200,11 +213,13 @@ contains
       callbacks%rho => fold_rho
       callbacks%rhojacs => fold_rhojacs
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=linear_solver)
       exact = solver%solve(x0, FOLD_A_MILD)
       callbacks%rhojacs => null()
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=linear_solver)
       result = solver%solve(x0, FOLD_A_MILD)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, "fd fold status")
       call assert_vector_close(result%x, exact%x, 1e-6_dp, 1e-6_dp, "fd fold solution")
@@ -236,12 +251,14 @@ contains
       callbacks%rho => fold_rho
       callbacks%rhojacs => fold_rhojacs
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=linear_solver)
       expected = solver%solve(x0, FOLD_A_MILD)
       callbacks%rho => scaled_fold_rho
       callbacks%rhojacs => scaled_fold_rhojacs
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, row_ptr, col_ind, &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=linear_solver)
       call check_same(solver%solve(x0, FOLD_A_MILD), expected, "scaled fold", 1e-9_dp)
    end subroutine test_scaled_problem
 
@@ -253,11 +270,17 @@ contains
       type(hompack_result) :: result
 
       callbacks%f => linear_zero_f
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "ns_solver.initialize", "out of range in row 2", &
                               "Invalid column")
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "ns_solver.initialize", "`row_ptr`", "Invalid size")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 2], &
+                                 linear_solver=0)
+      call assert_input_error(status, "ns_solver.initialize", "`linear_solver`", &
+                              "Invalid linear solver")
       result = solver%solve([zero, zero])
       call assert_input_error(result%status, "ns_solver.solve", "not been initialized", &
                               "Solve after invalid pattern")
@@ -274,7 +297,8 @@ contains
       dense%rho => rank_loss_rho
       dense%rhojac => rank_loss_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(dense), 1, &
-                                 [1, 2], [1], dima=1)
+                                 [1, 2], [1], dima=1, &
+                                 linear_solver=linear_solver)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_RANK_LOSS, "ns_solver.solve", "Rank loss")
 
@@ -282,17 +306,30 @@ contains
       dense%rho => newton_failure_rho
       dense%rhojac => newton_failure_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(dense), 1, &
-                                 [1, 2], [1], dima=1)
+                                 [1, 2], [1], dima=1, &
+                                 linear_solver=linear_solver)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_NEWTON_FAILED, "ns_solver.solve", &
                          "Newton failure")
+
+      ! Only the direct solver is sure to detect equations that become dependent
+      if (linear_solver == HOMPACK_LINEAR_DIRECT) then
+         callbacks%rho => dependent_rho
+         callbacks%rhojacs => dependent_rhojacs
+         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 3, 5], &
+                                    [1, 2, 1, 2], dima=1, linear_solver=linear_solver)
+         result = solver%solve([zero, zero], a=[zero])
+         call assert_status(result%status, HOMPACK_RANK_LOSS, "ns_solver.solve", &
+                            "Dependent equations")
+      end if
 
       ! The step size is reduced before giving up
       callbacks%rho => blend_rho
       callbacks%rhojacs => unsolvable_rhojacs
       unsolvable_calls = 0
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 2, 3], [1, 2], &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=HOMPACK_LINEAR_ITERATIVE)
       result = solver%solve([zero, zero], a=[zero, zero])
       call assert_status(result%status, HOMPACK_LINEAR_FAILED, "ns_solver.solve", &
                          "Linear solver failure")
@@ -319,7 +356,8 @@ contains
          do i = 1, 2
             call fold_pattern(n(i), row_ptr, col_ind)
             status = solver(i)%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n(i), &
-                                          row_ptr, col_ind, dima=2, config=config)
+                                          row_ptr, col_ind, dima=2, config=config, &
+                                          linear_solver=linear_solver)
             result(i) = solver(i)%solve(x0(:n(i)), FOLD_A_MILD)
          end do
          if (k == 1) expected = result

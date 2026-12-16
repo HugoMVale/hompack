@@ -7,14 +7,14 @@
 static void check_bad_pattern(solver_t *solver, int n, const int *row_ptr, const int *col_ind,
                               const char *text)
 {
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, n, row_ptr, col_ind, affine_f,
-                         NULL, NULL, NULL, NULL),
+    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, n, row_ptr, col_ind,
+                         linear_solver, affine_f, NULL, NULL, NULL, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), text) != NULL);
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_init_f`") != NULL);
 
-    CHECK_CODE(S(init_rho)(solver, n, 2, row_ptr, col_ind, curve_rho, NULL, RHOA_ARG NULL,
-                           NULL, NULL),
+    CHECK_CODE(S(init_rho)(solver, n, 2, row_ptr, col_ind, linear_solver, curve_rho, NULL,
+                           RHOA_ARG NULL, NULL, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), text) != NULL);
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_init_rho`") != NULL);
@@ -38,10 +38,16 @@ static void test_pattern_errors(solver_t *solver)
     check_bad_pattern(solver, 2, row_ptr, (const int[]){1, 1, 1}, "repeated column in row 0");
 
     /* The arrays are not read if `n` is invalid. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 0, NULL, NULL, affine_f, NULL,
-                         NULL, NULL, NULL),
+    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 0, NULL, NULL, linear_solver,
+                         affine_f, NULL, NULL, NULL, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "`n`") != NULL);
+
+    /* Unknown linear solver */
+    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, row_ptr, col_ind, 0, affine_f,
+                         NULL, NULL, NULL, NULL),
+               HOMPACK_INPUT_ERROR, solver);
+    CHECK(strstr(S(message)(solver), "`linear_solver`") != NULL);
 
     CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "not been initialized") != NULL);
@@ -54,8 +60,8 @@ static void test_empty_pattern(solver_t *solver)
     probe p = {.n = 1, .target = 0.25};
     double x[1] = {0.0};
 
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_FIX_POINT, 1, row_ptr, NULL, fixed_f, NULL,
-                         NULL, &p, NULL),
+    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_FIX_POINT, 1, row_ptr, NULL, linear_solver,
+                         fixed_f, NULL, NULL, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_SUCCESS, solver);
     CHECK(fabs(x[0] - p.target) < 1.0e-8);
@@ -175,12 +181,14 @@ static void test_tridiagonal(solver_t *solver)
         memcpy(row_ptr_arg, row_ptr, sizeof row_ptr);
         memcpy(col_ind_arg, col_ind, sizeof col_ind);
         if (curve) {
-            CHECK_CODE(S(init_rho)(solver, BAND_N, BAND_N, row_ptr_arg, col_ind_arg, band_rho,
-                                   analytic ? band_rhojacs : NULL, RHOA_ARG NULL, &b, NULL),
+            CHECK_CODE(S(init_rho)(solver, BAND_N, BAND_N, row_ptr_arg, col_ind_arg,
+                                   linear_solver, band_rho, analytic ? band_rhojacs : NULL,
+                                   RHOA_ARG NULL, &b, NULL),
                        HOMPACK_SUCCESS, solver);
         } else {
             CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, BAND_N, row_ptr_arg,
-                                 col_ind_arg, band_f, analytic ? band_fjacs : NULL, NULL, &b,
+                                 col_ind_arg, linear_solver, band_f,
+                                 analytic ? band_fjacs : NULL, NULL, &b,
                                  NULL),
                        HOMPACK_SUCCESS, solver);
         }

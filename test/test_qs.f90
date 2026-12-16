@@ -13,14 +13,22 @@ program test_qs
    use test_status_assertions
    implicit none
 
-   call test_conformance_suite()
-   call test_coupled()
-   call test_fold(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_QS%njev, "mild")
-   call test_fold(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_QS%njev, &
-                  "folded")
-   call test_relative_tolerance()
-   call test_failures()
-   call test_invalid_pattern()
+   integer, parameter :: LINEAR_SOLVERS(2) = [HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE]
+   integer :: linear_solver
+      !! Linear solver used by the tests, all of which run with both.
+   integer :: i
+
+   do i = 1, size(LINEAR_SOLVERS)
+      linear_solver = LINEAR_SOLVERS(i)
+      call test_conformance_suite()
+      call test_coupled()
+      call test_fold(FOLD_A_MILD, FOLD_MAX_MILD, FOLD_NORM_MILD, FOLD_MILD_QS%njev, "mild")
+      call test_fold(FOLD_A_FOLDED, FOLD_MAX_FOLDED, FOLD_NORM_FOLDED, FOLD_FOLDED_QS%njev, &
+                     "folded")
+      call test_relative_tolerance()
+      call test_failures()
+      call test_invalid_pattern()
+   end do
 
    write (*, "(a)") "All qs object-interface tests passed."
 
@@ -47,7 +55,8 @@ contains
       select type (solver)
       type is (qs_solver)
          status = solver%initialize(problem_type, to_sparse_callbacks(callbacks), n, row_ptr, &
-                                    col_ind, dima=dima)
+                                    col_ind, dima=dima, &
+                                    linear_solver=linear_solver)
       class default
          error stop "initialize_qs: unexpected solver type"
       end select
@@ -107,7 +116,8 @@ contains
       x0 = zero
       call fold_pattern(FOLD_N, row_ptr, col_ind)
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, FOLD_N, row_ptr, &
-                                 col_ind, dima=2, config=config)
+                                 col_ind, dima=2, config=config, &
+                                 linear_solver=linear_solver)
       result = solver%solve(x0, a)
       call assert_integer_equal(result%status%code, HOMPACK_SUCCESS, message//" fold status")
       call assert_real_close(maxval(result%x), x_max, zero, 1e-8_dp, message//" fold maximum")
@@ -148,15 +158,28 @@ contains
       dense%rho => rank_loss_rho
       dense%rhojac => rank_loss_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(dense), 1, &
-                                 [1, 2], [1], dima=1)
+                                 [1, 2], [1], dima=1, &
+                                 linear_solver=linear_solver)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_RANK_LOSS, "qs_solver.solve", "Rank loss")
+
+      ! Only the direct solver is sure to detect equations that become dependent
+      if (linear_solver == HOMPACK_LINEAR_DIRECT) then
+         callbacks%rho => dependent_rho
+         callbacks%rhojacs => dependent_rhojacs
+         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 3, 5], &
+                                    [1, 2, 1, 2], dima=1, linear_solver=linear_solver)
+         result = solver%solve([zero, zero], a=[zero])
+         call assert_status(result%status, HOMPACK_RANK_LOSS, "qs_solver.solve", &
+                            "Dependent equations")
+      end if
 
       callbacks%rho => blend_rho
       callbacks%rhojacs => unsolvable_rhojacs
       unsolvable_calls = 0
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 2, 3], [1, 2], &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=HOMPACK_LINEAR_ITERATIVE)
       result = solver%solve([zero, zero], a=[zero, zero])
       call assert_status(result%status, HOMPACK_LINEAR_FAILED, "qs_solver.solve", &
                          "Linear solver failure")
@@ -171,11 +194,17 @@ contains
       type(hompack_result) :: result
 
       callbacks%f => linear_zero_f
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "qs_solver.initialize", "out of range in row 2", &
                               "Invalid column")
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "qs_solver.initialize", "`row_ptr`", "Invalid size")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 2], &
+                                 linear_solver=0)
+      call assert_input_error(status, "qs_solver.initialize", "`linear_solver`", &
+                              "Invalid linear solver")
       result = solver%solve([zero, zero])
       call assert_input_error(result%status, "qs_solver.solve", "not been initialized", &
                               "Solve after invalid pattern")

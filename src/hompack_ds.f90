@@ -5,7 +5,7 @@ module hompack_ds
    use hompack_problem, only: xs_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_INPUT_ERROR
-   use hompack_sparse_linearization, only: new_sparse_linearization
+   use hompack_sparse_linearization, only: new_sparse_linearization, check_linear_solver
    use hompack_sparse_matrix, only: check_csr_pattern
    use hompack_solver, only: hompack_result, hompack_solver_base
    use hompack_ode_tracker, only: df_config, resolve_df_config, ode_tracker_state, &
@@ -29,7 +29,8 @@ module hompack_ds
 contains
 
    type(hompack_status) function ds_solver_initialize( &
-      self, problem_type, callbacks, n, row_ptr, col_ind, dima, config) result(status)
+      self, problem_type, callbacks, n, row_ptr, col_ind, dima, config, &
+      linear_solver) result(status)
    !! This function initializes a [[ds_solver]] object for a specified problem type,
    !! user-supplied callbacks, and configuration parameters.
 
@@ -57,10 +58,6 @@ contains
          !! together, so this usually costs much fewer than `n` additional evaluations of `f`
          !! (or `rho`) per Jacobian. Since this solver has no Newton correction, the accuracy of
          !! the solution is then limited by that of the approximation.
-         !!
-         !! Rank loss of the Jacobian may not be detected, because the linear systems are solved
-         !! iteratively, and may instead be reported as a lost curve or a failure of the linear
-         !! solver.
       integer, intent(in) :: n
          !! Problem dimension, i.e., the dimension of the independent variable \(x\).
       integer, intent(in), contiguous :: row_ptr(:)
@@ -76,6 +73,13 @@ contains
          !! `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(df_config), intent(in), optional :: config
          !! Configuration parameters. If not provided, default values are used.
+      integer, intent(in), optional :: linear_solver
+         !! Method that solves the linear systems:
+         !! * `HOMPACK_LINEAR_DIRECT` (default): a sparse LU factorization.
+         !! * `HOMPACK_LINEAR_ITERATIVE`: the GMRES method with an ILU(0) preconditioner. It is
+         !!   only meant for systems whose factors do not fit in memory. It may not detect a
+         !!   rank loss of the Jacobian, and instead report a lost curve, a Newton failure, or a
+         !!   failure of the linear solver.
 
       integer :: stat
       type(df_config) :: config_
@@ -91,6 +95,15 @@ contains
          return
       end if
 
+      if (present(linear_solver)) then
+         if (.not. check_linear_solver(linear_solver)) then
+            status%code = HOMPACK_INPUT_ERROR
+            status%text = "`linear_solver` must be `HOMPACK_LINEAR_DIRECT` or &
+                          &`HOMPACK_LINEAR_ITERATIVE`."
+            return
+         end if
+      end if
+
       if (present(config)) config_ = config
       call resolve_df_config(config_, problem_type, callbacks%problem_callbacks, status)
       if (status%code /= HOMPACK_NONE) return
@@ -98,7 +111,7 @@ contains
       ! Allocate the state in place, to avoid a second, unchecked allocation. Its other
       ! fields are set at the start of each solve.
       call new_sparse_linearization(self%state%linearization, callbacks, n, row_ptr, &
-                                    col_ind, stat)
+                                    col_ind, stat, linear_solver)
       if (stat == 0) call self%state%alloc(n, self%dima, stat=stat)
       call self%end_initialize(stat, status)
       if (status%code == HOMPACK_SUCCESS) self%config = config_

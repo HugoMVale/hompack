@@ -62,8 +62,22 @@ enum hompack_status_code {
     HOMPACK_NONFINITE = 12,
     /** The point at `lambda = 1` could not be located accurately. */
     HOMPACK_INACCURATE = 13,
-    /** The iterative solution of a sparse linear system failed. */
+    /** The solution of a sparse linear system failed. */
     HOMPACK_LINEAR_FAILED = 14
+};
+
+/**
+ * @brief Methods that solve the linear systems, for the solvers for sparse Jacobians.
+ */
+enum hompack_linear_solver {
+    /** LU factorization, with an ordering that reduces its fill-in. It is the recommended one:
+     *  it is accurate, and detects when the Jacobian loses rank. However, the factors can need
+     *  much more memory than the Jacobian, above all for problems in three dimensions. */
+    HOMPACK_LINEAR_DIRECT = 1,
+    /** GMRES method, preconditioned with an incomplete factorization, ILU(0). It needs little
+     *  memory, but can take many iterations or fail (`HOMPACK_LINEAR_FAILED`). It may not
+     *  detect a rank loss, and instead report a lost curve or a Newton failure. */
+    HOMPACK_LINEAR_ITERATIVE = 2
 };
 
 /*
@@ -914,9 +928,8 @@ HOMPACK_EXTERN const char* hompack_qf_message(
  * that are not always zero; the diagonal has no special role. The Jacobian callbacks only fill
  * in the values.
  *
- * Linear systems are solved iteratively, so a rank loss of the Jacobian may not be detected, and
- * may instead be reported as a lost curve, a Newton failure, or a failure of the linear solver
- * (`HOMPACK_LINEAR_FAILED`).
+ * The method that solves the linear systems is also chosen at initialization, see
+ * hompack_linear_solver.
  *
  * Otherwise, this solver is used like the `nf` solver.
  */
@@ -970,17 +983,18 @@ HOMPACK_EXTERN void hompack_ns_config_defaults(
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver       `<=>` Opaque solver handle.
- * @param problem_type `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
- * @param n            `==>` Problem dimension, at least 1.
- * @param row_ptr      `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                           `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind      `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param f            `==>` Function callback.
- * @param fjacs        `==>` Optional Jacobian callback, or `NULL`.
- * @param monitor      `==>` Optional progress monitor, or `NULL`.
- * @param data         `==>` User data forwarded unchanged to every callback.
- * @param config       `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param problem_type  `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param f             `==>` Function callback.
+ * @param fjacs         `==>` Optional Jacobian callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -990,6 +1004,7 @@ HOMPACK_EXTERN int hompack_ns_init_f(
     int n,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_f_fn f,
     hompack_fjacs_fn fjacs,
     hompack_monitor_fn monitor,
@@ -1007,17 +1022,18 @@ HOMPACK_EXTERN int hompack_ns_init_f(
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver  `<=>` Opaque solver handle.
- * @param n       `==>` Problem dimension, at least 1.
- * @param dima    `==>` Dimension of the parameter vector `a`, at least 1.
- * @param row_ptr `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                      `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param rho     `==>` Homotopy callback.
- * @param rhojacs `==>` Optional homotopy Jacobian callback, or `NULL`.
- * @param monitor `==>` Optional progress monitor, or `NULL`.
- * @param data    `==>` User data forwarded unchanged to every callback.
- * @param config  `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param dima          `==>` Dimension of the parameter vector `a`, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param rho           `==>` Homotopy callback.
+ * @param rhojacs       `==>` Optional homotopy Jacobian callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -1027,6 +1043,7 @@ HOMPACK_EXTERN int hompack_ns_init_rho(
     int dima,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_rho_fn rho,
     hompack_rhojacs_fn rhojacs,
     hompack_monitor_fn monitor,
@@ -1156,17 +1173,18 @@ HOMPACK_EXTERN void hompack_ds_config_defaults(
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver       `<=>` Opaque solver handle.
- * @param problem_type `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
- * @param n            `==>` Problem dimension, at least 1.
- * @param row_ptr      `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                           `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind      `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param f            `==>` Function callback.
- * @param fjacs        `==>` Optional Jacobian callback, or `NULL`.
- * @param monitor      `==>` Optional progress monitor, or `NULL`.
- * @param data         `==>` User data forwarded unchanged to every callback.
- * @param config       `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param problem_type  `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param f             `==>` Function callback.
+ * @param fjacs         `==>` Optional Jacobian callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -1176,6 +1194,7 @@ HOMPACK_EXTERN int hompack_ds_init_f(
     int n,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_f_fn f,
     hompack_fjacs_fn fjacs,
     hompack_monitor_fn monitor,
@@ -1187,26 +1206,28 @@ HOMPACK_EXTERN int hompack_ds_init_f(
  *
  * `rho` is required. `rhojacs` is optional: if null, the Jacobian is approximated by forward
  * finite differences (a few extra evaluations of `rho` per Jacobian, depending on the
- * pattern). `rhoa` and `monitor` are optional. Without `rhoa`, the parameter vector stays fixed; providing it is
- * recommended if such a function can be written (see hompack_rhoa_fn). The library works on
- * its own copy of `a`, so the array passed to hompack_ds_solve() is not modified.
+ * pattern). `rhoa` and `monitor` are optional. Without `rhoa`, the parameter vector stays
+ * fixed; providing it is recommended if such a function can be written (see
+ * hompack_rhoa_fn). The library works on its own copy of `a`, so the array passed to
+ * hompack_ds_solve() is not modified.
  *
  * The pattern is copied, so the arrays can be released after the call. The callbacks and
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver  `<=>` Opaque solver handle.
- * @param n       `==>` Problem dimension, at least 1.
- * @param dima    `==>` Dimension of the parameter vector `a`, at least 1.
- * @param row_ptr `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                      `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param rho     `==>` Homotopy callback.
- * @param rhojacs `==>` Optional homotopy Jacobian callback, or `NULL`.
- * @param rhoa    `==>` Optional parameter callback, or `NULL`.
- * @param monitor `==>` Optional progress monitor, or `NULL`.
- * @param data    `==>` User data forwarded unchanged to every callback.
- * @param config  `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param dima          `==>` Dimension of the parameter vector `a`, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param rho           `==>` Homotopy callback.
+ * @param rhojacs       `==>` Optional homotopy Jacobian callback, or `NULL`.
+ * @param rhoa          `==>` Optional parameter callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -1216,6 +1237,7 @@ HOMPACK_EXTERN int hompack_ds_init_rho(
     int dima,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_rho_fn rho,
     hompack_rhojacs_fn rhojacs,
     hompack_rhoa_fn rhoa,
@@ -1346,17 +1368,18 @@ HOMPACK_EXTERN void hompack_qs_config_defaults(
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver       `<=>` Opaque solver handle.
- * @param problem_type `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
- * @param n            `==>` Problem dimension, at least 1.
- * @param row_ptr      `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                           `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind      `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param f            `==>` Function callback.
- * @param fjacs        `==>` Optional Jacobian callback, or `NULL`.
- * @param monitor      `==>` Optional progress monitor, or `NULL`.
- * @param data         `==>` User data forwarded unchanged to every callback.
- * @param config       `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param problem_type  `==>` `HOMPACK_PROBLEM_FIX_POINT` or `HOMPACK_PROBLEM_ZERO_FIND`.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param f             `==>` Function callback.
+ * @param fjacs         `==>` Optional Jacobian callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -1366,6 +1389,7 @@ HOMPACK_EXTERN int hompack_qs_init_f(
     int n,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_f_fn f,
     hompack_fjacs_fn fjacs,
     hompack_monitor_fn monitor,
@@ -1383,17 +1407,18 @@ HOMPACK_EXTERN int hompack_qs_init_f(
  * `data` must stay valid until the solver is destroyed or reinitialized.
  * A failed call leaves the solver uninitialized.
  *
- * @param solver  `<=>` Opaque solver handle.
- * @param n       `==>` Problem dimension, at least 1.
- * @param dima    `==>` Dimension of the parameter vector `a`, at least 1.
- * @param row_ptr `==>` Position of the first nonzero of each row, `n + 1` values, with
- *                      `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
- * @param col_ind `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
- * @param rho     `==>` Homotopy callback.
- * @param rhojacs `==>` Optional homotopy Jacobian callback, or `NULL`.
- * @param monitor `==>` Optional progress monitor, or `NULL`.
- * @param data    `==>` User data forwarded unchanged to every callback.
- * @param config  `==>` Optional configuration, or `NULL` for the defaults.
+ * @param solver        `<=>` Opaque solver handle.
+ * @param n             `==>` Problem dimension, at least 1.
+ * @param dima          `==>` Dimension of the parameter vector `a`, at least 1.
+ * @param row_ptr       `==>` Position of the first nonzero of each row, `n + 1` values, with
+ *                            `row_ptr[0] = 0` and `row_ptr[n]` equal to the number of nonzeros.
+ * @param col_ind       `==>` Column of each nonzero, `row_ptr[n]` values from 0 to `n - 1`.
+ * @param linear_solver `==>` `HOMPACK_LINEAR_DIRECT` or `HOMPACK_LINEAR_ITERATIVE`.
+ * @param rho           `==>` Homotopy callback.
+ * @param rhojacs       `==>` Optional homotopy Jacobian callback, or `NULL`.
+ * @param monitor       `==>` Optional progress monitor, or `NULL`.
+ * @param data          `==>` User data forwarded unchanged to every callback.
+ * @param config        `==>` Optional configuration, or `NULL` for the defaults.
  *
  * @return One of the `hompack_status_code` values.
  */
@@ -1403,6 +1428,7 @@ HOMPACK_EXTERN int hompack_qs_init_rho(
     int dima,
     const int* row_ptr,
     const int* col_ind,
+    int linear_solver,
     hompack_rho_fn rho,
     hompack_rhojacs_fn rhojacs,
     hompack_monitor_fn monitor,

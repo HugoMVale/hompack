@@ -133,6 +133,8 @@ hompack_source = files(
   'src/hompack_problem.f90',
   'src/hompack_homotopy.f90',
   'src/hompack_sparse_matrix.f90',
+  'src/hompack_ordering.f90',
+  'src/hompack_sparse_lu.f90',
   'src/hompack_ilu.f90',
   'src/hompack_gmres.f90',
   'src/hompack_linearization.f90',

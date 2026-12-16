@@ -42,6 +42,7 @@ module hompack
    use hompack_normal_flow, only: nf_config, nf_step_bounds
    use hompack_ode_tracker, only: df_config
    use hompack_augmented, only: qf_config
+   use hompack_sparse_linearization, only: HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE
    use hompack_nf, only: nf_solver
    use hompack_df, only: df_solver
    use hompack_qf, only: qf_solver
@@ -73,5 +74,6 @@ module hompack
    public :: df_solver, df_config
    public :: qf_solver, qf_config, step_bounds
    public :: ns_solver, ds_solver, qs_solver
+   public :: HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE
 
 end module hompack

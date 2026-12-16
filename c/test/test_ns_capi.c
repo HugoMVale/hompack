@@ -49,8 +49,12 @@ int main(void)
 {
     hompack_ns_solver *solver;
 
-    run_common_tests();
-    run_sparse_tests();
+    for (linear_solver = HOMPACK_LINEAR_DIRECT; linear_solver <= HOMPACK_LINEAR_ITERATIVE;
+         linear_solver++) {
+        run_common_tests();
+        run_sparse_tests();
+    }
+    linear_solver = HOMPACK_LINEAR_DIRECT;
 
     solver = hompack_ns_create();
     CHECK(solver != NULL);

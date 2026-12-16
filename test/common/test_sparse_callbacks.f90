@@ -11,6 +11,7 @@ module test_sparse_callbacks
 
    public :: to_sparse_callbacks, full_pattern
    public :: coupled_fjacs, fold_rhojacs, unsolvable_rhojacs
+   public :: dependent_rho, dependent_rhojacs
    public :: scaled_fold_rho, scaled_fold_rhojacs
 
    ! Dense callbacks called by the adapters
@@ -150,6 +151,45 @@ contains
       values = FOLD_SCALE*values
       drho_dlambda = FOLD_SCALE*drho_dlambda
    end subroutine scaled_fold_rhojacs
+
+   subroutine dependent_rho(n, dima, a, lambda, x, v, ierr, data)
+      !! Homotopy map whose zero curve is `x = (lambda, 0)`.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v(1) = x(1) - lambda
+      v(2) = x(2)
+      ierr = 0
+   end subroutine dependent_rho
+
+   subroutine dependent_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
+      !! For a full pattern: the Jacobian of `dependent_rho` at the start, and afterwards one
+      !! with two equal rows, whose kernel contains the tangent to the curve.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      integer, intent(in) :: nnz
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: values(nnz)
+      real(dp), intent(out) :: drho_dlambda(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      values = [1.0_dp, 0.0_dp, 0.0_dp, 1.0_dp]
+      drho_dlambda = [-1.0_dp, 0.0_dp]
+      if (lambda > 0.05_dp) then
+         values(3:4) = values(1:2)
+         drho_dlambda(2) = drho_dlambda(1)
+      end if
+      ierr = 0
+   end subroutine dependent_rhojacs
 
    subroutine unsolvable_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
       !! For a diagonal pattern: a regular Jacobian at the initial point, and afterwards one

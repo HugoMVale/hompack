@@ -203,6 +203,9 @@ static int affine_jac(int n, const double *x, double *jac, void *data)
 /* The sparse callbacks, `JAC(name)`, take the nonzeros from the result of the dense ones. */
 #define JAC(name) name##_sparse
 
+/* Linear solver used by the tests, all of which run with both. */
+static int linear_solver = HOMPACK_LINEAR_DIRECT;
+
 /* Patterns of the test problems with 1 and 2 variables; the latter is that of `M`. */
 static const int ROW_PTR_1[] = {0, 1}, COL_IND_1[] = {0};
 static const int ROW_PTR_2[] = {0, 2, 3}, COL_IND_2[] = {1, 0, 1};
@@ -260,16 +263,16 @@ static int init_f(solver_t *solver, int problem_type, int n, hompack_f_fn f,
                   hompack_fjacs_fn fjacs, hompack_monitor_fn monitor, void *data,
                   const config_t *config)
 {
-    return S(init_f)(solver, problem_type, n, row_ptr_of(n), col_ind_of(n), f, fjacs, monitor,
-                     data, config);
+    return S(init_f)(solver, problem_type, n, row_ptr_of(n), col_ind_of(n), linear_solver, f,
+                     fjacs, monitor, data, config);
 }
 
 static int init_rho(solver_t *solver, int n, int dima, hompack_rho_fn rho,
                     hompack_rhojacs_fn rhojacs, hompack_monitor_fn monitor, void *data,
                     const config_t *config)
 {
-    return S(init_rho)(solver, n, dima, row_ptr_of(n), col_ind_of(n), rho, rhojacs,
-                       RHOA_ARG monitor, data, config);
+    return S(init_rho)(solver, n, dima, row_ptr_of(n), col_ind_of(n), linear_solver, rho,
+                       rhojacs, RHOA_ARG monitor, data, config);
 }
 
 #else

@@ -63,7 +63,7 @@ Each wave ends with all tests passing, and can be merged on its own.
 | 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | done |
 | 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | done |
 | 5 | C API (0-based indices, ABI version 3), examples, README, FORD | C tests and export check pass | done |
-| 6 | Sparse direct LU with a fill-reducing ordering; choice of the default | Fold problem compared up to `n = 22500` | |
+| 6 | Sparse direct LU with a fill-reducing ordering; choice of the default | Fold problem compared up to `n = 22500` | done |
 | 7 | Delete the ported legacy files; two-thread test; release v0.3.0 | Only the polynomial code is left here | |
 
 Notes:
@@ -81,8 +81,24 @@ Notes:
 * `qs` takes its Newton step directly in the hyperplane normal to the previous tangent, which is
   the last row of the bordered matrix. So it solves one linear system per iteration, not two.
 * GMRES cannot detect every rank loss: it stops at once if the previous tangent still solves the
-  system. Only rows of zeros are checked for. The direct solver of wave 6 should do better.
+  system. Only rows of zeros are checked for. The direct solver detects them, from an
+  estimate of the condition number.
 * The fold problem with `mu = 9`, `n = 22500` takes 28 s with `ns`, mostly in GMRES.
+* Wave 6, direct against iterative (`ns`, release build; both take the same steps):
+
+  | Problem | `n` | Direct | Iterative |
+  |---|---:|---:|---:|
+  | Fold, `mu = 9` (no folds) | 10000 | 0.7 s | 2.1 s |
+  | | 22500 | 2.1 s | 27 s |
+  | Fold, two folds | 10000 | 13 s | 39 s |
+  | | 22500 | 44 s | 568 s |
+  | 3D Bratu | 1000 | 0.14 s | 0.02 s |
+  | | 8000 | 12 s | 0.3 s |
+
+  The direct solver is the default, because it never was much slower in 2D, and does not fail or
+  miss a rank loss. In 3D the fill-in is large (5.8 million nonzeros in `L` for `n = 27000`, 9 s
+  per factorization), so the iterative solver remains as an option, `linear_solver`. Grouping
+  columns with the same pattern (supernodes) should make the factorization faster.
 * Wave 5 changed the C ABI to version 3, so `hompack-python` needs a matching update. Functions
   were only added, and the existing ones did not change.
 

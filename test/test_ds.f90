@@ -13,13 +13,21 @@ program test_ds
    use test_status_assertions
    implicit none
 
-   call test_conformance_suite()
-   call test_full_pattern()
-   call test_coupled()
-   call test_fold(FOLD_A_MILD, "mild")
-   call test_fold(FOLD_A_FOLDED, "folded")
-   call test_failures()
-   call test_invalid_pattern()
+   integer, parameter :: LINEAR_SOLVERS(2) = [HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE]
+   integer :: linear_solver
+      !! Linear solver used by the tests, all of which run with both.
+   integer :: i
+
+   do i = 1, size(LINEAR_SOLVERS)
+      linear_solver = LINEAR_SOLVERS(i)
+      call test_conformance_suite()
+      call test_full_pattern()
+      call test_coupled()
+      call test_fold(FOLD_A_MILD, "mild")
+      call test_fold(FOLD_A_FOLDED, "folded")
+      call test_failures()
+      call test_invalid_pattern()
+   end do
 
    write (*, "(a)") "All ds object-interface tests passed."
 
@@ -46,7 +54,8 @@ contains
       select type (solver)
       type is (ds_solver)
          status = solver%initialize(problem_type, to_sparse_callbacks(callbacks), n, row_ptr, &
-                                    col_ind, dima=dima)
+                                    col_ind, dima=dima, &
+                                    linear_solver=linear_solver)
       class default
          error stop "initialize_ds: unexpected solver type"
       end select
@@ -88,7 +97,8 @@ contains
       status = df%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n)
       dense = df%solve(x0)
       status = ds%initialize(HOMPACK_PROBLEM_ZERO_FIND, to_sparse_callbacks(callbacks), n, &
-                             row_ptr, col_ind)
+                             row_ptr, col_ind, &
+                             linear_solver=linear_solver)
       call check_same(ds%solve(x0), dense, "brown", 1e-9_dp)
 
       callbacks = xf_callbacks()
@@ -98,7 +108,8 @@ contains
       status = df%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, n, dima=n)
       dense = df%solve(x0, x0)
       status = ds%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(callbacks), n, &
-                             row_ptr, col_ind, dima=n)
+                             row_ptr, col_ind, dima=n, &
+                             linear_solver=linear_solver)
       sparse = ds%solve(x0, x0)
       ! The number of steps is sensitive: it also changes if an error of 1e-15 is added to the
       ! tangents of `df`
@@ -176,7 +187,8 @@ contains
       callbacks%rho => fold_rho
       callbacks%rhojacs => fold_rhojacs
       status = ds%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, FOLD_N, row_ptr, col_ind, &
-                             dima=2, config=config)
+                             dima=2, config=config, &
+                             linear_solver=linear_solver)
       sparse = ds%solve(x0, a)
       call assert_integer_equal(sparse%status%code, HOMPACK_SUCCESS, message//" fold status")
       ! Rounding errors can change a few steps, and the results within the tolerance
@@ -197,15 +209,28 @@ contains
       dense%rho => rank_loss_rho
       dense%rhojac => rank_loss_rhojac
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, to_sparse_callbacks(dense), 1, &
-                                 [1, 2], [1], dima=1)
+                                 [1, 2], [1], dima=1, &
+                                 linear_solver=linear_solver)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_RANK_LOSS, "ds_solver.solve", "Rank loss")
+
+      ! Only the direct solver is sure to detect equations that become dependent
+      if (linear_solver == HOMPACK_LINEAR_DIRECT) then
+         callbacks%rho => dependent_rho
+         callbacks%rhojacs => dependent_rhojacs
+         status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 3, 5], &
+                                    [1, 2, 1, 2], dima=1, linear_solver=linear_solver)
+         result = solver%solve([zero, zero], a=[zero])
+         call assert_status(result%status, HOMPACK_RANK_LOSS, "ds_solver.solve", &
+                            "Dependent equations")
+      end if
 
       callbacks%rho => blend_rho
       callbacks%rhojacs => unsolvable_rhojacs
       unsolvable_calls = 0
       status = solver%initialize(HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, [1, 2, 3], [1, 2], &
-                                 dima=2)
+                                 dima=2, &
+                                 linear_solver=HOMPACK_LINEAR_ITERATIVE)
       result = solver%solve([zero, zero], a=[zero, zero])
       call assert_status(result%status, HOMPACK_LINEAR_FAILED, "ds_solver.solve", &
                          "Linear solver failure")
@@ -220,11 +245,17 @@ contains
       type(hompack_result) :: result
 
       callbacks%f => linear_zero_f
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 3], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "ds_solver.initialize", "out of range in row 2", &
                               "Invalid column")
-      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1])
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2], [1], &
+                                 linear_solver=linear_solver)
       call assert_input_error(status, "ds_solver.initialize", "`row_ptr`", "Invalid size")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, [1, 2, 3], [1, 2], &
+                                 linear_solver=0)
+      call assert_input_error(status, "ds_solver.initialize", "`linear_solver`", &
+                              "Invalid linear solver")
       result = solver%solve([zero, zero])
       call assert_input_error(result%status, "ds_solver.solve", "not been initialized", &
                               "Solve after invalid pattern")

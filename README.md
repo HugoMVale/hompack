@@ -54,6 +54,8 @@ other modules of the library are internal.
 
 For large systems with a sparse Jacobian, `ns`, `qs` and `ds` are the same methods with a sparse linear solver, and use the same configurations. The exception is the corrector of `qs`, which evaluates the Jacobian at every iteration, like `ns`. They take the sparsity pattern of the Jacobian at initialization (`row_ptr` and `col_ind`, in compressed sparse row format; indices start at 1 in Fortran, and at 0 in C), and the Jacobian callbacks only evaluate the nonzeros. Without these callbacks, the pattern is used to approximate the Jacobian with few function evaluations.
 
+By default, the linear systems of the sparse solvers are solved with an LU factorization, which is robust and detects when the Jacobian loses rank. The alternative is the GMRES method with an ILU(0) preconditioner (`linear_solver=HOMPACK_LINEAR_ITERATIVE`), for large problems whose factors take too much memory or time. For discretized two-dimensional problems, the factorization is usually the faster one: with 22500 unknowns, it took 2 s instead of 27 s. In three dimensions it can be the opposite: with 8000 unknowns, 12 s instead of 0.3 s.
+
 For curve tracking, `df` can use an additional callback, `rhoa`, which recomputes the parameter vector of the homotopy when the curve is restarted. Without it, the solution is typically less accurate than the requested tolerance.
 
 ## Build instructions

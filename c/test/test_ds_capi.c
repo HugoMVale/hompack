@@ -52,8 +52,8 @@ static void test_rhoa(hompack_ds_solver *solver)
         row_ptr[i + 1] = nnz;
     }
 
-    CHECK_CODE(hompack_ds_init_rho(solver, BAND_N, BAND_N, row_ptr, col_ind, band_rho,
-                                   band_rhojacs, band_rhoa, NULL, &b, NULL),
+    CHECK_CODE(hompack_ds_init_rho(solver, BAND_N, BAND_N, row_ptr, col_ind,
+                                   linear_solver, band_rho, band_rhojacs, band_rhoa, NULL, &b, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(hompack_ds_get_config(solver, &config), HOMPACK_SUCCESS, solver);
     CHECK(fabs(config.track_tol - 0.5 * sqrt(config.answer_tol)) < 1.0e-14);
@@ -101,8 +101,12 @@ int main(void)
 {
     hompack_ds_solver *solver;
 
-    run_common_tests();
-    run_sparse_tests();
+    for (linear_solver = HOMPACK_LINEAR_DIRECT; linear_solver <= HOMPACK_LINEAR_ITERATIVE;
+         linear_solver++) {
+        run_common_tests();
+        run_sparse_tests();
+    }
+    linear_solver = HOMPACK_LINEAR_DIRECT;
 
     solver = hompack_ds_create();
     CHECK(solver != NULL);
