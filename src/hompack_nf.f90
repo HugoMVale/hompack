@@ -6,7 +6,7 @@ module hompack_nf
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS
    use hompack_linearization, only: new_dense_linearization
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_normal_flow, only: nf_config, resolve_nf_config, normal_flow_state
    implicit none
@@ -86,7 +86,7 @@ contains
 
       class(nf_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "nf_solver"
 

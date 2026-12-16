@@ -22,6 +22,9 @@ module hompack_solver
    public :: solver_config, check_solver_config
    public :: curve_state, hompack_result, hompack_solver_base
 
+   integer, parameter, public :: TYPE_NAME_LEN = 32
+      !! Length of the names of the solver types.
+
    type, abstract :: solver_config
    !! Configuration common to all solvers. A solver never modifies its configuration, other
    !! than by substituting the default values at initialization.
@@ -127,9 +130,11 @@ module hompack_solver
    abstract interface
       pure function type_name_i(self) result(name)
       !! Name of the solver type, used to identify the source of a status.
-         import :: hompack_solver_base
+      !! It has a fixed length, because gfortran stores the length of an allocatable result in
+      !! static memory, which is not thread-safe.
+         import :: hompack_solver_base, TYPE_NAME_LEN
          class(hompack_solver_base), intent(in) :: self
-         character(len=:), allocatable :: name
+         character(len=TYPE_NAME_LEN) :: name
       end function type_name_i
 
       pure subroutine reset_state_i(self, x0, a)
@@ -303,7 +308,7 @@ contains
          !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(hompack_result) :: result
 
-      result%status%source = self%type_name()//".solve"
+      result%status%source = trim(self%type_name())//".solve"
       call self%check_solve(x0, a, result%status)
       if (result%status%code /= HOMPACK_NONE) return
 
@@ -322,7 +327,7 @@ contains
          !! Solver object.
       type(hompack_result) :: result
 
-      result%status%source = self%type_name()//".restart"
+      result%status%source = trim(self%type_name())//".restart"
       call self%check_restart(result%status)
       if (result%status%code /= HOMPACK_NONE) return
 
@@ -351,7 +356,7 @@ contains
          !! Its source is set, and its code is set to `HOMPACK_INPUT_ERROR`, with a
          !! description, if an argument is invalid.
 
-      status%source = self%type_name()//".initialize"
+      status%source = trim(self%type_name())//".initialize"
       self%initialized = .false.
 
       if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &

@@ -7,7 +7,7 @@ module hompack_ds
                                    HOMPACK_INPUT_ERROR
    use hompack_sparse_linearization, only: new_sparse_linearization, check_linear_solver
    use hompack_sparse_matrix, only: check_csr_pattern
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_ode_tracker, only: df_config, resolve_df_config, ode_tracker_state, &
                                   track_curve_ode
    implicit none
@@ -123,7 +123,7 @@ contains
 
       class(ds_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "ds_solver"
 

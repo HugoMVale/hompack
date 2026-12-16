@@ -9,7 +9,7 @@ module hompack_qf
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_RANK_LOSS
    use hompack_homotopy, only: homotopy_map, homotopy_jacobian
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: iteration_limit, track_curve
    use hompack_augmented, only: qf_config, resolve_qf_config, augmented_state
    use hompack_qr_factorization, only: qr_factorization
@@ -121,7 +121,7 @@ contains
 
       class(qf_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "qf_solver"
 

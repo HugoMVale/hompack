@@ -487,14 +487,16 @@ contains
       end if
       if (.not. allocated(message)) call check_csr_pattern(n, n, ptr, ind, message, base=0)
       if (allocated(message)) then
-         code = set_status(context, HOMPACK_INPUT_ERROR, init_source(context, problem_type), &
+         code = set_status(context, HOMPACK_INPUT_ERROR, &
+                           trim(init_source(context, problem_type)), &
                            "Invalid sparsity pattern: "//message//".")
          return
       end if
 
       allocate (row_ptr(n + 1), col_ind(nnz), stat=stat)
       if (stat /= 0) then
-         code = set_status(context, HOMPACK_MEMORY_ERROR, init_source(context, problem_type), &
+         code = set_status(context, HOMPACK_MEMORY_ERROR, &
+                           trim(init_source(context, problem_type)), &
                            "Memory allocation failed.")
          return
       end if
@@ -1061,7 +1063,7 @@ contains
          !! Solver context.
       integer, intent(in) :: problem_type
          !! Problem type.
-      character(len=:), allocatable :: source
+      character(len=len(context%prefix) + 9) :: source
          !! Name of the function.
 
       if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then

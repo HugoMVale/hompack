@@ -1,11 +1,10 @@
 module hompack_global_legacy
-!! Global allocatable arrays used for the sparse matrix data structures and by the
-!! polynomial system solver.
+!! Global allocatable arrays used by the polynomial system solver.
 
    use hompack_kinds, only: dp
    implicit none
 
-   integer, dimension(:), allocatable :: colpos, ipar, rowpos
-   real(dp), dimension(:), allocatable :: par, pp, qrsparse
+   integer, dimension(:), allocatable :: ipar
+   real(dp), dimension(:), allocatable :: par
 
 end module hompack_global_legacy

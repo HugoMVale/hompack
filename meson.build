@@ -1,7 +1,7 @@
 project(
   'hompack',
   ['fortran', 'c'],
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>=1.1',
   license: 'MIT',
   default_options: [
@@ -258,6 +258,24 @@ if get_option('build_tests')
       workdir: meson.project_source_root(),
     )
   endforeach
+
+  # Concurrent use of the solvers
+  threads_dep = dependency('threads', required: false)
+  if threads_dep.found() and cc.has_header('pthread.h')
+    test(
+      'test_threads.c',
+      executable(
+        'test-threads',
+        sources: ['c/test/test_threads.c'],
+        include_directories: incdir,
+        dependencies: [threads_dep, cc.find_library('m', required: false)],
+        link_with: hompack_lib,
+      ),
+      suite: 'unit',
+      workdir: meson.project_source_root(),
+    )
+  endif
+
   subdir('test')
 
   # The shared library must not export anything but HOMPACK's own symbols

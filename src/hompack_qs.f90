@@ -7,7 +7,7 @@ module hompack_qs
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_INPUT_ERROR, &
                                    HOMPACK_RANK_LOSS
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_augmented, only: qf_config, resolve_qf_config, augmented_state
    use hompack_sparse_linearization, only: sparse_linearization, check_linear_solver
@@ -139,7 +139,7 @@ contains
 
       class(qs_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "qs_solver"
 

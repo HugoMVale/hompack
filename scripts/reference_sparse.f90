@@ -4,7 +4,7 @@
 !! Not part of the build. To run it, from the root of the repository:
 !!
 !!    gfortran -std=legacy -w -O2 -J<tmp> -o <tmp>/reference \
-!!       original/src/HOMPACK90.f legacy/test/reference_sparse.f90 original/src/LAPACK.f
+!!       original/src/HOMPACK90.f scripts/reference_sparse.f90 original/src/LAPACK.f
 !!    <tmp>/reference
 
 module reference_problem

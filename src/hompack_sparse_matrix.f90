@@ -60,18 +60,18 @@ contains
          return
       end if
       if (row_ptr(1) /= base_) then
-         message = "`row_ptr` must start at "//to_string(base_)
+         message = "`row_ptr` must start at "//trim(to_string(base_))
          return
       end if
       do i = 1, nrow
          if (row_ptr(i + 1) < row_ptr(i)) then
-            message = "`row_ptr` must not decrease; see row "//to_string(i - 1 + base_)
+            message = "`row_ptr` must not decrease; see row "//trim(to_string(i - 1 + base_))
             return
          end if
       end do
       if (row_ptr(nrow + 1) - base_ /= size(col_ind)) then
          message = "the last element of `row_ptr` must be the size of `col_ind` plus "// &
-                   to_string(base_)
+                   trim(to_string(base_))
          return
       end if
 
@@ -79,12 +79,12 @@ contains
       do i = 1, nrow
          do p = row_ptr(i) - base_ + 1, row_ptr(i + 1) - base_
             if (col_ind(p) < base_ .or. col_ind(p) > ncol - 1 + base_) then
-               message = "`col_ind` is out of range in row "//to_string(i - 1 + base_)
+               message = "`col_ind` is out of range in row "//trim(to_string(i - 1 + base_))
                return
             end if
             j = col_ind(p) - base_ + 1
             if (last_row(j) == i) then
-               message = "`col_ind` has a repeated column in row "//to_string(i - 1 + base_)
+               message = "`col_ind` has a repeated column in row "//trim(to_string(i - 1 + base_))
                return
             end if
             last_row(j) = i
@@ -294,12 +294,9 @@ contains
    pure function to_string(i) result(string)
    !! Convert an integer to a string.
       integer, intent(in) :: i
-      character(len=:), allocatable :: string
+      character(len=12) :: string
 
-      character(len=16) :: buffer
-
-      write (buffer, "(i0)") i
-      string = trim(buffer)
+      write (string, "(i0)") i
 
    end function to_string
 

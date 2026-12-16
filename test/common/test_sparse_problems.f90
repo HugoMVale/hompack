@@ -13,7 +13,7 @@ module test_sparse_problems
 !! and only contain structural nonzeros. They are those of `df/dx` and `d rho/dx`; the
 !! homotopy parameter is not included.
 !!
-!! The reference results were computed with `legacy/test/reference_sparse.f90`.
+!! The reference results were computed with `scripts/reference_sparse.f90`.
 
    use iso_c_binding, only: c_ptr
    use hompack_kinds, only: dp, zero, one

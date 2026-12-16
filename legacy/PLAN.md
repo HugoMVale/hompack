@@ -64,11 +64,13 @@ Each wave ends with all tests passing, and can be merged on its own.
 | 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | done |
 | 5 | C API (0-based indices, ABI version 3), examples, README, FORD | C tests and export check pass | done |
 | 6 | Sparse direct LU with a fill-reducing ordering; choice of the default | Fold problem compared up to `n = 22500` | done |
-| 7 | Delete the ported legacy files; two-thread test; release v0.3.0 | Only the polynomial code is left here | |
+| 7 | Delete the ported legacy files; thread test; prepare release v0.3.0 | Only the polynomial code is left here | done |
 
 Notes:
 
-* `hompack_core_legacy.f` also contains routines of the polynomial solver, so wave 7 trims it.
+* `hompack_core_legacy.f` only keeps the routines of the polynomial solver. The "expert" routines
+  `STEPNX` and `ROOTNX`, which leave the linear algebra to the caller, were not ported; they
+  remain in `original/`.
 * GMRES restarts at a dimension of 50, not 8. In the fold problem with `n = 22500`, the hardest
   of four systems needs 1142 iterations instead of 6881 (7 s instead of 20 s). One system still
   takes seconds, so the direct solver of wave 6 matters for large problems.
@@ -101,9 +103,12 @@ Notes:
   columns with the same pattern (supernodes) should make the factorization faster.
 * Wave 5 changed the C ABI to version 3, so `hompack-python` needs a matching update. Functions
   were only added, and the existing ones did not change.
+* The thread test of wave 7 found a race: gfortran stores the length of `character(len=:),
+  allocatable` function results in static memory. About 1 % of the messages about invalid
+  patterns were wrong. No function has such a result any more.
 
 ## Reference data
 
-`test/reference_sparse.f90` (in this directory) runs the original code on the problems of
+`scripts/reference_sparse.f90` runs the original code on the problems of
 `test/common/test_sparse_problems.f90`, and prints the values stored there. See its header for
 how to build it.

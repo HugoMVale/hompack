@@ -8,7 +8,7 @@ module hompack_ns
                                    HOMPACK_INPUT_ERROR
    use hompack_sparse_linearization, only: new_sparse_linearization, check_linear_solver
    use hompack_sparse_matrix, only: check_csr_pattern
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_normal_flow, only: nf_config, resolve_nf_config, normal_flow_state
    implicit none
@@ -122,7 +122,7 @@ contains
 
       class(ns_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "ns_solver"
 

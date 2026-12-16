@@ -5,7 +5,7 @@ module hompack_df
    use hompack_problem, only: xf_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS
    use hompack_linearization, only: new_dense_linearization
-   use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_ode_tracker, only: df_config, resolve_df_config, ode_tracker_state, &
                                   track_curve_ode
    implicit none
@@ -85,7 +85,7 @@ contains
 
       class(df_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "df_solver"
 
