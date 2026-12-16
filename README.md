@@ -17,8 +17,6 @@ It is a modernization of HOMPACK90 [^2][^3], the Fortran 90 successor of the ori
 * Optional Jacobians: without them, finite differences are used.
 * [API documentation](https://hugomvale.github.io/hompack/) generated with FORD.
 
-The polynomial system solver of HOMPACK90 has not been ported yet, and is not part of the library.
-
 ## Solvers
 
 | Method                             | Dense Jacobian | Sparse Jacobian |
