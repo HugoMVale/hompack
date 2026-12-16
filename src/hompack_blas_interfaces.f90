@@ -1,4 +1,4 @@
-module blas_interfaces
+module hompack_blas_interfaces
 !! Double precision interfaces for the BLAS procedures used by `hompack`.
 
    use hompack_kinds, only: dp
@@ -183,4 +183,4 @@ module blas_interfaces
 
    end interface
 
-end module blas_interfaces
+end module hompack_blas_interfaces

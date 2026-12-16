@@ -64,30 +64,30 @@ int main(void)
     /* Start from the defaults and change only the settings of interest */
     hompack_nf_config config;
     hompack_nf_config_defaults(&config);
-    config.ansre = 1e-12;
-    config.ansae = 1e-12;
+    config.answer_rtol = 1e-12;
+    config.answer_atol = 1e-12;
 
     /* The Jacobian is optional; if NULL, finite differences are used */
     int status = hompack_nf_init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, N, brown_f, brown_fjac,
                                    NULL, NULL, &config);
-    if (status != HOMPACK_NF_SUCCESS) {
+    if (status != HOMPACK_SUCCESS) {
         fprintf(stderr, "%s\n", hompack_nf_message(solver));
         hompack_nf_destroy(solver);
         return 1;
     }
 
-    hompack_nf_result result;
+    hompack_result result;
     status = hompack_nf_solve(solver, x0, NULL, x, &result);
 
     /* These two outcomes are not failures: the solve can be continued where it stopped */
     for (int i = 0; i < MAX_RESTARTS; i++) {
-        if (status != HOMPACK_NF_ITER_LIMIT && status != HOMPACK_NF_TOL_INCREASED) {
+        if (status != HOMPACK_ITER_LIMIT && status != HOMPACK_TOL_INCREASED) {
             break;
         }
         status = hompack_nf_restart(solver, x, &result);
     }
 
-    if (status != HOMPACK_NF_SUCCESS) {
+    if (status != HOMPACK_SUCCESS) {
         fprintf(stderr, "%s\n", hompack_nf_message(solver));
         hompack_nf_destroy(solver);
         return 1;
@@ -107,7 +107,7 @@ int main(void)
     printf("Residual norm: %.2e\n", sqrt(norm));
     printf("Arc length: %.6f\n", result.arc_length);
     printf("Steps: %d\n", result.steps);
-    printf("Jacobian evaluations: %d\n", result.nfe);
+    printf("Function evaluations: %d, Jacobian evaluations: %d\n", result.nfev, result.njev);
 
     hompack_nf_destroy(solver);
     return 0;

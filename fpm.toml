@@ -1,9 +1,9 @@
 name = "hompack"
-version = "0.1.0"
+version = "0.2.0"
 license = "MIT"
 author = "HugoMVale"
 maintainer = "57530119+HugoMVale@users.noreply.github.com"
-copyright = "Copyright 2025, HugoMVale"
+copyright = "Copyright 2026, HugoMVale"
 
 [build]
 auto-executables = false

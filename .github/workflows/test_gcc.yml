@@ -76,6 +76,32 @@ jobs:
           meson compile -C build_shared
           meson test -C build_shared --print-errorlogs
 
+      - name: Test Installed Package
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          meson setup build_install -Dbuild_shared=true -Dblas_option=refblas --prefix="$PWD/stage"
+          meson install -C build_install
+          cat > consumer.c <<'EOF'
+          #include <hompack/hompack.h>
+          int main(void) { return 0; }
+          EOF
+          cat > consumer.f90 <<'EOF'
+          program consumer
+             use hompack
+             implicit none
+          end program consumer
+          EOF
+          LIBDIR=$(dirname "$(find stage -name 'libhompack*' | head -n 1)")
+          INCDIR=$(dirname "$(find stage -name 'hompack.mod' | head -n 1)")
+          gcc -Istage/include consumer.c -L"$LIBDIR" -lhompack -o consumer_c
+          gfortran -I"$INCDIR" consumer.f90 -L"$LIBDIR" -lhompack -o consumer_f
+
       - name: Run Examples (Release)
         run: |
+          ./build_release/example/df_curve_track
           ./build_release/example/nf_zero_find
+          ./build_release/example/qf_fixed_point
+          ./build_release/c/example/df_curve_track_c
+          ./build_release/c/example/nf_zero_find_c
+          ./build_release/c/example/qf_fixed_point_c

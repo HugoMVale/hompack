@@ -1,7 +1,7 @@
 project(
   'hompack',
   ['fortran', 'c'],
-  version: '0.1.0',
+  version: '0.2.0',
   meson_version: '>=1.1',
   license: 'MIT',
   default_options: [
@@ -126,22 +126,39 @@ endif
 
 # Sources
 hompack_source = files(
-  'src/blas_interfaces.f90',
-  'src/lapack_interfaces.f90',
   'src/hompack_kinds.f90',
-# 'src/hompack_global_legacy.f90',
-# 'src/hompack_core_legacy.f',
-  'src/hompack_core.f90',
-# 'src/hompack_df.f',
+  'src/hompack_blas_interfaces.f90',
+  'src/hompack_lapack_interfaces.f90',
+  'src/hompack_status_codes.f90',
+  'src/hompack_problem.f90',
+  'src/hompack_homotopy.f90',
+  'src/hompack_numerics.f90',
+  'src/hompack_qr_factorization.f90',
+  'src/hompack_solver.f90',
+  'src/hompack_ode.f90',
+  'src/hompack_capi.f90',
+  'src/hompack_predictor_corrector.f90',
   'src/hompack_nf.f90',
+  'src/hompack_df.f90',
+  'src/hompack_qf.f90',
   'src/hompack_nf_capi.f90',
-#  'src/hompack_qf.f',
-#  'src/hompack_ns.f',
-#  'src/hompack_ds.f',
-#  'src/hompack_qs.f',
+  'src/hompack_df_capi.f90',
+  'src/hompack_qf_capi.f90',
+  'src/hompack.f90',
 )
 
 all_sources = hompack_source + blas_source
+
+# Windows exports every symbol of a DLL, unless told otherwise. The vendored BLAS and LAPACK
+# routines are built as a separate static library, whose symbols the linker keeps private.
+export_args = []
+export_files = []
+ref_blas_link = []
+if get_option('build_shared') and os == 'windows' and blas_source.length() > 0
+  ref_blas_link = static_library('hompack_refblas', blas_source)
+  all_sources = hompack_source
+  export_args = ['-Wl,--exclude-libs,ALL']
+endif
 
 
 # Library
@@ -153,11 +170,9 @@ endif
 if get_option('build_shared')
   # Export only the public symbols, so that the vendored BLAS and LAPACK routines do not
   # leak into the symbol namespace of a host process, where they could replace the routines
-  # of another BLAS. Windows DLLs and macOS two-level namespaces resolve symbols per library,
-  # but macOS gets the same list for a smaller public surface.
+  # of another BLAS. macOS two-level namespaces resolve symbols per library, but macOS gets
+  # the same list for a smaller public surface. Windows is handled above.
   export_dir = meson.project_source_root() / 'export'
-  export_args = []
-  export_files = []
   if os in ['linux', 'freebsd', 'netbsd', 'openbsd', 'dragonfly']
     export_args = ['-Wl,--version-script=' + export_dir / 'hompack.map']
     export_files = files('export/hompack.map')
@@ -171,6 +186,7 @@ if get_option('build_shared')
     sources: all_sources,
     dependencies: alls_deps,
     link_args: export_args,
+    link_with: ref_blas_link,
     link_depends: export_files,
     install: true
   )
@@ -185,6 +201,20 @@ endif
 
 incdir = include_directories('c/include')
 install_headers('c/include/hompack/hompack.h', subdir: 'hompack')
+install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'hompack')
+
+# Fortran modules, next to the C header
+python_install = find_program('python3', 'python', required: false)
+if python_install.found()
+  meson.add_install_script(
+    python_install,
+    files('scripts/install_modules.py'),
+    hompack_lib.full_path() + '.p',
+    get_option('includedir') / 'hompack',
+  )
+else
+  warning('Python not found: the Fortran module files will not be installed.')
+endif
 hompack_dep = declare_dependency(
   include_directories: [incdir],
   link_with: [hompack_lib]
@@ -198,27 +228,32 @@ endif
 
 # Tests
 if get_option('build_tests')
-  test(
-    'test_nf_capi.c',
-    executable(
-      'test-nf-capi',
-      sources: ['c/test/test_nf_capi.c'],
-      include_directories: incdir,
-      link_with: hompack_lib,
-    ),
-    suite: 'unit',
-    workdir: meson.project_source_root(),
-  )
+  foreach method : ['df', 'nf', 'qf']
+    test(
+      'test_@0@_capi.c'.format(method),
+      executable(
+        'test-@0@-capi'.format(method),
+        sources: ['c/test/test_@0@_capi.c'.format(method)],
+        include_directories: incdir,
+        dependencies: cc.find_library('m', required: false),
+        link_with: hompack_lib,
+      ),
+      suite: 'unit',
+      workdir: meson.project_source_root(),
+    )
+  endforeach
   subdir('test')
 
   # The shared library must not export anything but HOMPACK's own symbols
   python = find_program('python3', 'python', required: false)
   nm = find_program('nm', required: false)
-  if get_option('build_shared') and python.found() and nm.found() and os in ['linux', 'darwin']
+  objdump = find_program('objdump', 'x86_64-w64-mingw32-objdump', required: false)
+  export_tool = os == 'windows' ? objdump : nm
+  if get_option('build_shared') and python.found() and export_tool.found() and os in ['linux', 'darwin', 'windows']
     test(
       'exports',
       python,
-      args: [files('export/check_exports.py'), hompack_lib],
+      args: [files('export/check_exports.py'), hompack_lib, export_tool.full_path()],
       suite: 'unit',
     )
   endif

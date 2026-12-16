@@ -4,7 +4,6 @@ coverage:
   round: down
   precision: 2
   ignore:
-    - "src/lapack.f"
     - test
     - example
   status:
