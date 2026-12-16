@@ -60,7 +60,9 @@ enum hompack_status_code {
      *  avoided by reducing the step size. */
     HOMPACK_NONFINITE = 12,
     /** The point at `lambda = 1` could not be located accurately. */
-    HOMPACK_INACCURATE = 13
+    HOMPACK_INACCURATE = 13,
+    /** The iterative solution of a sparse linear system failed. */
+    HOMPACK_LINEAR_FAILED = 14
 };
 
 /*

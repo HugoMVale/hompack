@@ -60,7 +60,8 @@ module hompack_linearization
          real(dp), intent(out), contiguous :: yp(:)
             !! Unit tangent vector. `Shape: (n+1)`.
          integer, intent(out) :: status
-            !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS` or `HOMPACK_INTERNAL_ERROR`.
+            !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS`, `HOMPACK_LINEAR_FAILED` (which a smaller
+            !! step may avoid), `HOMPACK_MEMORY_ERROR` or `HOMPACK_INTERNAL_ERROR`.
       end subroutine tangent_i
 
       subroutine newton_step_i(self, rho, yp, dz, status)
@@ -74,7 +75,7 @@ module hompack_linearization
          real(dp), intent(out), contiguous :: dz(:)
             !! Newton step. `Shape: (n+1)`.
          integer, intent(out) :: status
-            !! `HOMPACK_NONE` or `HOMPACK_INTERNAL_ERROR`.
+            !! Same as in `tangent`.
       end subroutine newton_step_i
    end interface
 

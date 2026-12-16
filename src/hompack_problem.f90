@@ -5,8 +5,8 @@ module hompack_problem
    implicit none
    private
 
-   public :: problem_callbacks, xf_callbacks
-   public :: f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t
+   public :: problem_callbacks, xf_callbacks, xs_callbacks
+   public :: f_t, fjac_t, fjacs_t, rho_t, rhojac_t, rhojacs_t, rhoa_t, monitor_t
 
    ! Problem-type "enum"
    integer, parameter, public :: HOMPACK_PROBLEM_NONE = 100
@@ -44,6 +44,25 @@ module hompack_problem
          type(c_ptr), value :: data
             !! User-defined data passed to the function.
       end subroutine fjac_t
+
+      subroutine fjacs_t(n, nnz, x, values, ierr, data)
+      !! User routine to evaluate the nonzeros of the Jacobian of \(f(x)\), in the order of
+      !! the sparsity pattern given to the solver at initialization.
+         import :: dp, c_ptr
+         integer, intent(in) :: n
+            !! Problem dimension.
+         integer, intent(in) :: nnz
+            !! Number of nonzeros in the sparsity pattern.
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         real(dp), intent(out) :: values(nnz)
+            !! Nonzeros of the Jacobian: `values(p) = df_i/dx_j` with `j = col_ind(p)`, for `p`
+            !! from `row_ptr(i)` to `row_ptr(i+1) - 1`.
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
+         type(c_ptr), value :: data
+            !! User-defined data passed to the function.
+      end subroutine fjacs_t
 
       subroutine rho_t(n, dima, a, lambda, x, v, ierr, data)
       !! User routine to evaluate the homotopy function \(\rho(a, \lambda, x)\).
@@ -87,6 +106,34 @@ module hompack_problem
          type(c_ptr), value :: data
             !! User-defined data passed to the function.
       end subroutine rhojac_t
+
+      subroutine rhojacs_t(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
+      !! User routine to evaluate the nonzeros of the Jacobian of \(\rho(a, \lambda, x)\) with
+      !! respect to \(x\), in the order of the sparsity pattern given to the solver at
+      !! initialization, and the derivative with respect to \(\lambda\).
+         import :: dp, c_ptr
+         integer, intent(in) :: n
+            !! Problem dimension.
+         integer, intent(in) :: dima
+            !! Dimension of the parameter vector \(a\).
+         integer, intent(in) :: nnz
+            !! Number of nonzeros in the sparsity pattern.
+         real(dp), intent(in) :: a(dima)
+            !! Parameter vector \(a\).
+         real(dp), intent(in) :: lambda
+            !! Homotopy parameter \(\lambda\).
+         real(dp), intent(in) :: x(n)
+            !! Independent variable \(x\).
+         real(dp), intent(out) :: values(nnz)
+            !! Nonzeros of the Jacobian: `values(p) = d rho_i/d x_j` with `j = col_ind(p)`, for
+            !! `p` from `row_ptr(i)` to `row_ptr(i+1) - 1`.
+         real(dp), intent(out) :: drho_dlambda(n)
+            !! Derivative `d rho/d lambda`, a full vector.
+         integer, intent(out) :: ierr
+            !! Error flag. Set to zero on success, or to any nonzero value to abort the solve.
+         type(c_ptr), value :: data
+            !! User-defined data passed to the function.
+      end subroutine rhojacs_t
 
       subroutine rhoa_t(n, dima, a, lambda, x, ierr, data)
       !! User routine to compute a parameter vector \(a\) such that
@@ -162,6 +209,15 @@ module hompack_problem
          !! Optional routine to compute the Jacobian of \(f(x)\).
       procedure(rhojac_t), nopass, pointer :: rhojac => null()
          !! Optional routine to compute the Jacobian of \(\rho(a, \lambda, x)\).
+   end type
+
+   type, extends(problem_callbacks) :: xs_callbacks
+   !! Container to hold user routines for s-suffix (sparse Jacobian) methods.
+      procedure(fjacs_t), nopass, pointer :: fjacs => null()
+         !! Optional routine to compute the nonzeros of the Jacobian of \(f(x)\).
+      procedure(rhojacs_t), nopass, pointer :: rhojacs => null()
+         !! Optional routine to compute the nonzeros of the Jacobian of
+         !! \(\rho(a, \lambda, x)\).
    end type
 
 end module hompack_problem

@@ -5,12 +5,14 @@ module hompack
 !! This is the only module that programs need to use. The other modules of the library are
 !! internal, and may change without notice.
 !!
-!! Each method has a solver type, [[nf_solver]], [[df_solver]] and [[qf_solver]], and a
-!! configuration type. All extend [[hompack_solver_base]], which provides `solve` and
-!! `restart`, so code that drives a solve can be written once for all methods.
+!! Each method has a solver type: [[nf_solver]], [[df_solver]] and [[qf_solver]] for dense
+!! Jacobians, and [[ns_solver]] for sparse ones. Its settings are in a configuration type;
+!! `ns_solver` uses that of `nf_solver`, [[nf_config]]. All solvers extend
+!! [[hompack_solver_base]], which provides `solve` and `restart`, so code that drives a solve
+!! can be written once for all methods.
 !!
 !! A solver is initialized with a problem type and the user callbacks, held by
-!! [[xf_callbacks]], and then solves the problem from a given point:
+!! [[xf_callbacks]] or [[xs_callbacks]], and then solves the problem from a given point:
 !!
 !!```fortran
 !! use hompack, only: dp, xf_callbacks, nf_solver, hompack_status, hompack_result, &
@@ -22,7 +24,8 @@ module hompack
 !!```
 
    use hompack_kinds, only: dp
-   use hompack_problem, only: xf_callbacks, f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t, &
+   use hompack_problem, only: xf_callbacks, xs_callbacks, f_t, fjac_t, fjacs_t, rho_t, &
+                              rhojac_t, rhojacs_t, rhoa_t, monitor_t, &
                               HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, &
                               HOMPACK_PROBLEM_ZERO_FIND, HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_status_codes, only: hompack_status, HOMPACK_STATUS_TABLE, HOMPACK_NONE, &
@@ -31,7 +34,8 @@ module hompack
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
                                    HOMPACK_CALLBACK_ERROR, HOMPACK_INTERNAL_ERROR, &
-                                   HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+                                   HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE, &
+                                   HOMPACK_LINEAR_FAILED
    use hompack_solver, only: hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: step_bounds
    use hompack_normal_flow, only: nf_config, nf_step_bounds
@@ -40,6 +44,7 @@ module hompack
    use hompack_nf, only: nf_solver
    use hompack_df, only: df_solver
    use hompack_qf, only: qf_solver
+   use hompack_ns, only: ns_solver
    implicit none
    private
 
@@ -47,8 +52,8 @@ module hompack
    public :: dp
 
    ! Problem definition
-   public :: xf_callbacks
-   public :: f_t, fjac_t, rho_t, rhojac_t, rhoa_t, monitor_t
+   public :: xf_callbacks, xs_callbacks
+   public :: f_t, fjac_t, fjacs_t, rho_t, rhojac_t, rhojacs_t, rhoa_t, monitor_t
    public :: HOMPACK_PROBLEM_NONE, HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
              HOMPACK_PROBLEM_CURVE_TRACK
 
@@ -57,11 +62,13 @@ module hompack
    public :: HOMPACK_NONE, HOMPACK_SUCCESS, HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
              HOMPACK_RANK_LOSS, HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
              HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
-             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE
+             HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, HOMPACK_NONFINITE, HOMPACK_INACCURATE, &
+             HOMPACK_LINEAR_FAILED
 
    ! Solvers
    public :: nf_solver, nf_config, nf_step_bounds
    public :: df_solver, df_config
    public :: qf_solver, qf_config, step_bounds
+   public :: ns_solver
 
 end module hompack

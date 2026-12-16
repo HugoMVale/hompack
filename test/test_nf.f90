@@ -648,7 +648,8 @@ contains
                                         HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, &
                                         HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
                                         HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
-                                        HOMPACK_NONFINITE, HOMPACK_INACCURATE, 999]
+                                        HOMPACK_NONFINITE, HOMPACK_INACCURATE, &
+                                        HOMPACK_LINEAR_FAILED, 999]
       character(len=7), parameter :: levels(*) = [character(len=7) :: &
                                                   "INFO", "INFO", &
                                                   "WARNING", "WARNING", &
@@ -657,7 +658,7 @@ contains
                                                   "ERROR", "ERROR", &
                                                   "ERROR", "WARNING", &
                                                   "ERROR", "WARNING", &
-                                                  "ERROR"]
+                                                  "ERROR", "ERROR"]
       type(hompack_status) :: status
       character(len=80) :: label
 

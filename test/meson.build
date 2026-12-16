@@ -3,6 +3,7 @@ test_common_sources = files(
 	'common/test_callbacks.f90',
 	'common/test_conformance.f90',
 	'common/test_problems.f90',
+	'common/test_sparse_callbacks.f90',
 	'common/test_sparse_problems.f90',
 	'common/test_status_assertions.f90',
 )
@@ -13,6 +14,7 @@ tests = [
 	'test_gmres.f90',
 	'test_ilu.f90',
 	'test_nf.f90',
+	'test_ns.f90',
 	'test_ode.f90',
 	'test_qf.f90',
 	'test_qr_factorization.f90',

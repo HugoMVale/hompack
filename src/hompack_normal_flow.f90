@@ -10,7 +10,7 @@ module hompack_normal_flow
    use hompack_problem, only: problem_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
-                                   HOMPACK_NONFINITE
+                                   HOMPACK_NONFINITE, HOMPACK_LINEAR_FAILED
    use hompack_linearization, only: homotopy_linearization
    use hompack_numerics, only: qofs
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
@@ -190,8 +190,8 @@ contains
          !! Step-size control parameters.
 
       real(dp) :: dcalc, hfail, ht, lcalc, rcalc
-      integer :: itnum
-      logical :: first, failed, converged, nonfinite
+      integer :: itnum, failure
+      logical :: first, failed, converged
 
       call state%begin_step()
       if (state%crash) return
@@ -223,13 +223,13 @@ contains
             if (first) then
                ws%w = state%y + state%h*state%yp
                ws%z0 = ws%w
-               call newton_corrector(state, state%ypold, converged, nonfinite, &
+               call newton_corrector(state, state%ypold, converged, failure, &
                                      itnum, lcalc, rcalc)
             else
                ws%w = qofs(state%yold, state%ypold, state%y, state%yp, state%hold, &
                            state%hold + state%h)
                ws%z0 = ws%w
-               call newton_corrector(state, state%yp, converged, nonfinite, &
+               call newton_corrector(state, state%yp, converged, failure, &
                                      itnum, lcalc, rcalc)
             end if
             if (state%status /= HOMPACK_NONE) return
@@ -237,7 +237,7 @@ contains
 
             ! No convergence: reduce 'h' and try again
             if (state%h <= state%min_step()) then
-               state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
+               state%status = failure
                return
             end if
             ! Record the step size that failed, except on the first step
@@ -294,12 +294,13 @@ contains
 
    end subroutine step_normal_flow
 
-   subroutine newton_corrector(state, orientation, converged, nonfinite, itnum, &
+   subroutine newton_corrector(state, orientation, converged, failure, itnum, &
                                lcalc, rcalc)
    !! Return the predicted point `workspace%w` to the zero curve with at most `MAX_NEWTON`
    !! Newton iterations. On convergence, `workspace%w` is the corrected point,
    !! `workspace%wp` the tangent there, and `workspace%z1` the first iterate.
-   !! `state%status` is set if an evaluation fails, except for non-finite values.
+   !! `state%status` is set if the iteration fails for a reason that a smaller step size
+   !! cannot avoid.
 
       type(normal_flow_state), intent(inout) :: state
          !! State variables of the solver.
@@ -307,9 +308,9 @@ contains
          !! Tangent vector that orients the ones computed along the iteration.
       logical, intent(out) :: converged
          !! Whether the iteration converged.
-      logical, intent(out) :: nonfinite
-         !! Whether it was abandoned because of a non-finite value, which is treated as a
-         !! failure to converge, so that the step size is reduced.
+      integer, intent(out) :: failure
+         !! Reason for not converging, to be reported if the step size cannot be reduced:
+         !! `HOMPACK_NEWTON_FAILED`, `HOMPACK_NONFINITE` or `HOMPACK_LINEAR_FAILED`.
       integer, intent(out) :: itnum
          !! Number of iterations performed.
       real(dp), intent(out) :: lcalc
@@ -320,7 +321,7 @@ contains
       integer :: iter
 
       converged = .false.
-      nonfinite = .false.
+      failure = HOMPACK_NEWTON_FAILED
       itnum = 0
       lcalc = zero
       rcalc = zero
@@ -331,9 +332,10 @@ contains
 
             ! Calculate the Newton step 'tz' at the current point 'w'
             call tangent_and_step(state, ws%w, orientation, ws%wp, ws%tz)
-            if (state%status == HOMPACK_NONFINITE) then
+            if (state%status == HOMPACK_NONFINITE .or. &
+                state%status == HOMPACK_LINEAR_FAILED) then
+               failure = state%status
                state%status = HOMPACK_NONE
-               nonfinite = .true.
                return
             end if
             if (state%status /= HOMPACK_NONE) return

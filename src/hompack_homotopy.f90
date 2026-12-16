@@ -11,6 +11,7 @@ module hompack_homotopy
 
    public :: homotopy_map, homotopy_jacobian
    public :: fdjac_f, fdjac_rho
+   public :: evaluate_f, fd_step
 
 contains
 

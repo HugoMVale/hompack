@@ -110,7 +110,8 @@ contains
 
    end subroutine gmres_solver_reserve
 
-   subroutine gmres_solver_solve(self, matrix, preconditioner, b, x, iterations, status)
+   subroutine gmres_solver_solve(self, matrix, preconditioner, b, x, iterations, status, &
+                                 reduction)
    !! Solve `A*x = b`.
    !!
    !! The aim is to reduce the residual to about 100 units of roundoff, relative to the largest
@@ -130,6 +131,9 @@ contains
          !! Number of iterations, each with one product with `A`.
       integer, intent(out) :: status
          !! `GMRES_CONVERGED` or one of the error codes `GMRES_*`.
+      real(dp), intent(in), optional :: reduction
+         !! Largest acceptable ratio of the norms of the residual and of `b`, if the solution
+         !! does not need to be accurate to rounding level.
 
       integer, parameter :: increment = 4
       real(dp), parameter :: cond_max = one/(50*eps64)
@@ -147,6 +151,7 @@ contains
          call residual(rnorm)
          scale = max(rnorm, dnrm2(n, b, 1))
          rtol = max(100.0_dp, 1.01_dp*real(size(matrix%values), dp)/n)*eps64
+         if (present(reduction)) rtol = max(rtol, reduction)
          tol_loose = rtol**(2.0_dp/3.0_dp)*scale
          anorm = zero
          do i = 1, n

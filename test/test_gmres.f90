@@ -20,6 +20,7 @@ program test_gmres
    end do
    call test_bordered_fold(400, 200)
    call test_bordered_fold(400, 401)
+   call test_reduction()
    call test_growing_restart()
    call test_singular()
    call test_iteration_limit()
@@ -177,6 +178,38 @@ contains
       matrix%values(entry) = one
       matrix%values(matrix%diag) = shift
    end subroutine cyclic_shift
+
+   subroutine test_reduction()
+      !! A less accurate solution takes fewer iterations.
+      integer, parameter :: n = 400
+      type(csr_matrix) :: matrix
+      type(ilu_factorization) :: ilu
+      type(gmres_solver) :: gmres
+      integer, allocatable :: row_ptr(:), col_ind(:), entry(:)
+      real(dp), allocatable :: values(:)
+      real(dp) :: drho_dlambda(n), b(n), x(n), residual(n)
+      integer :: iterations(2), stat, status
+
+      call fold_pattern(n, row_ptr, col_ind)
+      allocate (values(size(col_ind)))
+      b = one
+      call fold_values(FOLD_A_MILD, 0.5_dp, b, row_ptr, col_ind, values, drho_dlambda)
+      call new_csr_matrix(matrix, n, n, row_ptr, col_ind, entry, stat)
+      matrix%values(entry) = values
+      call new_ilu_factorization(ilu, matrix, stat)
+      call ilu%factorize(matrix)
+      call new_gmres_solver(gmres, n, stat)
+
+      x = zero
+      call gmres%solve(matrix, ilu, b, x, iterations(1), status)
+      x = zero
+      call gmres%solve(matrix, ilu, b, x, iterations(2), status, reduction=1e-6_dp)
+      call assert_integer_equal(status, GMRES_CONVERGED, "reduction status")
+      call matrix%multiply(x, residual)
+      residual = residual - b
+      call assert_true(norm2(residual) <= 1e-6_dp*norm2(b), "reduction residual")
+      call assert_true(iterations(2) < iterations(1), "reduction iterations")
+   end subroutine test_reduction
 
    subroutine test_growing_restart()
       !! Without preconditioning, the residual of a cyclic permutation does not decrease at all

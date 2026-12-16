@@ -36,7 +36,7 @@ hompack_sparse_matrix     CSR pattern: validate, sort, add diagonal, colour colu
 hompack_gmres, _ilu       pure kernels, no module state
 hompack_linearization     abstract: evaluate(y) / tangent / newton_step
   |- dense                QR with column pivoting (`nf`, `df`)
-  `- sparse               bordered system [J; e_k], GMRES or direct
+  `- sparse               bordered system [J; ypold], GMRES or direct
 hompack_normal_flow       shared core -> nf_solver, ns_solver
 hompack_ode_tracker       shared core -> df_solver, ds_solver
 hompack_augmented         shared core -> qf_solver (Broyden, own QR), qs_solver (Newton)
@@ -60,7 +60,7 @@ Each wave ends with all tests passing, and can be merged on its own.
 | 0 | Test problems and reference data from the original code | Data and problems are in `test/common` | done |
 | 1 | Dense refactoring: linearization type, three shared cores, split callbacks | Dense results and evaluation counts are unchanged | done |
 | 2 | Sparse kernels: CSR, ILU(0), GMRES, colouring | Unit tests pass against dense LAPACK, including the `ILUFDS` case | done |
-| 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | |
+| 3 | Sparse linearization and `ns_solver` | Conformance suite passes; with a full pattern, `ns` matches `nf` | done |
 | 4 | `ds_solver`, then `qs_solver` | As wave 3; `qs` works with zero `answer_atol` | |
 | 5 | C API (0-based indices, ABI version 3), examples, README, FORD | C tests and export check pass | |
 | 6 | Sparse direct LU with a fill-reducing ordering; choice of the default | Fold problem compared up to `n = 22500` | |
@@ -72,8 +72,13 @@ Notes:
 * GMRES restarts at a dimension of 50, not 8. In the fold problem with `n = 22500`, the hardest
   of four systems needs 1142 iterations instead of 6881 (7 s instead of 20 s). One system still
   takes seconds, so the direct solver of wave 6 matters for large problems.
-* Storing the last row of the bordered matrix as a full row, to improve ILU(0), does not reduce
-  the iterations noticeably. So wave 3 can store it with two entries.
+* The last row of the bordered matrix is the previous tangent, not a unit vector as in the
+  legacy code. It takes 20 to 40 % fewer iterations to find the tangent, and needs no choice of
+  `k`. If the new tangent is orthogonal to it, another vector is tried before reporting a rank
+  loss.
+* The Newton step is only solved to a relative residual of `1e-6`, which halves its iterations
+  without changing the results.
+* The fold problem with `mu = 9`, `n = 22500` takes 28 s with `ns`, mostly in GMRES.
 * Wave 5 breaks the C ABI, so `hompack-python` needs a matching update.
 
 ## Reference data
