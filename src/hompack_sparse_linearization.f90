@@ -86,8 +86,6 @@ module hompack_sparse_linearization
          !! Preconditioner of `M`. Only used by the iterative solver.
       type(gmres_solver) :: gmres
          !! Iterative solver.
-      integer :: iterations = 0
-         !! Iterations of the last solution with the iterative solver.
       integer(int64) :: total_iterations = 0
          !! Iterations of all the solutions with the iterative solver since the initialization.
       real(dp), allocatable :: b(:), z(:)
@@ -288,6 +286,7 @@ contains
 
       status = HOMPACK_CALLBACK_ERROR
       ierr = 0
+      self%iterations = 0
 
       associate (n => self%n, callbacks => self%callbacks, lambda => y(1), &
                  x => y(2:self%n + 1), values => self%values, matrix => self%matrix, &
@@ -413,7 +412,7 @@ contains
 
    end subroutine sparse_linearization_evaluate_fd
 
-   subroutine sparse_linearization_tangent(self, ypold, yp, status)
+   subroutine sparse_linearization_tangent(self, ypold, yp, status, max_iterations)
    !! Compute the tangent vector, and leave the matrix `M` ready for the Newton step. See
    !! [[homotopy_linearization]].
 
@@ -421,6 +420,7 @@ contains
       real(dp), intent(in), contiguous :: ypold(:)
       real(dp), intent(out), contiguous :: yp(:)
       integer, intent(out) :: status
+      integer, intent(in), optional :: max_iterations
 
       integer :: i
 
@@ -429,7 +429,7 @@ contains
          b(1:n) = ypold(2:)
          b(n + 1) = ypold(1)
          z = b
-         call self%solve_kernel(status)
+         call self%solve_kernel(status, max_iterations)
 
          if (status == HOMPACK_RANK_LOSS .or. status == HOMPACK_LINEAR_FAILED) then
             ! The kernel may be orthogonal to 'ypold'. Use a vector without any structure,
@@ -437,7 +437,7 @@ contains
             b = [(one + sin(real(i, dp)), i=1, n + 1)]
             b = b/norm2(b)
             z = zero
-            call self%solve_kernel(status)
+            call self%solve_kernel(status, max_iterations)
          end if
          if (status /= HOMPACK_NONE) return
 
@@ -501,7 +501,7 @@ contains
       integer, intent(in), optional :: max_iterations
          !! Maximum number of iterations. By default, the limit of the iterative solver.
 
-      integer :: gmres_status, lu_status
+      integer :: iterations, gmres_status, lu_status
 
       if (self%linear_solver == HOMPACK_LINEAR_DIRECT) then
          call self%lu%solve(self%matrix, self%b(:), self%z(:), lu_status)
@@ -518,12 +518,13 @@ contains
          return
       end if
 
-      call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, self%iterations, &
+      call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, iterations, &
                             gmres_status, reduction=reduction, max_iterations=max_iterations)
-      self%total_iterations = self%total_iterations + self%iterations
+      self%total_iterations = self%total_iterations + iterations
       select case (gmres_status)
       case (GMRES_CONVERGED)
          status = HOMPACK_NONE
+         self%iterations = max(self%iterations, iterations)
       case (GMRES_MEMORY_ERROR)
          status = HOMPACK_MEMORY_ERROR
       case default
@@ -534,7 +535,7 @@ contains
 
    end subroutine sparse_linearization_solve_system
 
-   subroutine sparse_linearization_solve_kernel(self, status)
+   subroutine sparse_linearization_solve_kernel(self, status, max_iterations)
    !! Find the vector `z` in the kernel of the Jacobian whose scalar product with `b` is one.
 
       class(sparse_linearization), intent(inout) :: self
@@ -543,6 +544,8 @@ contains
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS`, `HOMPACK_LINEAR_FAILED` or
          !! `HOMPACK_MEMORY_ERROR`.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations. By default, the limit of the iterative solver.
 
       real(dp) :: scale
 
@@ -550,7 +553,7 @@ contains
       if (status /= HOMPACK_NONE) return
       self%b = zero
       self%b(self%n + 1) = scale
-      call self%solve_system(status)
+      call self%solve_system(status, max_iterations=max_iterations)
 
    end subroutine sparse_linearization_solve_kernel
 
@@ -579,7 +582,7 @@ contains
 
    end subroutine sparse_linearization_solve_step
 
-   subroutine sparse_linearization_newton_step(self, rho, yp, dz, status)
+   subroutine sparse_linearization_newton_step(self, rho, yp, dz, status, max_iterations)
    !! Compute the Newton step with the matrix set by `tangent`. See
    !! [[homotopy_linearization]].
 
@@ -588,8 +591,9 @@ contains
       real(dp), intent(in), contiguous :: yp(:)
       real(dp), intent(out), contiguous :: dz(:)
       integer, intent(out) :: status
+      integer, intent(in), optional :: max_iterations
 
-      call self%solve_step(rho, dz, status)
+      call self%solve_step(rho, dz, status, max_iterations)
 
       ! Any solution, without its component in the kernel, is the one of minimum norm
       if (status == HOMPACK_NONE) dz = dz - dot_product(dz, yp)*yp

@@ -16,6 +16,12 @@ module hompack_linearization
    private
 
    public :: homotopy_linearization, new_dense_linearization
+   public :: iteration_budget, extended_budget
+
+   integer, parameter :: MIN_BUDGET = 100
+      !! Lower bound of `iteration_budget`.
+   integer, parameter :: BUDGET_FACTOR = 5
+      !! Ratio of `iteration_budget` and the iterations needed at the last point of the curve.
 
    type, abstract :: homotopy_linearization
    !! Linear approximation of the homotopy map at a point. `evaluate` sets the point;
@@ -23,6 +29,9 @@ module hompack_linearization
       logical :: has_rhojac = .false.
          !! Whether the Jacobian of curve-tracking problems is supplied by the user. If so,
          !! `evaluate` does not call `rho`, unless its value is requested.
+      integer :: iterations = 0
+         !! Largest number of iterations needed to solve a linear system since the last call to
+         !! `evaluate`. Zero if the systems are solved with a direct method.
    contains
       procedure(evaluate_i), deferred :: evaluate
       procedure(tangent_i), deferred :: tangent
@@ -50,7 +59,7 @@ module hompack_linearization
             !! Value of the homotopy map. `Shape: (n)`.
       end subroutine evaluate_i
 
-      subroutine tangent_i(self, ypold, yp, status)
+      subroutine tangent_i(self, ypold, yp, status, max_iterations)
       !! Compute the unit vector `yp` in the kernel of the Jacobian, i.e., the tangent `dy/ds`
       !! to the zero curve. Its sign is such that it makes an acute angle with `ypold`.
          import :: dp, homotopy_linearization
@@ -62,9 +71,13 @@ module hompack_linearization
          integer, intent(out) :: status
             !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS`, `HOMPACK_LINEAR_FAILED` (which a smaller
             !! step may avoid), `HOMPACK_MEMORY_ERROR` or `HOMPACK_INTERNAL_ERROR`.
+         integer, intent(in), optional :: max_iterations
+            !! Iterations after which an iterative method gives up on a linear system, with
+            !! `HOMPACK_LINEAR_FAILED`. By default, it only does so after very many. Direct
+            !! methods ignore it.
       end subroutine tangent_i
 
-      subroutine newton_step_i(self, rho, yp, dz, status)
+      subroutine newton_step_i(self, rho, yp, dz, status, max_iterations)
       !! Compute the Newton step: the solution of minimum norm of `[d rho] dz = -rho`.
          import :: dp, homotopy_linearization
          class(homotopy_linearization), intent(inout) :: self
@@ -75,6 +88,8 @@ module hompack_linearization
          real(dp), intent(out), contiguous :: dz(:)
             !! Newton step. `Shape: (n+1)`.
          integer, intent(out) :: status
+            !! Same as in `tangent`.
+         integer, intent(in), optional :: max_iterations
             !! Same as in `tangent`.
       end subroutine newton_step_i
    end interface
@@ -105,6 +120,27 @@ module hompack_linearization
    end type dense_linearization
 
 contains
+
+   pure integer function iteration_budget(needed) result(budget)
+   !! Iterations allowed to each linear system of the corrector, if the ones at the last point
+   !! of the zero curve needed `needed` iterations.
+   !!
+   !! If the predictor goes too far, the Jacobian there can be strongly indefinite, e.g. if it
+   !! is positive definite along the curve but \(\lambda\) is well above one. An iterative
+   !! method would then take thousands of iterations, while a shorter step needs about as many
+   !! as the last point of the curve. Therefore, the method is only allowed a few times this
+   !! number, and the step size is reduced if it fails. The budget is relative, and extended
+   !! after each failure (see `extended_budget`), so that it adapts to problems that always
+   !! need many iterations.
+      integer, intent(in) :: needed
+      budget = max(MIN_BUDGET, BUDGET_FACTOR*min(needed, huge(1)/BUDGET_FACTOR))
+   end function iteration_budget
+
+   pure integer function extended_budget(budget) result(extended)
+   !! Iterations allowed after a failure with `budget` iterations.
+      integer, intent(in) :: budget
+      extended = 2*min(budget, huge(1)/2)
+   end function extended_budget
 
    subroutine new_dense_linearization(linearization, callbacks, n, stat)
    !! Create a linearization with a full Jacobian, after releasing the previous one.
@@ -152,7 +188,7 @@ contains
 
    end subroutine dense_linearization_evaluate
 
-   subroutine dense_linearization_tangent(self, ypold, yp, status)
+   subroutine dense_linearization_tangent(self, ypold, yp, status, max_iterations)
    !! Factorize the Jacobian, check that it has full rank, and compute the tangent vector.
    !! See [[homotopy_linearization]].
 
@@ -160,6 +196,7 @@ contains
       real(dp), intent(in), contiguous :: ypold(:)
       real(dp), intent(out), contiguous :: yp(:)
       integer, intent(out) :: status
+      integer, intent(in), optional :: max_iterations
 
       integer :: i, info
 
@@ -190,7 +227,7 @@ contains
 
    end subroutine dense_linearization_tangent
 
-   subroutine dense_linearization_newton_step(self, rho, yp, dz, status)
+   subroutine dense_linearization_newton_step(self, rho, yp, dz, status, max_iterations)
    !! Compute the Newton step from the factorization. See [[homotopy_linearization]].
 
       class(dense_linearization), intent(inout) :: self
@@ -198,6 +235,7 @@ contains
       real(dp), intent(in), contiguous :: yp(:)
       real(dp), intent(out), contiguous :: dz(:)
       integer, intent(out) :: status
+      integer, intent(in), optional :: max_iterations
 
       real(dp) :: sigma
       integer :: i, info

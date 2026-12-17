@@ -3,8 +3,10 @@ program test_ns
 !! `nf`, so these tests are about the sparse Jacobian.
 
    use iso_c_binding, only: c_ptr
+   use, intrinsic :: iso_fortran_env, only: int64
    use hompack_kinds, only: dp, zero, one
    use hompack
+   use hompack_sparse_linearization, only: sparse_linearization
    use test_assertions
    use test_callbacks
    use test_conformance
@@ -31,6 +33,7 @@ program test_ns
       call test_failures()
       call test_interleaved_solvers()
    end do
+   call test_iterative_cost()
 
    write (*, "(a)") "All ns object-interface tests passed."
 
@@ -399,6 +402,43 @@ contains
          end if
       end do
    end subroutine test_chain
+
+   subroutine test_iterative_cost()
+      !! The predictor overshoots `lambda = 1`, where the Jacobian is strongly indefinite. The
+      !! solver must reduce the step size instead of insisting on these linear systems, which
+      !! would take about 210000 iterations instead of 4100.
+      integer, parameter :: n = 80**2
+      type(xs_callbacks) :: callbacks
+      type(ns_solver) :: solver
+      type(hompack_status) :: status
+      type(hompack_result) :: direct, iterative
+      integer, allocatable :: row_ptr(:), col_ind(:)
+      real(dp), allocatable :: x0(:)
+      integer(int64) :: iterations
+
+      callbacks%f => bratu_f
+      callbacks%fjacs => bratu_fjacs
+      allocate (x0(n), source=zero)
+      call fold_pattern(n, row_ptr, col_ind)
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, row_ptr, col_ind)
+      direct = solver%solve(x0)
+      call assert_integer_equal(direct%status%code, HOMPACK_SUCCESS, "Bratu direct status")
+
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, row_ptr, col_ind, &
+                                 linear_solver=HOMPACK_LINEAR_ITERATIVE)
+      iterative = solver%solve(x0)
+      call assert_integer_equal(iterative%status%code, HOMPACK_SUCCESS, "Bratu iterative status")
+      ! The solution is sensitive to the error of `lambda`, which the tolerances allow
+      call assert_vector_close(iterative%x, direct%x, 1e-8_dp, zero, "Bratu solution")
+      iterations = 0
+      select type (linearization => solver%state%linearization)
+      type is (sparse_linearization)
+         iterations = linearization%total_iterations
+      end select
+      call assert_true(iterations > 0_int64, "Bratu iterations are counted")
+      call assert_true(iterations < 10000_int64, "Bratu linear iterations")
+      call assert_true(iterative%steps <= 2*direct%steps, "Bratu steps")
+   end subroutine test_iterative_cost
 
    subroutine test_interleaved_solvers()
       !! Two solvers do not share any data: alternating their steps does not change the result.

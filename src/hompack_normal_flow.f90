@@ -11,7 +11,8 @@ module hompack_normal_flow
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_NEWTON_FAILED, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
                                    HOMPACK_NONFINITE, HOMPACK_LINEAR_FAILED
-   use hompack_linearization, only: homotopy_linearization
+   use hompack_linearization, only: homotopy_linearization, iteration_budget, &
+                                    extended_budget
    use hompack_numerics, only: qofs
    use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
                                           check_pc_config, check_step_bounds, &
@@ -156,7 +157,8 @@ contains
    end subroutine normal_flow_state_take_step
 
    subroutine normal_flow_state_correct(self, callbacks, z, dz)
-   !! Compute the Newton step at `z`, used to find the point at \(\lambda=1\).
+   !! Compute the Newton step at `z`, used to find the point at \(\lambda=1\). A failure of
+   !! the linear solver ends the search, so its iterations are not limited.
 
       class(normal_flow_state), intent(inout) :: self
          !! State object.
@@ -190,7 +192,7 @@ contains
          !! Step-size control parameters.
 
       real(dp) :: dcalc, hfail, ht, lcalc, rcalc
-      integer :: itnum, failure
+      integer :: itnum, failure, linear_limit
       logical :: first, failed, converged
 
       call state%begin_step()
@@ -216,6 +218,9 @@ contains
             state%yp = ws%wp
          end if
 
+         ! The last linear systems solved were those at the current point
+         linear_limit = iteration_budget(state%linearization%iterations)
+
          do
             ! Predict with a linear extrapolation on the first step, and with the Hermite
             ! cubic interpolant afterwards, then correct. The tangents computed by the
@@ -223,13 +228,13 @@ contains
             if (first) then
                ws%w = state%y + state%h*state%yp
                ws%z0 = ws%w
-               call newton_corrector(state, state%ypold, converged, failure, &
+               call newton_corrector(state, state%ypold, linear_limit, converged, failure, &
                                      itnum, lcalc, rcalc)
             else
                ws%w = qofs(state%yold, state%ypold, state%y, state%yp, state%hold, &
                            state%hold + state%h)
                ws%z0 = ws%w
-               call newton_corrector(state, state%yp, converged, failure, &
+               call newton_corrector(state, state%yp, linear_limit, converged, failure, &
                                      itnum, lcalc, rcalc)
             end if
             if (state%status /= HOMPACK_NONE) return
@@ -240,6 +245,7 @@ contains
                state%status = failure
                return
             end if
+            if (failure == HOMPACK_LINEAR_FAILED) linear_limit = extended_budget(linear_limit)
             ! Record the step size that failed, except on the first step
             if (.not. first) then
                failed = .true.
@@ -294,8 +300,8 @@ contains
 
    end subroutine step_normal_flow
 
-   subroutine newton_corrector(state, orientation, converged, failure, itnum, &
-                               lcalc, rcalc)
+   subroutine newton_corrector(state, orientation, linear_limit, converged, failure, &
+                               itnum, lcalc, rcalc)
    !! Return the predicted point `workspace%w` to the zero curve with at most `MAX_NEWTON`
    !! Newton iterations. On convergence, `workspace%w` is the corrected point,
    !! `workspace%wp` the tangent there, and `workspace%z1` the first iterate.
@@ -306,6 +312,8 @@ contains
          !! State variables of the solver.
       real(dp), intent(in), contiguous :: orientation(:)
          !! Tangent vector that orients the ones computed along the iteration.
+      integer, intent(in) :: linear_limit
+         !! Maximum number of iterations to solve each linear system, see `iteration_budget`.
       logical, intent(out) :: converged
          !! Whether the iteration converged.
       integer, intent(out) :: failure
@@ -331,7 +339,7 @@ contains
          do iter = 1, MAX_NEWTON
 
             ! Calculate the Newton step 'tz' at the current point 'w'
-            call tangent_and_step(state, ws%w, orientation, ws%wp, ws%tz)
+            call tangent_and_step(state, ws%w, orientation, ws%wp, ws%tz, linear_limit)
             if (state%status == HOMPACK_NONFINITE .or. &
                 state%status == HOMPACK_LINEAR_FAILED) then
                failure = state%status
@@ -365,7 +373,7 @@ contains
 
    end subroutine newton_corrector
 
-   subroutine tangent_and_step(state, y, ypold, yp, tz)
+   subroutine tangent_and_step(state, y, ypold, yp, tz, max_iterations)
    !! Evaluate the homotopy map and its Jacobian at `y`, and compute the unit tangent vector
    !! and the Newton step. The value of the map is left in `workspace%rho`, and the outcome
    !! in `state%status`.
@@ -380,6 +388,8 @@ contains
          !! Unit tangent vector. `Shape: (n+1)`.
       real(dp), intent(out), contiguous :: tz(:)
          !! Newton step. `Shape: (n+1)`.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations to solve each linear system, if not solved directly.
 
       associate (rho => state%workspace%rho)
 
@@ -388,10 +398,10 @@ contains
                                            state%njev, state%status, rho)
          if (state%status /= HOMPACK_NONE) return
 
-         call state%linearization%tangent(ypold, yp, state%status)
+         call state%linearization%tangent(ypold, yp, state%status, max_iterations)
          if (state%status /= HOMPACK_NONE) return
 
-         call state%linearization%newton_step(rho, yp, tz, state%status)
+         call state%linearization%newton_step(rho, yp, tz, state%status, max_iterations)
 
       end associate
 

@@ -10,6 +10,7 @@ module hompack_qs
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_augmented, only: qf_config, resolve_qf_config, augmented_state
+   use hompack_linearization, only: iteration_budget, extended_budget
    use hompack_sparse_linearization, only: sparse_linearization, check_linear_solver
    use hompack_sparse_matrix, only: check_csr_pattern
    implicit none
@@ -19,10 +20,6 @@ module hompack_qs
 
    integer, parameter :: MAX_NEWTON = 4
       !! Newton iterations allowed in a step before the step size is reduced.
-   integer, parameter :: MIN_LINEAR_ITERATIONS = 100
-      !! Lower bound of `linear_limit`.
-   integer, parameter :: LINEAR_LIMIT_FACTOR = 5
-      !! Ratio of `linear_limit` and the iterations needed at the last point of the curve.
 
    type, extends(augmented_state) :: qs_state
    !! State variables for [[qs_solver]].
@@ -255,14 +252,7 @@ contains
    !! Return the predicted point `z` to the zero curve with the Newton iteration.
    !! `self%status` is set if an evaluation fails; otherwise, `converged` tells whether
    !! the tolerances were reached.
-   !!
-   !! If the predictor goes too far, the Jacobian there can be strongly indefinite, e.g. if it
-   !! is positive definite along the curve but \(\lambda\) is well above one. The iterative
-   !! linear solver would then take thousands of iterations, while a shorter step needs about
-   !! as many as the last point of the curve. Therefore, the solver is only allowed a few
-   !! times this number, and the step size is reduced if it fails. The limit is relative, and
-   !! doubled after each failure, so that it adapts to problems that always need many
-   !! iterations.
+   !! The iterations of the linear solver are limited, see `iteration_budget`.
 
       class(qs_state), intent(inout) :: self
          !! State object.
@@ -284,8 +274,8 @@ contains
       ! The tangent can take few iterations only because the previous one is a good initial
       ! approximation, so it is not enough to estimate those of the Newton step
       if (.not. rebuild) &
-         self%linear_limit = max(MIN_LINEAR_ITERATIONS, LINEAR_LIMIT_FACTOR* &
-                                 max(self%newton_iterations, self%linearization%iterations))
+         self%linear_limit = iteration_budget(max(self%newton_iterations, &
+                                                  self%linearization%iterations))
 
       do iter = 1, MAX_NEWTON
 
@@ -301,8 +291,8 @@ contains
 
       end do
 
-      if (self%status == HOMPACK_LINEAR_FAILED .and. self%linear_limit < huge(1)/2) &
-         self%linear_limit = 2*self%linear_limit
+      if (self%status == HOMPACK_LINEAR_FAILED) &
+         self%linear_limit = extended_budget(self%linear_limit)
 
       ! The system is also singular if the curve has turned by 90 degrees, so this is only a
       ! failure to converge, unless the step size cannot be reduced further
