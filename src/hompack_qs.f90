@@ -6,7 +6,7 @@ module hompack_qs
    use hompack_problem, only: problem_callbacks, xs_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
-                                   HOMPACK_RANK_LOSS
+                                   HOMPACK_RANK_LOSS, HOMPACK_LINEAR_FAILED
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_augmented, only: qf_config, resolve_qf_config, augmented_state
@@ -19,6 +19,10 @@ module hompack_qs
 
    integer, parameter :: MAX_NEWTON = 4
       !! Newton iterations allowed in a step before the step size is reduced.
+   integer, parameter :: MIN_LINEAR_ITERATIONS = 100
+      !! Lower bound of `linear_limit`.
+   integer, parameter :: LINEAR_LIMIT_FACTOR = 5
+      !! Ratio of `linear_limit` and the iterations needed at the last point of the curve.
 
    type, extends(augmented_state) :: qs_state
    !! State variables for [[qs_solver]].
@@ -26,6 +30,10 @@ module hompack_qs
          !! Linear algebra of the method, with the callbacks that evaluate the Jacobian.
       real(dp), allocatable :: rho(:)
          !! Workspace for the homotopy map. `Shape: (n)`.
+      integer :: newton_iterations = 0
+         !! Iterations of the linear solver for the last Newton step that converged.
+      integer :: linear_limit = 0
+         !! Iterations allowed to the linear solver for a Newton step of the corrector.
    contains
       procedure :: alloc => qs_state_alloc
       procedure :: tangent => qs_state_tangent
@@ -160,6 +168,7 @@ contains
          !! Parameter vector.
 
       call self%state%reset(self%problem_type, x0, a)
+      self%state%newton_iterations = 0
 
    end subroutine qs_solver_reset_state
 
@@ -206,7 +215,8 @@ contains
    end subroutine qs_state_tangent
 
    subroutine qs_state_correct(self, callbacks, z, dz)
-   !! Compute the Newton step at `z` in the hyperplane normal to the tangent `yp`.
+   !! Compute the Newton step at `z`, used to find the point at \(\lambda=1\). A failure of
+   !! the linear solver ends the search, so its iterations are not limited.
 
       class(qs_state), intent(inout) :: self
          !! State object. `status` is set.
@@ -217,24 +227,50 @@ contains
       real(dp), intent(out), contiguous :: dz(:)
          !! Newton step. `Shape: (n+1)`.
 
-      call self%linearization%evaluate(self%problem_type, self%a(:), z, self%nfev, self%njev, &
-                                       self%status, self%rho)
-      if (self%status /= HOMPACK_NONE) return
-      call self%linearization%hyperplane_step(self%rho(:), self%yp(:), dz, self%status)
+      call newton_step(self, z, dz)
 
    end subroutine qs_state_correct
+
+   subroutine newton_step(state, z, dz, max_iterations)
+   !! Compute the Newton step at `z` in the hyperplane normal to the tangent `yp`.
+
+      class(qs_state), intent(inout) :: state
+         !! State object. `status` is set.
+      real(dp), intent(in), contiguous :: z(:)
+         !! Current estimate. `Shape: (n+1)`.
+      real(dp), intent(out), contiguous :: dz(:)
+         !! Newton step. `Shape: (n+1)`.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations of the iterative linear solver.
+
+      call state%linearization%evaluate(state%problem_type, state%a(:), z, state%nfev, &
+                                        state%njev, state%status, state%rho)
+      if (state%status /= HOMPACK_NONE) return
+      call state%linearization%hyperplane_step(state%rho(:), state%yp(:), dz, state%status, &
+                                               max_iterations)
+
+   end subroutine newton_step
 
    subroutine qs_state_correct_prediction(self, callbacks, rebuild, z, converged)
    !! Return the predicted point `z` to the zero curve with the Newton iteration.
    !! `self%status` is set if an evaluation fails; otherwise, `converged` tells whether
    !! the tolerances were reached.
+   !!
+   !! If the predictor goes too far, the Jacobian there can be strongly indefinite, e.g. if it
+   !! is positive definite along the curve but \(\lambda\) is well above one. The iterative
+   !! linear solver would then take thousands of iterations, while a shorter step needs about
+   !! as many as the last point of the curve. Therefore, the solver is only allowed a few
+   !! times this number, and the step size is reduced if it fails. The limit is relative, and
+   !! doubled after each failure, so that it adapts to problems that always need many
+   !! iterations.
 
       class(qs_state), intent(inout) :: self
          !! State object.
       type(problem_callbacks), intent(in) :: callbacks
-         !! User-supplied callbacks.
+         !! User-supplied callbacks. Not used: the linearization holds its own.
       logical, intent(in) :: rebuild
-         !! Not used: the Jacobian is evaluated at every iteration.
+         !! Whether a previous attempt of the same step failed. If not, the last system solved
+         !! was the one for the tangent at the current point.
       real(dp), intent(inout), contiguous :: z(:)
          !! Predicted point on input, corrected point on output.
       logical, intent(out) :: converged
@@ -245,18 +281,28 @@ contains
 
       converged = .false.
 
+      ! The tangent can take few iterations only because the previous one is a good initial
+      ! approximation, so it is not enough to estimate those of the Newton step
+      if (.not. rebuild) &
+         self%linear_limit = max(MIN_LINEAR_ITERATIONS, LINEAR_LIMIT_FACTOR* &
+                                 max(self%newton_iterations, self%linearization%iterations))
+
       do iter = 1, MAX_NEWTON
 
-         call self%correct(callbacks, z, dz)
+         call newton_step(self, z, dz, self%linear_limit)
          if (self%status /= HOMPACK_NONE) exit
 
          z = z + dz
          if (norm2(dz) <= self%relerr*norm2(z) + self%abserr) then
             converged = .true.
+            self%newton_iterations = self%linearization%iterations
             return
          end if
 
       end do
+
+      if (self%status == HOMPACK_LINEAR_FAILED .and. self%linear_limit < huge(1)/2) &
+         self%linear_limit = 2*self%linear_limit
 
       ! The system is also singular if the curve has turned by 90 degrees, so this is only a
       ! failure to converge, unless the step size cannot be reduced further

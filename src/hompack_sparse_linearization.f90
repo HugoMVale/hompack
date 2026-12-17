@@ -86,6 +86,10 @@ module hompack_sparse_linearization
          !! Preconditioner of `M`. Only used by the iterative solver.
       type(gmres_solver) :: gmres
          !! Iterative solver.
+      integer :: iterations = 0
+         !! Iterations of the last solution with the iterative solver.
+      integer(int64) :: total_iterations = 0
+         !! Iterations of all the solutions with the iterative solver since the initialization.
       real(dp), allocatable :: b(:), z(:)
          !! Right-hand side and solution of the system. `Shape: (n+1)`.
       real(dp), allocatable :: v(:), vh(:), xh(:), h(:), map(:)
@@ -484,7 +488,7 @@ contains
 
    end subroutine sparse_linearization_set_last_row
 
-   subroutine sparse_linearization_solve_system(self, status, reduction)
+   subroutine sparse_linearization_solve_system(self, status, reduction, max_iterations)
    !! Solve `M*z = b`. The iterative method starts from the value of `z`.
 
       class(sparse_linearization), intent(inout) :: self
@@ -494,8 +498,10 @@ contains
       real(dp), intent(in), optional :: reduction
          !! Relative residual of an acceptable solution. By default, the solution is as
          !! accurate as possible, which the direct solver always tries to achieve.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations. By default, the limit of the iterative solver.
 
-      integer :: iterations, gmres_status, lu_status
+      integer :: gmres_status, lu_status
 
       if (self%linear_solver == HOMPACK_LINEAR_DIRECT) then
          call self%lu%solve(self%matrix, self%b(:), self%z(:), lu_status)
@@ -512,8 +518,9 @@ contains
          return
       end if
 
-      call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, iterations, gmres_status, &
-                            reduction=reduction)
+      call self%gmres%solve(self%matrix, self%ilu, self%b, self%z, self%iterations, &
+                            gmres_status, reduction=reduction, max_iterations=max_iterations)
+      self%total_iterations = self%total_iterations + self%iterations
       select case (gmres_status)
       case (GMRES_CONVERGED)
          status = HOMPACK_NONE
@@ -547,7 +554,7 @@ contains
 
    end subroutine sparse_linearization_solve_kernel
 
-   subroutine sparse_linearization_solve_step(self, rho, dz, status)
+   subroutine sparse_linearization_solve_step(self, rho, dz, status, max_iterations)
    !! Solve `[d rho] dz = -rho`, with `dz` orthogonal to the last row of `M`.
 
       class(sparse_linearization), intent(inout) :: self
@@ -557,12 +564,15 @@ contains
          !! Solution. `Shape: (n+1)`.
       integer, intent(out) :: status
          !! Same as in `solve_kernel`.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations. By default, the limit of the iterative solver.
 
       associate (n => self%n)
          self%b(1:n) = -rho
          self%b(n + 1) = zero
          self%z = zero
-         call self%solve_system(status, reduction=NEWTON_REDUCTION)
+         call self%solve_system(status, reduction=NEWTON_REDUCTION, &
+                                max_iterations=max_iterations)
          dz(1) = self%z(n + 1)
          dz(2:) = self%z(1:n)
       end associate
@@ -586,7 +596,8 @@ contains
 
    end subroutine sparse_linearization_newton_step
 
-   subroutine sparse_linearization_hyperplane_step(self, rho, normal, dz, status)
+   subroutine sparse_linearization_hyperplane_step(self, rho, normal, dz, status, &
+                                                   max_iterations)
    !! Compute the Newton step in a hyperplane: the solution of `[d rho] dz = -rho` that is
    !! orthogonal to `normal`. Unlike `newton_step`, it can be called right after `evaluate`,
    !! because it does not need the tangent.
@@ -601,6 +612,9 @@ contains
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS` (also if the hyperplane contains the tangent),
          !! `HOMPACK_LINEAR_FAILED` or `HOMPACK_MEMORY_ERROR`.
+      integer, intent(in), optional :: max_iterations
+         !! Number of iterations after which the iterative solver gives up, with
+         !! `HOMPACK_LINEAR_FAILED`. By default, it only does so after very many.
 
       real(dp) :: scale
 
@@ -608,7 +622,7 @@ contains
       self%b(self%n + 1) = normal(1)
       call self%set_last_row(self%b(:), scale, status)
       if (status /= HOMPACK_NONE) return
-      call self%solve_step(rho, dz, status)
+      call self%solve_step(rho, dz, status, max_iterations)
 
    end subroutine sparse_linearization_hyperplane_step
 

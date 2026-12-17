@@ -112,7 +112,7 @@ contains
    end subroutine gmres_solver_reserve
 
    subroutine gmres_solver_solve(self, matrix, preconditioner, b, x, iterations, status, &
-                                 reduction)
+                                 reduction, max_iterations)
    !! Solve `A*x = b`.
    !!
    !! The aim is to reduce the residual to about 10 units of roundoff, relative to the largest
@@ -135,19 +135,23 @@ contains
       real(dp), intent(in), optional :: reduction
          !! Largest acceptable ratio of the norms of the residual and of `b`, if the solution
          !! does not need to be accurate to rounding level.
+      integer, intent(in), optional :: max_iterations
+         !! Maximum number of iterations, if lower than the one of the solver.
 
       integer, parameter :: increment = 4
       real(dp), parameter :: cond_max = one/(50*eps64)
 
       real(dp) :: anorm, rtol, scale, tol, tol_loose, rnorm, rnorm_old, &
                   sigma_max, sigma_min
-      integer :: i, k, restart, stat
+      integer :: i, k, limit, restart, stat
       logical :: singular
 
       iterations = 0
       restart = self%restart
+      limit = self%max_iterations
+      if (present(max_iterations)) limit = min(limit, max_iterations)
 
-      associate (n => self%n, max_iterations => self%max_iterations)
+      associate (n => self%n)
 
          call residual(rnorm)
          scale = max(rnorm, dnrm2(n, b, 1))
@@ -170,7 +174,7 @@ contains
             else if (rnorm <= tol) then
                status = GMRES_CONVERGED
                return
-            else if (iterations >= max_iterations) then
+            else if (iterations >= limit) then
                status = GMRES_ITER_LIMIT
                return
             end if
@@ -200,13 +204,12 @@ contains
                self%w(k + 1) = -self%s(k)*self%w(k)
                self%w(k) = self%c(k)*self%w(k)
                rnorm = abs(self%w(k + 1))
-               if (rnorm <= tol .or. iterations >= max_iterations .or. k == n) exit arnoldi
+               if (rnorm <= tol .or. iterations >= limit .or. k == n) exit arnoldi
 
                if (k == restart) then
                   ! Continue this cycle if restarting would take too many iterations
                   if (restart == self%restart_max) exit arnoldi
-                  if (iterations_left(k, rnorm) < 40.0_dp*(max_iterations - iterations)) &
-                     exit arnoldi
+                  if (iterations_left(k, rnorm) < 40.0_dp*(limit - iterations)) exit arnoldi
                   restart = min(restart + increment, self%restart_max)
                   call self%reserve(restart, stat)
                   if (stat /= 0) then
@@ -232,7 +235,7 @@ contains
                   status = GMRES_STAGNATED
                end if
                return
-            else if (iterations_left(k, rnorm) >= 70.0_dp*(max_iterations - iterations)) then
+            else if (iterations_left(k, rnorm) >= 70.0_dp*(limit - iterations)) then
                if (restart < self%restart_max) then
                   restart = min(restart + increment, self%restart_max)
                   call self%reserve(restart, stat)
@@ -240,8 +243,7 @@ contains
                      status = GMRES_MEMORY_ERROR
                      return
                   end if
-               else if (iterations_left(k, rnorm) >= &
-                        1.0e3_dp*(max_iterations - iterations)) then
+               else if (iterations_left(k, rnorm) >= 1.0e3_dp*(limit - iterations)) then
                   status = merge(GMRES_CONVERGED, GMRES_STAGNATED, rnorm <= tol_loose)
                   return
                end if

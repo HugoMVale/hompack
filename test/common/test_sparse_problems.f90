@@ -8,6 +8,8 @@ module test_sparse_problems
 !!   on a square grid, with `a = [mu, epsilon]` and any square number `n` of unknowns. For
 !!   `epsilon = 0.2`, the zero curve from `x = 0` has no folds if `mu = 9`, and two if
 !!   `mu = 12`.
+!! * `bratu`: the fold problem with `mu = 1`, `epsilon = 0` and `lambda = 1`, solved as a
+!!   zero-finding problem.
 !!
 !! The sparsity patterns are in compressed sparse row format, with 1-based sorted indices,
 !! and only contain structural nonzeros. They are those of `df/dx` and `d rho/dx`; the
@@ -24,6 +26,7 @@ module test_sparse_problems
    public :: coupled_values
    public :: fold_rho, fold_rhojac
    public :: fold_pattern, fold_values
+   public :: bratu_f
    public :: csr_to_dense
 
    type, public :: reference_run
@@ -72,6 +75,8 @@ module test_sparse_problems
       !! Euclidean norm of the solution.
    real(dp), parameter, public :: FOLD_MAX_FOLDED = 86.53657478988546_dp
    real(dp), parameter, public :: FOLD_NORM_FOLDED = 517.9806400022885_dp
+   real(dp), parameter, public :: BRATU_A(2) = [one, zero]
+      !! Parameter vector of the fold problem that gives the Bratu problem.
    type(reference_run), parameter, public :: FOLD_MILD_DS = reference_run(84, 12.75286113613750_dp)
    type(reference_run), parameter, public :: FOLD_MILD_NS = reference_run(27, 12.75263235603272_dp)
    type(reference_run), parameter, public :: FOLD_MILD_QS = reference_run(39, 12.75261334744004_dp)
@@ -232,6 +237,17 @@ contains
       end do
       ierr = 0
    end subroutine fold_rho
+
+   subroutine bratu_f(n, x, v, ierr, data)
+   !! Evaluate the residuals of the Bratu problem.
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      call fold_rho(n, size(BRATU_A), BRATU_A, one, x, v, ierr, data)
+   end subroutine bratu_f
 
    subroutine fold_pattern(n, row_ptr, col_ind)
    !! Sparsity pattern of `d rho/dx` of the fold problem.

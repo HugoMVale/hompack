@@ -271,8 +271,10 @@ contains
 
    subroutine test_iteration_limit()
       type(csr_matrix) :: matrix
+      type(ilu_factorization) :: ilu
+      type(gmres_solver) :: gmres
       real(dp) :: b(20), x(20)
-      integer :: iterations, status
+      integer :: iterations, stat, status
 
       call cyclic_shift(20, 0.9_dp, matrix)
       b = zero
@@ -281,6 +283,19 @@ contains
       call solve(matrix, b, x, iterations, status, restart=1, max_iterations=1)
       call assert_integer_equal(status, GMRES_ITER_LIMIT, "iteration limit status")
       call assert_integer_equal(iterations, 1, "iteration limit count")
+
+      ! The limit of a single solution can only be lower than the one of the solver
+      call new_ilu_factorization(ilu, matrix, stat)
+      call ilu%factorize(matrix)
+      call new_gmres_solver(gmres, 20, stat, restart=1)
+      gmres%max_iterations = 3
+      x = zero
+      call gmres%solve(matrix, ilu, b, x, iterations, status, max_iterations=2)
+      call assert_integer_equal(status, GMRES_ITER_LIMIT, "argument limit status")
+      call assert_integer_equal(iterations, 2, "argument limit count")
+      x = zero
+      call gmres%solve(matrix, ilu, b, x, iterations, status, max_iterations=100)
+      call assert_integer_equal(iterations, 3, "solver limit count")
    end subroutine test_iteration_limit
 
    subroutine test_nonfinite()

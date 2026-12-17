@@ -2,6 +2,7 @@ program test_qs
 !! Test suite for the sparse solver of [[hompack_qs]]. The steps are those of
 !! `qf`, but the corrector is another.
 
+   use, intrinsic :: iso_fortran_env, only: int64
    use hompack_kinds, only: dp, zero
    use hompack
    use test_assertions
@@ -27,6 +28,7 @@ program test_qs
       call test_failures()
       call test_invalid_pattern()
    end do
+   call test_iterative_cost()
 
    write (*, "(a)") "All qs object-interface tests passed."
 
@@ -125,6 +127,39 @@ contains
       call assert_true(abs(result%njev - njev) <= 1 + njev/20, &
                        message//" fold Jacobian evaluations")
    end subroutine test_fold
+
+   subroutine test_iterative_cost()
+      !! The predictor overshoots `lambda = 1`, where the Jacobian is strongly indefinite. The
+      !! solver must reduce the step size instead of insisting on these linear systems, which
+      !! would take about 76000 iterations instead of 2200.
+      integer, parameter :: n = 60**2
+      type(xs_callbacks) :: callbacks
+      type(qs_solver) :: solver
+      type(hompack_status) :: status
+      type(hompack_result) :: direct, iterative
+      integer, allocatable :: row_ptr(:), col_ind(:)
+      real(dp), allocatable :: x0(:)
+
+      callbacks%f => bratu_f
+      callbacks%fjacs => bratu_fjacs
+      allocate (x0(n), source=zero)
+      call fold_pattern(n, row_ptr, col_ind)
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, row_ptr, col_ind)
+      direct = solver%solve(x0)
+      call assert_integer_equal(direct%status%code, HOMPACK_SUCCESS, "Bratu direct status")
+
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, n, row_ptr, col_ind, &
+                                 linear_solver=HOMPACK_LINEAR_ITERATIVE)
+      iterative = solver%solve(x0)
+      call assert_integer_equal(iterative%status%code, HOMPACK_SUCCESS, "Bratu iterative status")
+      ! The solution is sensitive to the error of `lambda`, which the tolerances allow
+      call assert_vector_close(iterative%x, direct%x, 1e-8_dp, zero, "Bratu solution")
+      call assert_true(solver%state%linearization%total_iterations > 0_int64, &
+                       "Bratu iterations are counted")
+      call assert_true(solver%state%linearization%total_iterations < 5000_int64, &
+                       "Bratu linear iterations")
+      call assert_true(iterative%steps <= 2*direct%steps, "Bratu steps")
+   end subroutine test_iterative_cost
 
    subroutine test_relative_tolerance()
       !! The original code stalled if the absolute tolerance was zero.

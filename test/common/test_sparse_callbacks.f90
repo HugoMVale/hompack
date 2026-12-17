@@ -3,7 +3,7 @@ module test_sparse_callbacks
 !! that let the sparse solvers run tests written for dense callbacks, with a full pattern.
 
    use iso_c_binding, only: c_ptr
-   use hompack_kinds, only: dp
+   use hompack_kinds, only: dp, one
    use hompack, only: xf_callbacks, xs_callbacks, fjac_t, rhojac_t
    use test_sparse_problems
    implicit none
@@ -13,6 +13,7 @@ module test_sparse_callbacks
    public :: coupled_fjacs, fold_rhojacs, unsolvable_rhojacs
    public :: dependent_rho, dependent_rhojacs
    public :: scaled_fold_rho, scaled_fold_rhojacs
+   public :: bratu_fjacs
 
    ! Dense callbacks called by the adapters
    procedure(fjac_t), pointer :: dense_fjac => null()
@@ -103,6 +104,23 @@ contains
       call coupled_values(x, values)
       ierr = 0
    end subroutine coupled_fjacs
+
+   subroutine bratu_fjacs(n, nnz, x, values, ierr, data)
+      !! Evaluate the Jacobian of the Bratu problem.
+      integer, intent(in) :: n
+      integer, intent(in) :: nnz
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: values(nnz)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      integer, allocatable :: row_ptr(:), col_ind(:)
+      real(dp) :: drho_dlambda(n)
+
+      call fold_pattern(n, row_ptr, col_ind)
+      call fold_values(BRATU_A, one, x, row_ptr, col_ind, values, drho_dlambda)
+      ierr = 0
+   end subroutine bratu_fjacs
 
    subroutine fold_rhojacs(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
       !! Evaluate the Jacobian of the fold problem.
