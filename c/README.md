@@ -154,7 +154,8 @@ Populate a `hompack_nf_config` with `hompack_nf_config_defaults` and change only
 of interest. A zero-initialized configuration is rejected, because its tolerances and
 `max_steps` are zero. Passing `NULL` selects the defaults.
 
-`hompack_qf_config` has the same fields as `hompack_nf_config`; the default of `bmax` differs.
+`hompack_qf_config` has the same fields as `hompack_nf_config`, except `cursw`, `lideal`, `rideal`,
+`dideal` and `p`, which it lacks; the default of `bmax` is 7 instead of 3.
 The `qf` solver updates an approximation of the Jacobian instead of evaluating it at every
 iteration, so it suits problems whose Jacobian is expensive. This does not apply to `qs`.
 `njev` counts evaluations of the Jacobian callback, and `nfev` those of `f` or `rho`, including
