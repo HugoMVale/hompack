@@ -28,7 +28,8 @@ example/      — Fortran example programs
 external/     — bundled reference BLAS/LAPACK subset (fallback)
 c/            — C header, examples and tests
 export/       — symbol export lists of the shared library, and their check
-legacy/       — sources still to be modernized; not built
+legacy/       — sources of the polynomial solver, still to be modernized; not built
+scripts/      — installation script, and generator of the reference data of the tests
 original/     — untouched HOMPACK90 distribution and papers
 ```
 
@@ -76,8 +77,10 @@ Optional meson flags:
 - **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
 - **Modules**: every module is named `hompack` or `hompack_*`. `hompack` (`src/hompack.f90`) is the whole public Fortran interface: add public entities there, not as re-exports in other modules. Examples use only `hompack`.
 - **Solvers**: extend `hompack_solver_base`, `solver_config` and `curve_state` (`src/hompack_solver.f90`); `solve` and `restart` live in the base type. A solver never modifies its configuration.
+- **Algorithms and linear algebra**: the algorithms (`hompack_normal_flow`, `hompack_ode_tracker`, `hompack_augmented`) do not depend on how the Jacobian is stored; the solver modules (`hompack_nf`, `hompack_df`, `hompack_qf` for dense Jacobians, `hompack_ns`, `hompack_ds`, `hompack_qs` for sparse ones) combine them with a storage format. The tangent and the Newton step come from an extension of `homotopy_linearization` (dense in `src/hompack_linearization.f90`, sparse in `src/hompack_sparse_linearization.f90`).
 - **Type names**: no `_t` suffix for derived types; it is used only for the abstract interfaces of procedures (e.g. `f_t`).
 - **Implicit typing**: Not allowed.
+- **Thread safety**: no module variables that change, and no `save`. No functions with a `character(len=:), allocatable` result either, because gfortran stores its length in static memory: return a fixed length, or use a subroutine. No Fortran I/O in `src/`, not even an internal `write`, because the I/O library of gfortran has data races.
 - **Interfaces**: Explicit interfaces required for BLAS and LAPACK calls — see `src/hompack_blas_interfaces.f90` and `src/hompack_lapack_interfaces.f90`.
 - **Precision**: Use kinds defined in `src/hompack_kinds.f90` instead of hard-coded precision specifiers.
 - **Tests**: behavior shared by all solvers (life cycle, argument validation, problem types, monitor) belongs in `test/common/test_conformance.f90`, which every solver test runs; solver tests only cover what is specific to the method. Tests of a module's routines go in the test program of that module (e.g. `test_core.f90` for `hompack_homotopy`).

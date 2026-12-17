@@ -1,17 +1,17 @@
 module hompack_homotopy
-!! The homotopy map, its Jacobian, and the tangent to its zero curve.
+!! The homotopy map and its Jacobian.
    use ieee_arithmetic, only: ieee_is_finite
    use iso_c_binding, only: c_ptr
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_problem, only: xf_callbacks, f_t, fjac_t, rho_t, rhojac_t, &
+   use hompack_problem, only: problem_callbacks, xf_callbacks, f_t, fjac_t, rho_t, rhojac_t, &
                               HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_CURVE_TRACK
-   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_RANK_LOSS, HOMPACK_INTERNAL_ERROR, &
-                                   HOMPACK_CALLBACK_ERROR, HOMPACK_NONFINITE
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_CALLBACK_ERROR, HOMPACK_NONFINITE
    implicit none
    private
 
-   public :: homotopy_map, homotopy_jacobian, factor_jacobian, kernel_tangent
+   public :: homotopy_map, homotopy_jacobian
    public :: fdjac_f, fdjac_rho
+   public :: evaluate_f, fd_step
 
 contains
 
@@ -19,7 +19,7 @@ contains
    !! Evaluate `f` for a fixed-point or zero-finding problem, and build from it the
    !! homotopy map and its derivative with respect to `lambda`.
 
-      type(xf_callbacks), intent(in) :: callbacks
+      class(problem_callbacks), intent(in) :: callbacks
       integer, intent(in) :: problem_type
       integer, intent(in) :: n
       real(dp), intent(in) :: a(n)
@@ -52,7 +52,7 @@ contains
    !! This subroutine evaluates the homotopy map at \( (a,\lambda,x) \), without its
    !! Jacobian. The arguments are those of [[homotopy_jacobian]].
 
-      type(xf_callbacks), intent(in) :: callbacks
+      class(problem_callbacks), intent(in) :: callbacks
          !! User-supplied function evaluation subroutines.
       integer, intent(in) :: problem_type
          !! Problem type: `HOMPACK_PROBLEM_FIX_POINT`, `HOMPACK_PROBLEM_ZERO_FIND` or
@@ -204,71 +204,6 @@ contains
       end if
 
    end subroutine homotopy_jacobian
-
-   subroutine factor_jacobian(n, qr, pivot, tau, work, status)
-   !! This subroutine reduces the homotopy Jacobian to upper triangular form, by a QR
-   !! decomposition with column pivoting, and checks that it has full rank.
-
-      use hompack_lapack_interfaces, only: dgeqpf
-
-      integer, intent(in) :: n
-         !! Problem dimension.
-      real(dp), intent(inout) :: qr(n, n + 1)
-         !! On input, the Jacobian of the homotopy map. On output, its QR factorization.
-      integer, intent(out) :: pivot(n + 1)
-         !! Column permutation of the factorization.
-      real(dp), intent(out) :: tau(n + 1)
-         !! Scalar factors of the elementary reflectors.
-      real(dp), intent(out) :: work(3*n + 3)
-         !! Workspace.
-      integer, intent(out) :: status
-         !! `HOMPACK_NONE`, `HOMPACK_RANK_LOSS` or `HOMPACK_INTERNAL_ERROR`.
-
-      integer :: info
-
-      status = HOMPACK_NONE
-
-      pivot = 0
-      call dgeqpf(n, n + 1, qr, n, pivot, tau, work, info)
-      if (info /= 0) then
-         ! Illegal argument; not possible with the dimensions used here
-         status = HOMPACK_INTERNAL_ERROR
-         return
-      end if
-
-      if (abs(qr(n, n)) <= abs(qr(1, 1))*eps64) status = HOMPACK_RANK_LOSS
-
-   end subroutine factor_jacobian
-
-   pure subroutine kernel_tangent(n, qr, pivot, ypold, z, yp)
-   !! This subroutine computes the unit vector `yp` spanning the kernel of the homotopy
-   !! Jacobian, i.e., the tangent `dy/ds` to the zero curve, from the factorization produced
-   !! by [[factor_jacobian]]. The sign is chosen so that `yp` makes an acute angle with
-   !! `ypold`.
-
-      integer, intent(in) :: n
-         !! Problem dimension.
-      real(dp), intent(in) :: qr(n, n + 1)
-         !! QR factorization of the Jacobian.
-      integer, intent(in) :: pivot(n + 1)
-         !! Column permutation of the factorization.
-      real(dp), intent(in) :: ypold(n + 1)
-         !! Unit tangent vector at the previous point.
-      real(dp), intent(out) :: z(n + 1)
-         !! Workspace.
-      real(dp), intent(out) :: yp(n + 1)
-         !! Unit tangent vector.
-
-      integer :: i
-
-      z(n + 1) = one
-      do i = n, 1, -1
-         z(i) = -dot_product(qr(i, i + 1:n + 1), z(i + 1:n + 1))/qr(i, i)
-      end do
-      yp(pivot) = z/norm2(z)
-      if (dot_product(yp, ypold) < zero) yp = -yp
-
-   end subroutine kernel_tangent
 
    elemental pure function fd_step(x, backward) result(h)
    !! Forward-difference step for a variable with value `x`: `sqrt(eps)*max(|x|, 1)`,

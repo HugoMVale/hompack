@@ -7,18 +7,21 @@ module hompack_capi
 !! Fortran procedure pointer stored in the solver context, and is called through a thin
 !! adapter whose interface matches the explicit-shape Fortran callback interface. The
 !! adapters are module procedures that reach the context through the `data` pointer of
-!! [[xf_callbacks]], so no trampolines are needed and no arrays are copied.
+!! [[problem_callbacks]], so no trampolines are needed and no arrays are copied.
 
    use iso_c_binding, only: c_associated, c_char, c_double, c_f_pointer, c_f_procpointer, &
                             c_funptr, c_int, c_loc, c_null_char, c_null_ptr, c_ptr
    use hompack_kinds, only: dp
    use hompack_problem, only: HOMPACK_PROBLEM_CURVE_TRACK, HOMPACK_PROBLEM_FIX_POINT, &
-                              HOMPACK_PROBLEM_ZERO_FIND, xf_callbacks
+                              HOMPACK_PROBLEM_ZERO_FIND, problem_callbacks, &
+                              xf_callbacks, xs_callbacks
    use hompack_status_codes, only: hompack_status, hompack_status_row, &
                                    HOMPACK_STATUS_TABLE, HOMPACK_STATUS_TEXT_LEN, &
-                                   HOMPACK_MESSAGE_LEN, HOMPACK_INPUT_ERROR, HOMPACK_NONE, &
+                                   HOMPACK_MESSAGE_LEN, HOMPACK_INPUT_ERROR, &
+                                   HOMPACK_MEMORY_ERROR, HOMPACK_NONE, &
                                    HOMPACK_SUCCESS
    use hompack_solver, only: hompack_result, hompack_solver_base
+   use hompack_sparse_matrix, only: check_csr_pattern
    implicit none
    private
 
@@ -28,11 +31,11 @@ module hompack_capi
    ! Used by the bindings of the individual solvers
    public :: capi_context
    public :: create_handle, destroy_handle, get_context
-   public :: prepare_f_init, prepare_rho_init
+   public :: prepare_f_init, prepare_rho_init, convert_pattern
    public :: solve_handle, restart_handle, message_handle
    public :: store_init_status
 
-   integer(c_int), parameter :: ABI_VERSION = 2
+   integer(c_int), parameter :: ABI_VERSION = 3
       !! Must match `HOMPACK_ABI_VERSION` in `hompack.h`; bump on any change of the C ABI.
 
    integer :: k_
@@ -84,6 +87,24 @@ module hompack_capi
             !! Zero on success, nonzero to abort the solve.
       end function fjac_c
 
+      function fjacs_c(n, nnz, x, values, data) result(ierr) bind(C)
+      !! C callback to evaluate the nonzeros of the Jacobian of \(f(x)\) (`hompack_fjacs_fn`).
+
+         import :: c_double, c_int, c_ptr
+         integer(c_int), value :: n
+            !! Problem dimension.
+         integer(c_int), value :: nnz
+            !! Number of nonzeros in the sparsity pattern.
+         real(c_double), intent(in) :: x(*)
+            !! Independent variable \(x\), `n` values.
+         real(c_double), intent(out) :: values(*)
+            !! Nonzeros of the Jacobian matrix, `nnz` values in the order of the pattern.
+         type(c_ptr), value :: data
+            !! User data pointer given at initialization.
+         integer(c_int) :: ierr
+            !! Zero on success, nonzero to abort the solve.
+      end function fjacs_c
+
       function rho_c(n, dima, a, lambda, x, v, data) result(ierr) bind(C)
       !! C callback to evaluate \(\rho(a,\lambda,x)\) (`hompack_rho_fn`).
 
@@ -128,6 +149,35 @@ module hompack_capi
          integer(c_int) :: ierr
             !! Zero on success, nonzero to abort the solve.
       end function rhojac_c
+
+      function rhojacs_c(n, dima, nnz, a, lambda, x, values, drho_dlambda, data) &
+         result(ierr) bind(C)
+      !! C callback to evaluate the nonzeros of the Jacobian of \(\rho(a,\lambda,x)\) with
+      !! respect to \(x\), and its derivative with respect to \(\lambda\)
+      !! (`hompack_rhojacs_fn`).
+
+         import :: c_double, c_int, c_ptr
+         integer(c_int), value :: n
+            !! Problem dimension.
+         integer(c_int), value :: dima
+            !! Dimension of the parameter vector `a`.
+         integer(c_int), value :: nnz
+            !! Number of nonzeros in the sparsity pattern.
+         real(c_double), intent(in) :: a(*)
+            !! Parameter vector \(a\), `dima` values.
+         real(c_double), value :: lambda
+            !! Homotopy parameter \(\lambda\).
+         real(c_double), intent(in) :: x(*)
+            !! Independent variable \(x\), `n` values.
+         real(c_double), intent(out) :: values(*)
+            !! Nonzeros of the Jacobian matrix, `nnz` values in the order of the pattern.
+         real(c_double), intent(out) :: drho_dlambda(*)
+            !! Derivative with respect to \(\lambda\), `n` values.
+         type(c_ptr), value :: data
+            !! User data pointer given at initialization.
+         integer(c_int) :: ierr
+            !! Zero on success, nonzero to abort the solve.
+      end function rhojacs_c
 
       function rhoa_c(n, dima, a, lambda, x, data) result(ierr) bind(C)
       !! C callback to recompute the parameter vector \(a\) (`hompack_rhoa_fn`).
@@ -202,10 +252,14 @@ module hompack_capi
          !! User callback `f`.
       procedure(fjac_c), nopass, pointer :: fjac => null()
          !! User callback `fjac`.
+      procedure(fjacs_c), nopass, pointer :: fjacs => null()
+         !! User callback `fjacs`.
       procedure(rho_c), nopass, pointer :: rho => null()
          !! User callback `rho`.
       procedure(rhojac_c), nopass, pointer :: rhojac => null()
          !! User callback `rhojac`.
+      procedure(rhojacs_c), nopass, pointer :: rhojacs => null()
+         !! User callback `rhojacs`.
       procedure(rhoa_c), nopass, pointer :: rhoa => null()
          !! User callback `rhoa`.
       procedure(monitor_c), nopass, pointer :: monitor => null()
@@ -322,14 +376,15 @@ contains
       type(c_funptr), intent(in) :: f
          !! C function of type `hompack_f_fn`, or null.
       type(c_funptr), intent(in) :: fjac
-         !! C function of type `hompack_fjac_fn`, or null.
+         !! C function of type `hompack_fjac_fn` or `hompack_fjacs_fn`, according to the
+         !! type of `callbacks`, or null.
       type(c_funptr), intent(in) :: monitor
          !! C function of type `hompack_monitor_fn`, or null.
       type(c_ptr), intent(in) :: data
          !! User data pointer.
       type(capi_context), pointer, intent(out) :: context
          !! Solver context.
-      type(xf_callbacks), intent(out) :: callbacks
+      class(problem_callbacks), intent(out) :: callbacks
          !! Fortran callbacks of the solver.
 
       ready = .false.
@@ -351,14 +406,15 @@ contains
       type(c_funptr), intent(in) :: rho
          !! C function of type `hompack_rho_fn`, or null.
       type(c_funptr), intent(in) :: rhojac
-         !! C function of type `hompack_rhojac_fn`, or null.
+         !! C function of type `hompack_rhojac_fn` or `hompack_rhojacs_fn`, according to the
+         !! type of `callbacks`, or null.
       type(c_funptr), intent(in) :: monitor
          !! C function of type `hompack_monitor_fn`, or null.
       type(c_ptr), intent(in) :: data
          !! User data pointer.
       type(capi_context), pointer, intent(out) :: context
          !! Solver context.
-      type(xf_callbacks), intent(out) :: callbacks
+      class(problem_callbacks), intent(out) :: callbacks
          !! Fortran callbacks of the solver.
       type(c_funptr), intent(in), optional :: rhoa
          !! C function of type `hompack_rhoa_fn`, or null, for the methods that use it.
@@ -377,6 +433,81 @@ contains
 
    end function prepare_rho_init
 
+   logical function convert_pattern(context, problem_type, n, row_ptr_c, col_ind_c, row_ptr, &
+                                    col_ind, code) result(valid)
+   !! Copy the sparsity pattern given by the user, with indices starting at 0, to one with
+   !! indices starting at 1. It returns false, with the reason stored in the context, if the
+   !! pattern is invalid. It returns an empty pattern if `n` is invalid, because then the
+   !! arrays cannot be read; the solver reports that error.
+
+      type(capi_context), intent(inout) :: context
+         !! Solver context.
+      integer, intent(in) :: problem_type
+         !! Problem type.
+      integer, intent(in) :: n
+         !! Problem dimension.
+      type(c_ptr), intent(in) :: row_ptr_c
+         !! Pointer to the position of the first nonzero of each row, `n + 1` values.
+      type(c_ptr), intent(in) :: col_ind_c
+         !! Pointer to the column of each nonzero, `row_ptr_c[n]` values. It may be null if
+         !! there are none.
+      integer, allocatable, intent(out) :: row_ptr(:)
+         !! Position of the first nonzero of each row, starting at 1.
+      integer, allocatable, intent(out) :: col_ind(:)
+         !! Column of each nonzero, starting at 1.
+      integer(c_int), intent(out) :: code
+         !! `HOMPACK_SUCCESS` if valid, the code of the error otherwise.
+
+      integer(c_int), pointer, contiguous :: ptr(:), ind(:)
+      integer(c_int), target :: none(0)
+      integer :: nnz, stat
+      character(len=:), allocatable :: message
+
+      valid = .false.
+      code = HOMPACK_SUCCESS
+      if (n < 1) then
+         allocate (row_ptr(0), col_ind(0))
+         valid = .true.
+         return
+      end if
+
+      nnz = 0
+      if (c_associated(row_ptr_c)) then
+         call c_f_pointer(row_ptr_c, ptr, [n + 1])
+         nnz = max(0, int(ptr(n + 1)))
+      else
+         message = "argument `row_ptr` must not be null"
+      end if
+      if (nnz == 0) then
+         ind => none
+      else if (c_associated(col_ind_c)) then
+         call c_f_pointer(col_ind_c, ind, [nnz])
+      else
+         message = "argument `col_ind` must not be null"
+      end if
+      stat = 0
+      if (.not. allocated(message)) &
+         call check_csr_pattern(n, n, ptr, ind, message, stat, base=0)
+      if (allocated(message)) then
+         code = set_status(context, HOMPACK_INPUT_ERROR, &
+                           trim(init_source(context, problem_type)), &
+                           "Invalid sparsity pattern: "//message//".")
+         return
+      end if
+
+      if (stat == 0) allocate (row_ptr(n + 1), col_ind(nnz), stat=stat)
+      if (stat /= 0) then
+         code = set_status(context, HOMPACK_MEMORY_ERROR, &
+                           trim(init_source(context, problem_type)), &
+                           "Memory allocation failed.")
+         return
+      end if
+      row_ptr = int(ptr) + 1
+      col_ind = int(ind) + 1
+      valid = .true.
+
+   end function convert_pattern
+
    subroutine reset_context(context)
    !! Forget the callbacks of a previous initialization, and leave the solver uninitialized
    !! until the new initialization succeeds.
@@ -387,8 +518,10 @@ contains
       context%solver%initialized = .false.
       context%f => null()
       context%fjac => null()
+      context%fjacs => null()
       context%rho => null()
       context%rhojac => null()
+      context%rhojacs => null()
       context%rhoa => null()
       context%monitor => null()
       context%user_data = c_null_ptr
@@ -424,12 +557,13 @@ contains
       type(c_funptr), intent(in) :: f
          !! C function of type `hompack_f_fn`, or null.
       type(c_funptr), intent(in) :: fjac
-         !! C function of type `hompack_fjac_fn`, or null.
+         !! C function of type `hompack_fjac_fn` or `hompack_fjacs_fn`, according to the
+         !! type of `callbacks`, or null.
       type(c_funptr), intent(in) :: monitor
          !! C function of type `hompack_monitor_fn`, or null.
       type(c_ptr), intent(in) :: data
          !! User data pointer.
-      type(xf_callbacks), intent(out) :: callbacks
+      class(problem_callbacks), intent(out) :: callbacks
          !! Fortran callbacks of the solver.
 
       if (c_associated(f)) then
@@ -437,8 +571,14 @@ contains
          callbacks%f => f_adapter
       end if
       if (c_associated(fjac)) then
-         call c_f_procpointer(fjac, context%fjac)
-         callbacks%fjac => fjac_adapter
+         select type (callbacks)
+         type is (xf_callbacks)
+            call c_f_procpointer(fjac, context%fjac)
+            callbacks%fjac => fjac_adapter
+         type is (xs_callbacks)
+            call c_f_procpointer(fjac, context%fjacs)
+            callbacks%fjacs => fjacs_adapter
+         end select
       end if
       call bind_common(context, monitor, data, callbacks)
 
@@ -452,12 +592,13 @@ contains
       type(c_funptr), intent(in) :: rho
          !! C function of type `hompack_rho_fn`, or null.
       type(c_funptr), intent(in) :: rhojac
-         !! C function of type `hompack_rhojac_fn`, or null.
+         !! C function of type `hompack_rhojac_fn` or `hompack_rhojacs_fn`, according to the
+         !! type of `callbacks`, or null.
       type(c_funptr), intent(in) :: monitor
          !! C function of type `hompack_monitor_fn`, or null.
       type(c_ptr), intent(in) :: data
          !! User data pointer.
-      type(xf_callbacks), intent(out) :: callbacks
+      class(problem_callbacks), intent(out) :: callbacks
          !! Fortran callbacks of the solver.
 
       if (c_associated(rho)) then
@@ -465,8 +606,14 @@ contains
          callbacks%rho => rho_adapter
       end if
       if (c_associated(rhojac)) then
-         call c_f_procpointer(rhojac, context%rhojac)
-         callbacks%rhojac => rhojac_adapter
+         select type (callbacks)
+         type is (xf_callbacks)
+            call c_f_procpointer(rhojac, context%rhojac)
+            callbacks%rhojac => rhojac_adapter
+         type is (xs_callbacks)
+            call c_f_procpointer(rhojac, context%rhojacs)
+            callbacks%rhojacs => rhojacs_adapter
+         end select
       end if
       call bind_common(context, monitor, data, callbacks)
 
@@ -481,7 +628,7 @@ contains
          !! C function of type `hompack_monitor_fn`, or null.
       type(c_ptr), intent(in) :: data
          !! User data pointer.
-      type(xf_callbacks), intent(inout) :: callbacks
+      class(problem_callbacks), intent(inout) :: callbacks
          !! Fortran callbacks of the solver.
 
       if (c_associated(monitor)) then
@@ -640,6 +787,29 @@ contains
 
    end subroutine fjac_adapter
 
+   subroutine fjacs_adapter(n, nnz, x, values, ierr, data)
+   !! Adapt the C callback `fjacs` to the Fortran interface expected by the solver.
+
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: nnz
+         !! Number of nonzeros in the sparsity pattern.
+      real(dp), intent(in) :: x(n)
+         !! Independent variable \(x\).
+      real(dp), intent(out) :: values(nnz)
+         !! Nonzeros of the Jacobian of \(f(x)\).
+      integer, intent(out) :: ierr
+         !! Error flag returned by the user callback.
+      type(c_ptr), value :: data
+         !! Pointer to the solver context `capi_context`.
+
+      type(capi_context), pointer :: context
+
+      call c_f_pointer(data, context)
+      ierr = int(context%fjacs(int(n, c_int), int(nnz, c_int), x, values, context%user_data))
+
+   end subroutine fjacs_adapter
+
    subroutine rho_adapter(n, dima, a, lambda, x, v, ierr, data)
    !! Adapt the C callback `rho` to the Fortran interface expected by the solver.
 
@@ -695,6 +865,38 @@ contains
                                 context%user_data))
 
    end subroutine rhojac_adapter
+
+   subroutine rhojacs_adapter(n, dima, nnz, a, lambda, x, values, drho_dlambda, ierr, data)
+   !! Adapt the C callback `rhojacs` to the Fortran interface expected by the solver.
+
+      integer, intent(in) :: n
+         !! Problem dimension.
+      integer, intent(in) :: dima
+         !! Dimension of the parameter vector `a`.
+      integer, intent(in) :: nnz
+         !! Number of nonzeros in the sparsity pattern.
+      real(dp), intent(in) :: a(dima)
+         !! Parameter vector \(a\).
+      real(dp), intent(in) :: lambda
+         !! Homotopy parameter \(\lambda\).
+      real(dp), intent(in) :: x(n)
+         !! Independent variable \(x\).
+      real(dp), intent(out) :: values(nnz)
+         !! Nonzeros of the Jacobian of \(\rho\) with respect to \(x\).
+      real(dp), intent(out) :: drho_dlambda(n)
+         !! Derivative of \(\rho\) with respect to \(\lambda\).
+      integer, intent(out) :: ierr
+         !! Error flag returned by the user callback.
+      type(c_ptr), value :: data
+         !! Pointer to the solver context `capi_context`.
+
+      type(capi_context), pointer :: context
+
+      call c_f_pointer(data, context)
+      ierr = int(context%rhojacs(int(n, c_int), int(dima, c_int), int(nnz, c_int), a, lambda, &
+                                 x, values, drho_dlambda, context%user_data))
+
+   end subroutine rhojacs_adapter
 
    subroutine rhoa_adapter(n, dima, a, lambda, x, ierr, data)
    !! Adapt the C callback `rhoa` to the Fortran interface expected by the solver.
@@ -851,14 +1053,28 @@ contains
       type(hompack_status) :: renamed
 
       renamed = status
-      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
-         renamed%source = trim(context%prefix)//"_init_rho"
-      else
-         renamed%source = trim(context%prefix)//"_init_f"
-      end if
+      renamed%source = init_source(context, problem_type)
       code = store_status(context, renamed)
 
    end function store_init_status
+
+   pure function init_source(context, problem_type) result(source)
+   !! Name of the C function that initializes a solver for a problem type.
+
+      type(capi_context), intent(in) :: context
+         !! Solver context.
+      integer, intent(in) :: problem_type
+         !! Problem type.
+      character(len=len(context%prefix) + 9) :: source
+         !! Name of the function.
+
+      if (problem_type == HOMPACK_PROBLEM_CURVE_TRACK) then
+         source = trim(context%prefix)//"_init_rho"
+      else
+         source = trim(context%prefix)//"_init_f"
+      end if
+
+   end function init_source
 
    integer(c_int) function set_status(context, code, source, text) result(code_c)
    !! Store a status built by the C layer, and return its code.

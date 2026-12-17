@@ -1,87 +1,22 @@
 module hompack_nf
-!! The normal-flow solver: a predictor-corrector algorithm whose corrector returns to the
-!! zero curve along the flow normal to the Davidenko flow (which consists of the integral
-!! curves of \( d \rho/ d s \)). The problem formulations and the parts shared with other
-!! predictor-corrector solvers are in [[hompack_predictor_corrector]].
+!! The [[nf_solver]] solver: the normal-flow algorithm of [[hompack_normal_flow]] with a dense
+!! Jacobian.
 
-   use ieee_arithmetic, only: ieee_is_finite
-   use hompack_kinds, only: dp, zero, one
-   use hompack_problem, only: xf_callbacks
-   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
-                                   HOMPACK_NEWTON_FAILED, &
-                                   HOMPACK_INPUT_ERROR, HOMPACK_INTERNAL_ERROR, &
-                                   HOMPACK_NONFINITE
-   use hompack_homotopy, only: homotopy_jacobian, factor_jacobian, kernel_tangent
-   use hompack_numerics, only: qofs
-   use hompack_solver, only: curve_state, hompack_result, hompack_solver_base
-   use hompack_predictor_corrector, only: step_bounds, pc_config, pc_state, &
-                                          check_pc_config, check_step_bounds, &
-                                          resolve_pc_config, resolve_step_bounds, track_curve
+   use hompack_kinds, only: dp
+   use hompack_problem, only: problem_callbacks, xf_callbacks
+   use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS
+   use hompack_linearization, only: new_dense_linearization
+   use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
+   use hompack_predictor_corrector, only: track_curve
+   use hompack_normal_flow, only: nf_config, resolve_nf_config, normal_flow_state
    implicit none
    private
 
-   public :: nf_step_bounds, nf_config, nf_solver
-
-   integer, parameter :: MAX_NEWTON = 4
-      !! Newton iterations allowed in a step before the step size is reduced.
-
-   type :: nf_workspace
-   !! Linear-algebra workspace for [[nf_solver]].
-      real(dp), allocatable :: alpha(:)
-         !! Array used during interpolation and Newton-step calculations.
-      real(dp), allocatable :: qr(:, :)
-         !! Matrix for QR factorizations used in Newton-step calculations.
-      real(dp), allocatable :: tz(:)
-         !! Array used in QR-factorization and Newton-step computations.
-      real(dp), allocatable :: w(:)
-         !! Array used during interpolation and Newton-step calculations.
-      real(dp), allocatable :: wp(:)
-         !! Array used during interpolation and Newton-step calculations.
-      real(dp), allocatable :: z0(:)
-         !! Array used for estimating the optimal next step size.
-      real(dp), allocatable :: z1(:)
-         !! Array used for estimating the optimal next step size.
-      integer, allocatable :: pivot(:)
-         !! Pivot indices used by the QR factorization.
-   contains
-      procedure :: alloc => nf_workspace_alloc
-   end type
-
-   type, extends(step_bounds) :: nf_step_bounds
-   !! Step-size control parameters for [[nf_solver]].
-      real(dp) :: lideal = zero
-         !! Ideal contraction factor of the Newton iteration.
-      real(dp) :: rideal = zero
-         !! Ideal residual reduction factor.
-      real(dp) :: dideal = zero
-         !! Ideal distance factor.
-      real(dp) :: p = zero
-         !! Assumed operating order of the step-size estimate.
-   end type
-
-   type, extends(pc_config) :: nf_config
-   !! Container to hold the configuration for a call to [[nf_solver]].
-      real(dp) :: cursw = 10.0_dp
-         !! Curvature switch. If the curvature of any component of `y` exceeds this value, the
-         !! tolerances for the normal-flow iteration are switched from `track_rtol` and `track_atol` to
-         !! the finer tolerances `answer_rtol` and `answer_atol`, respectively.
-      type(nf_step_bounds) :: sspar = nf_step_bounds()
-         !! Step-size control parameters. Nonpositive components are replaced by defaults.
-   end type
-
-   type, extends(pc_state) :: nf_state
-   !! State variables for [[nf_solver]].
-      type(nf_workspace) :: workspace
-         !! Linear-algebra workspace.
-   contains
-      procedure :: alloc => nf_state_alloc
-      procedure :: take_step => nf_state_take_step
-      procedure :: correct => nf_state_correct
-   end type
+   public :: nf_solver
 
    type, extends(hompack_solver_base) :: nf_solver
    !! Container to hold the state variables and user-supplied callbacks of the solver.
-      type(nf_state) :: state
+      type(normal_flow_state) :: state
       type(nf_config) :: config
    contains
       procedure :: initialize => nf_solver_initialize
@@ -130,16 +65,17 @@ contains
       integer :: stat
       type(nf_config) :: config_
 
-      call self%begin_initialize(problem_type, callbacks, n, dima, status)
+      call self%begin_initialize(problem_type, callbacks%problem_callbacks, n, dima, status)
       if (status%code /= HOMPACK_NONE) return
 
       if (present(config)) config_ = config
-      call resolve_config(config_, n, status)
+      call resolve_nf_config(config_, n, status)
       if (status%code /= HOMPACK_NONE) return
 
       ! Allocate the state in place, to avoid a second, unchecked allocation. Its other
       ! fields are set at the start of each solve.
-      call self%state%alloc(n, self%dima, stat=stat)
+      call new_dense_linearization(self%state%linearization, callbacks, n, stat)
+      if (stat == 0) call self%state%alloc(n, self%dima, stat=stat)
       call self%end_initialize(stat, status)
       if (status%code == HOMPACK_SUCCESS) self%config = config_
 
@@ -150,7 +86,7 @@ contains
 
       class(nf_solver), intent(in) :: self
          !! Solver object.
-      character(len=:), allocatable :: name
+      character(len=TYPE_NAME_LEN) :: name
 
       name = "nf_solver"
 
@@ -170,11 +106,13 @@ contains
 
    end subroutine nf_solver_reset_state
 
-   subroutine nf_solver_track(self, new_budget, result)
+   subroutine nf_solver_track(self, callbacks, new_budget, result)
    !! Track the zero curve from the current state of the solver.
 
       class(nf_solver), intent(inout) :: self
          !! Solver object.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied callbacks.
       logical, intent(in) :: new_budget
          !! Whether `config%max_steps` steps are allowed, instead of those left over.
       type(hompack_result), intent(inout) :: result
@@ -183,475 +121,9 @@ contains
       integer :: code
 
       if (new_budget) self%state%limit = self%config%max_steps
-      call track_curve(self%state, self%callbacks, self%config, code)
+      call track_curve(self%state, callbacks, self%config, code)
       call self%state%result(code, result)
 
    end subroutine nf_solver_track
-
-   subroutine resolve_config(config, n, status)
-   !! Validate a configuration, substitute the default values of the optional (nonpositive)
-   !! parameters, and check the consistency of the result.
-
-      type(nf_config), intent(inout) :: config
-         !! Configuration.
-      integer, intent(in) :: n
-         !! Problem dimension, on which the default `hmin` depends.
-      type(hompack_status), intent(inout) :: status
-         !! Set to `HOMPACK_INPUT_ERROR`, with a description, if a value is invalid.
-
-      call check_pc_config(config, status)
-      if (status%code /= HOMPACK_NONE) return
-
-      associate (sspar => config%sspar)
-
-         ! Check finiteness first: comparisons with NaN are always false
-         if (.not. all(ieee_is_finite( &
-                       [config%cursw, sspar%lideal, sspar%rideal, sspar%dideal, sspar%hmin, &
-                        sspar%hmax, sspar%bmin, sspar%bmax, sspar%p]))) then
-            status%code = HOMPACK_INPUT_ERROR
-            status%text = "`config.cursw` and `sspar` must be finite."
-            return
-         end if
-         if (config%cursw < zero) then
-            status%code = HOMPACK_INPUT_ERROR
-            status%text = "`config.cursw` must be greater or equal than zero."
-            return
-         end if
-
-         call resolve_pc_config(config)
-
-         ! Set optimal step size estimation parameters
-         ! 'z[k]' denote the Newton iterates along the flow normal to the Davidenko flow
-         ! and 'y' their limit
-         call resolve_step_bounds(sspar, n, bmax=3.0_dp)
-
-         ! Ideal contraction factor: ||z[2] - z[1]|| / ||z[1] - z[0]||
-         if (sspar%lideal <= zero) sspar%lideal = 0.5_dp
-         ! Ideal residual factor: ||rho(A, z[1])|| / ||rho(a, z[0])||
-         if (sspar%rideal <= zero) sspar%rideal = 0.01_dp
-         ! Ideal distance factor: ||z[1] - y|| / ||z[0] - y||
-         if (sspar%dideal <= zero) sspar%dideal = 0.5_dp
-         ! Assumed operating order 'p'
-         if (sspar%p <= zero) sspar%p = 2.0_dp
-
-         call check_step_bounds(sspar, status)
-
-      end associate
-
-   end subroutine resolve_config
-
-   subroutine nf_state_take_step(self, callbacks, config)
-   !! Take one step along the zero curve with `stepnf`.
-
-      class(nf_state), intent(inout) :: self
-         !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied callbacks.
-      class(pc_config), intent(in) :: config
-         !! Configuration, from which the tolerances of the step are taken.
-
-      select type (config)
-      class is (nf_config)
-         ! Set different error tolerance if the trajectory y(s) has any high curvature
-         ! components
-         call self%set_tolerances(config%track_rtol, config%track_atol)
-         if (any(abs(self%yp - self%ypold) > config%cursw*self%hold)) &
-            call self%set_tolerances(config%answer_rtol, config%answer_atol)
-
-         call stepnf(self, callbacks, config%sspar)
-      class default
-         self%status = HOMPACK_INTERNAL_ERROR
-      end select
-
-   end subroutine nf_state_take_step
-
-   subroutine nf_state_correct(self, callbacks, z, dz)
-   !! Compute the Newton step at `z`, used to find the point at \(\lambda=1\).
-
-      class(nf_state), intent(inout) :: self
-         !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied callbacks.
-      real(dp), intent(in), contiguous :: z(:)
-         !! Current estimate. `Shape: (n+1)`.
-      real(dp), intent(out), contiguous :: dz(:)
-         !! Newton step. `Shape: (n+1)`.
-
-      associate (ws => self%workspace)
-
-         call tangnf(callbacks, self%problem_type, self%n, z, ws%wp, self%ypold, self%a, &
-                     self%nfev, self%njev, self%status, ws%qr, ws%alpha, dz, ws%pivot)
-
-         ! The tangent at 'z' orients the next one
-         if (self%status == HOMPACK_NONE) self%ypold = ws%wp
-
-      end associate
-
-   end subroutine nf_state_correct
-
-   subroutine stepnf(state, callbacks, sspar)
-   !! This subroutine takes one step along the zero curve of the homotopy map using a
-   !! predictor-corrector algorithm. The predictor uses a Hermite cubic interpolant, and
-   !! the corrector returns to the zero curve along the flow normal to the Davidenko flow.
-   !! `stepnf` also estimates a step size `h` for the next step along the zero curve.
-
-      type(nf_state), intent(inout) :: state
-         !! State variables of the solver.
-      type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied function and Jacobian evaluation subroutines.
-      type(nf_step_bounds), intent(in) :: sspar
-         !! Step-size control parameters.
-
-      real(dp) :: dcalc, hfail, ht, lcalc, rcalc
-      integer :: itnum
-      logical :: first, failed, converged, nonfinite
-
-      call state%begin_step()
-      if (state%crash) return
-
-      first = state%start
-      state%start = .false.
-      failed = .false.
-
-      associate (ws => state%workspace)
-
-         if (first) then
-            ! Determine a suitable initial step size
-            state%h = min(state%h, 0.1_dp, &
-                          sqrt(sqrt(state%relerr*(norm2(state%y) + one) + state%abserr)))
-            state%h = min(max(state%h, sspar%hmin), sspar%hmax)
-
-            ! Compute the tangent at the initial point, oriented towards increasing lambda
-            state%ypold = zero
-            state%ypold(1) = one
-            call tangnf(callbacks, state%problem_type, state%n, state%y, state%yp, &
-                        state%ypold, state%a, state%nfev, state%njev, state%status, &
-                        ws%qr, ws%alpha, ws%tz, ws%pivot)
-            if (state%status /= HOMPACK_NONE) return
-         end if
-
-         do
-            ! Predict with a linear extrapolation on the first step, and with the Hermite
-            ! cubic interpolant afterwards, then correct. The tangents computed by the
-            ! corrector are oriented like the latest accepted one
-            if (first) then
-               ws%w = state%y + state%h*state%yp
-               ws%z0 = ws%w
-               call newton_corrector(state, callbacks, state%ypold, converged, nonfinite, &
-                                     itnum, lcalc, rcalc)
-            else
-               ws%w = qofs(state%yold, state%ypold, state%y, state%yp, state%hold, &
-                           state%hold + state%h)
-               ws%z0 = ws%w
-               call newton_corrector(state, callbacks, state%yp, converged, nonfinite, &
-                                     itnum, lcalc, rcalc)
-            end if
-            if (state%status /= HOMPACK_NONE) return
-            if (converged) exit
-
-            ! No convergence: reduce 'h' and try again
-            if (state%h <= state%min_step()) then
-               state%status = merge(HOMPACK_NONFINITE, HOMPACK_NEWTON_FAILED, nonfinite)
-               return
-            end if
-            ! Record the step size that failed, except on the first step
-            if (.not. first) then
-               failed = .true.
-               hfail = state%h
-            end if
-            state%h = state%h/2
-         end do
-
-         call state%accept_point(ws%w, ws%wp)
-
-         ! OPTIMAL STEP SIZE ESTIMATION SECTION
-
-         ! Calculate the distance factor 'dcalc'
-         ws%tz = ws%z0 - state%y
-         ws%w = ws%z1 - state%y
-         dcalc = norm2(ws%tz)
-         if (dcalc /= zero) dcalc = norm2(ws%w)/dcalc
-
-         ! The optimal step size hbar is defined by
-         !
-         !   ht = hold * [min(lideal/lcalc, rideal/rcalc, dideal/dcalc)]**(1/p)
-         !
-         !   hbar = min [ max(ht, bmin*hold, hmin), bmax*hold, hmax ]
-
-         ! If convergence had occurred after 1 iteration, set the contraction factor 'lcalc'
-         ! to zero.
-         if (itnum == 1) lcalc = zero
-
-         ! Formula for optimal step size
-         if (lcalc + rcalc + dcalc == zero) then
-            ht = sspar%bmax*state%hold
-         else
-            ht = (one/max(lcalc/sspar%lideal, rcalc/sspar%rideal, &
-                          dcalc/sspar%dideal))**(one/sspar%p)*state%hold
-         end if
-
-         ! 'ht' contains the estimated optimal step size. Put it within reasonable bounds
-         state%h = sspar%clamp(ht, state%hold)
-
-         if (itnum == 1) then
-            ! If convergence had occurred after 1 iteration, don't decrease 'h'.
-            state%h = max(state%h, state%hold)
-         else if (itnum == MAX_NEWTON) then
-            ! If convergence required all the iterations, don't increase 'h'.
-            state%h = min(state%h, state%hold)
-         end if
-
-         ! Don't choose a step size larger than one that failed
-         if (failed) state%h = min(state%h, hfail)
-
-      end associate
-
-   end subroutine stepnf
-
-   subroutine newton_corrector(state, callbacks, orientation, converged, nonfinite, itnum, &
-                               lcalc, rcalc)
-   !! Return the predicted point `workspace%w` to the zero curve with at most `MAX_NEWTON`
-   !! Newton iterations. On convergence, `workspace%w` is the corrected point,
-   !! `workspace%wp` the tangent there, and `workspace%z1` the first iterate.
-   !! `state%status` is set if an evaluation fails, except for non-finite values.
-
-      type(nf_state), intent(inout) :: state
-         !! State variables of the solver.
-      type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied callbacks.
-      real(dp), intent(in), contiguous :: orientation(:)
-         !! Tangent vector that orients the ones computed along the iteration.
-      logical, intent(out) :: converged
-         !! Whether the iteration converged.
-      logical, intent(out) :: nonfinite
-         !! Whether it was abandoned because of a non-finite value, which is treated as a
-         !! failure to converge, so that the step size is reduced.
-      integer, intent(out) :: itnum
-         !! Number of iterations performed.
-      real(dp), intent(out) :: lcalc
-         !! Contraction factor: ratio of the lengths of the second and first Newton steps.
-      real(dp), intent(out) :: rcalc
-         !! Residual factor: ratio of the norms of the map at the second and first iterates.
-
-      real(dp) :: rholen
-      integer :: iter
-
-      converged = .false.
-      nonfinite = .false.
-      itnum = 0
-      lcalc = zero
-      rcalc = zero
-
-      associate (ws => state%workspace)
-
-         do iter = 1, MAX_NEWTON
-
-            ! Calculate the Newton step 'tz' at the current point 'w'
-            call tangnf(callbacks, state%problem_type, state%n, ws%w, ws%wp, orientation, &
-                        state%a, state%nfev, state%njev, state%status, ws%qr, ws%alpha, ws%tz, &
-                        ws%pivot, rholen)
-            if (state%status == HOMPACK_NONFINITE) then
-               state%status = HOMPACK_NONE
-               nonfinite = .true.
-               return
-            end if
-            if (state%status /= HOMPACK_NONE) return
-
-            ! Take the Newton step
-            ws%w = ws%w + ws%tz
-            itnum = iter
-
-            ! Compute quantities used for optimal step size estimation
-            if (iter == 1) then
-               lcalc = norm2(ws%tz)
-               rcalc = rholen
-               ws%z1 = ws%w
-            else if (iter == 2) then
-               lcalc = norm2(ws%tz)/lcalc
-               rcalc = rholen/rcalc
-            end if
-
-            if (norm2(ws%tz) <= state%relerr*norm2(ws%w) + state%abserr) then
-               converged = .true.
-               return
-            end if
-
-         end do
-
-      end associate
-
-   end subroutine newton_corrector
-
-   subroutine tangnf( &
-      callbacks, problem_type, n, y, yp, ypold, a, nfev, njev, status, qr, alpha, tz, pivot, rholen)
-   !! This subroutine builds the Jacobian matrix of the homotopy map, computes a QR
-   !! decomposition of that matrix, and then calculates the (unit) tangent vector and the
-   !! Newton step.
-
-      use hompack_lapack_interfaces, only: dormqr
-
-      type(xf_callbacks), intent(in) :: callbacks
-         !! User-supplied function and Jacobian evaluation subroutines.
-      integer, intent(in) :: problem_type
-         !! Problem type: `HOMPACK_PROBLEM_FIX_POINT`, `HOMPACK_PROBLEM_ZERO_FIND` or
-         !! `HOMPACK_PROBLEM_CURVE_TRACK`.
-      integer, intent(in) :: n
-         !! Problem dimension.
-      real(dp), intent(in), contiguous :: y(:)
-         !! Current point on the homotopy zero curve. `Shape: (n+1)`.
-         !! Contains `(lambda, x)`.
-      real(dp), intent(out), contiguous :: yp(:)
-         !! Unit tangent vector to the zero curve at `y`. `Shape: (n+1)`.
-         !! Represents `dy/ds`, where `s` is arc length along the zero curve.
-      real(dp), intent(in), contiguous :: ypold(:)
-         !! Unit tangent vector at the previous point on the zero curve. `Shape: (n+1)`.
-         !! Used to determine a consistent orientation for the newly computed tangent
-         !! vector.
-      real(dp), intent(in), contiguous :: a(:)
-         !! Parameter vector used in the homotopy map.
-      integer, intent(inout) :: nfev
-         !! Number of evaluations of `f` or `rho`, see [[homotopy_jacobian]].
-      integer, intent(inout) :: njev
-         !! Number of evaluations of `fjac` or `rhojac`, see [[homotopy_jacobian]].
-      integer, intent(out) :: status
-         !! Outcome of the call:
-         !!
-         !! * `HOMPACK_NONE` : normal return.
-         !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
-         !! * `HOMPACK_NONFINITE` : the homotopy map or its Jacobian is not finite at `y`.
-         !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument.
-         !! * `HOMPACK_RANK_LOSS` : Jacobian matrix lost full rank (`rank < n`); iteration
-         !!   not completed.
-      real(dp), intent(inout), contiguous :: qr(:, :)
-         !! Workspace containing the Jacobian matrix and its QR factorization.
-         !! `Shape: (n, n+2)`.
-      real(dp), intent(inout), contiguous :: alpha(:)
-         !! Workspace array used during QR factorization and related linear algebra
-         !! operations. `Shape: (3*n+3)`.
-      real(dp), intent(out), contiguous :: tz(:)
-         !! Newton correction vector. `Shape: (n+1)`.
-         !! Equal to the negative pseudoinverse of the homotopy Jacobian applied to the
-         !! homotopy residual.
-      integer, intent(inout), contiguous :: pivot(:)
-         !! Pivot indices produced by the QR factorization. `Shape: (n+1)`.
-      real(dp), intent(out), optional :: rholen
-         !! Norm of the homotopy map at `y`, `||rho(a, lambda, x)||`, if present.
-
-      real(dp) :: sigma
-      integer :: i, j, np1, np2, info
-
-      np1 = n + 1
-      np2 = n + 2
-
-      ! QR = [ d rho/d lambda , d rho/dx , rho ]
-      call homotopy_jacobian(callbacks, problem_type, n, a, y(1), y(2:np1), qr(:, 1:np1), &
-                             nfev, njev, status, rho=qr(:, np2))
-      if (status /= HOMPACK_NONE) return
-
-      ! Compute the norm of the homotopy map if it was requested
-      if (present(rholen)) rholen = norm2(qr(:, np2))
-
-      ! Reduce the Jacobian matrix to upper triangular form
-      call factor_jacobian(n, qr(:, 1:np1), pivot, yp, alpha, status)
-      if (status /= HOMPACK_NONE) return
-
-      call dormqr('L', 'T', n, 1, n, qr, n, yp, qr(:, np2), n, alpha, 3*n + 3, info)
-      if (info /= 0) then
-         status = HOMPACK_INTERNAL_ERROR
-         return
-      end if
-
-      ! Compute kernel of Jacobian, which specifies yp=dy/ds.
-      call kernel_tangent(n, qr(:, 1:np1), pivot, ypold, tz, yp)
-
-      ! 'yp' is the unit tangent vector in the correct direction
-      !
-      ! Compute the minimum norm solution of [d rho(y(s))] v = -rho(y(s)).
-      ! 'v' is given by 'p - (p,q)q', where 'p' is any solution of [d rho] v = -rho
-      ! and 'q' is a unit vector in the kernel of [d rho].
-      alpha(np1) = one
-      do i = n, 1, -1
-         j = i + 1
-         alpha(i) = -(dot_product(qr(i, j:np1), alpha(j:np1)) + qr(i, np2))/qr(i, i)
-      end do
-      tz(pivot) = alpha(1:np1)
-
-      ! 'tz' now contains a particular solution 'p', and 'yp' contains a vector 'q'
-      ! in the kernel (the tangent)
-      sigma = dot_product(tz, yp)
-
-      ! 'tz' is the Newton step from the current point y(s) = (lambda(s), x(s)).
-      tz = tz - sigma*yp
-
-   end subroutine tangnf
-
-   pure subroutine nf_workspace_alloc(self, n, stat)
-   !! Initializes `nf_workspace`, i.e., (re)allocates all allocatable arrays and sets them
-   !! to zero.
-
-      class(nf_workspace), intent(inout) :: self
-         !! Workspace object.
-      integer, intent(in) :: n
-         !! Problem dimension.
-      integer, intent(out) :: stat
-         !! Error status of the allocation.
-
-      integer :: ierr(8)
-
-      ! Deallocate any previously allocated arrays
-      if (allocated(self%alpha)) deallocate (self%alpha)
-      if (allocated(self%qr)) deallocate (self%qr)
-      if (allocated(self%tz)) deallocate (self%tz)
-      if (allocated(self%w)) deallocate (self%w)
-      if (allocated(self%wp)) deallocate (self%wp)
-      if (allocated(self%z0)) deallocate (self%z0)
-      if (allocated(self%z1)) deallocate (self%z1)
-      if (allocated(self%pivot)) deallocate (self%pivot)
-
-      ! Allocate/initialize workspace arrays
-      allocate (self%alpha(3*n + 3), source=zero, stat=ierr(1))
-      allocate (self%qr(n, n + 2), source=zero, stat=ierr(2))
-      allocate (self%tz(n + 1), source=zero, stat=ierr(3))
-      allocate (self%w(n + 1), source=zero, stat=ierr(4))
-      allocate (self%wp(n + 1), source=zero, stat=ierr(5))
-      allocate (self%z0(n + 1), source=zero, stat=ierr(6))
-      allocate (self%z1(n + 1), source=zero, stat=ierr(7))
-      allocate (self%pivot(n + 1), source=0, stat=ierr(8))
-
-      if (any(ierr /= 0)) then
-         stat = ierr(findloc(ierr /= 0, .true., dim=1))
-         return
-      else
-         stat = 0
-      end if
-
-   end subroutine nf_workspace_alloc
-
-   pure subroutine nf_state_alloc(self, n, dima, stat)
-   !! Initializes `nf_state`, i.e., (re)allocates all allocatable arrays and sets them to
-   !! zero.
-
-      class(nf_state), intent(inout) :: self
-         !! State object.
-      integer, intent(in) :: n
-         !! Problem dimension.
-      integer, intent(in) :: dima
-         !! Dimension of the parameter vector `a`.
-      integer, intent(out) :: stat
-         !! Error status of the allocation.
-
-      integer :: ierr(2)
-
-      call self%curve_state%alloc(n, dima, stat=ierr(1))
-      call self%workspace%alloc(n, stat=ierr(2))
-
-      if (any(ierr /= 0)) then
-         stat = ierr(findloc(ierr /= 0, .true., dim=1))
-         self%n = 0
-         return
-      end if
-      stat = 0
-
-   end subroutine nf_state_alloc
 
 end module hompack_nf

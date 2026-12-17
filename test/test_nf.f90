@@ -226,7 +226,11 @@ contains
                              zero, zero, "Default track_rtol is set at initialization")
       call assert_real_close(solver%config%sspar%hmax, one, zero, zero, &
                              "Default hmax is set at initialization")
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 400)
+      call assert_real_close(solver%config%sspar%hmax, 2.0_dp, zero, 1.0e-14_dp, &
+                             "Default hmax grows with the problem size")
 
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       first = solver%solve([zero, zero])
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       second = solver%solve([zero, zero])
@@ -644,7 +648,8 @@ contains
                                         HOMPACK_NEWTON_FAILED, HOMPACK_INPUT_ERROR, &
                                         HOMPACK_MEMORY_ERROR, HOMPACK_CALLBACK_ERROR, &
                                         HOMPACK_INTERNAL_ERROR, HOMPACK_STOPPED, &
-                                        HOMPACK_NONFINITE, HOMPACK_INACCURATE, 999]
+                                        HOMPACK_NONFINITE, HOMPACK_INACCURATE, &
+                                        HOMPACK_LINEAR_FAILED, 999]
       character(len=7), parameter :: levels(*) = [character(len=7) :: &
                                                   "INFO", "INFO", &
                                                   "WARNING", "WARNING", &
@@ -653,7 +658,7 @@ contains
                                                   "ERROR", "ERROR", &
                                                   "ERROR", "WARNING", &
                                                   "ERROR", "WARNING", &
-                                                  "ERROR"]
+                                                  "ERROR", "ERROR"]
       type(hompack_status) :: status
       character(len=80) :: label
 

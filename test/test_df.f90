@@ -294,7 +294,7 @@ contains
 
       ! A failed allocation can leave the workspace incomplete
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1)
-      deallocate (solver%state%workspace%tau)
+      deallocate (solver%state%workspace%wt)
       status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
       call assert_status(status, HOMPACK_SUCCESS, "df_solver.initialize", &
                          "Reinitialization of an incomplete workspace")

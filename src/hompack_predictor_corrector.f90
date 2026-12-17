@@ -8,7 +8,7 @@ module hompack_predictor_corrector
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_problem, only: xf_callbacks
+   use hompack_problem, only: problem_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
@@ -27,7 +27,7 @@ module hompack_predictor_corrector
       real(dp) :: hmin = zero
          !! Minimum step size.
       real(dp) :: hmax = zero
-         !! Maximum step size.
+         !! Maximum step size. If nonpositive, the default value `max(1, 0.1*sqrt(n))` is used.
       real(dp) :: bmin = zero
          !! Minimum step-size reduction factor.
       real(dp) :: bmax = zero
@@ -81,17 +81,17 @@ module hompack_predictor_corrector
       subroutine take_step_i(self, callbacks, config)
       !! Take one step along the zero curve, with the tolerances and step-size parameters
       !! of `config`, which must be the configuration of the method.
-         import :: pc_state, xf_callbacks, pc_config
+         import :: pc_state, problem_callbacks, pc_config
          class(pc_state), intent(inout) :: self
-         type(xf_callbacks), intent(in) :: callbacks
+         type(problem_callbacks), intent(in) :: callbacks
          class(pc_config), intent(in) :: config
       end subroutine take_step_i
 
       subroutine correct_i(self, callbacks, z, dz)
       !! Compute the step `dz` that brings the point `z` closer to the zero curve.
-         import :: dp, pc_state, xf_callbacks
+         import :: dp, pc_state, problem_callbacks
          class(pc_state), intent(inout) :: self
-         type(xf_callbacks), intent(in) :: callbacks
+         type(problem_callbacks), intent(in) :: callbacks
          real(dp), intent(in), contiguous :: z(:)
          real(dp), intent(out), contiguous :: dz(:)
       end subroutine correct_i
@@ -224,7 +224,7 @@ contains
 
       class(pc_state), intent(inout) :: self
          !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
 
    end subroutine pc_state_begin_end_game
@@ -301,12 +301,15 @@ contains
       class(step_bounds), intent(inout) :: sspar
          !! Step-size bounds.
       integer, intent(in) :: n
-         !! Problem dimension, on which the default `hmin` depends.
+         !! Problem dimension, on which the default `hmin` and `hmax` depend.
       real(dp), intent(in) :: bmax
          !! Default maximum step-size expansion factor, which depends on the method.
 
       if (sspar%hmin <= zero) sspar%hmin = (sqrt(real(n + 1, dp)) + 4.0_dp)*eps64
-      if (sspar%hmax <= zero) sspar%hmax = one
+      ! The arc length of similar curves grows with sqrt(n), and so must the step size, or the
+      ! number of steps would grow too. Much larger values can make the solver jump to
+      ! another curve
+      if (sspar%hmax <= zero) sspar%hmax = max(one, 0.1_dp*sqrt(real(n, dp)))
       if (sspar%bmin <= zero) sspar%bmin = 0.1_dp
       if (sspar%bmax <= zero) sspar%bmax = bmax
 
@@ -385,7 +388,7 @@ contains
          !! State of the solver, set to the start conditions by `pc_state%reset`. On a
          !! restart (after `HOMPACK_TOL_INCREASED` or `HOMPACK_ITER_LIMIT`), the state left
          !! by the previous call. `state%limit` is the number of steps allowed in this call.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       class(pc_config), intent(in) :: config
          !! Configuration of the solver, with defaults already substituted.
@@ -405,6 +408,8 @@ contains
          !! * `HOMPACK_CALLBACK_ERROR` : a user callback returned a nonzero error flag.
          !! * `HOMPACK_NONFINITE` : a callback returned a non-finite value that could not
          !!   be avoided by reducing the step size.
+         !! * `HOMPACK_LINEAR_FAILED` : a linear system could not be solved, which could not
+         !!   be avoided by reducing the step size. Only with a sparse Jacobian.
          !! * `HOMPACK_STOPPED` : the `monitor` callback returned a nonzero flag; the solve
          !!   was stopped at the current point, and cannot be restarted.
          !! * `HOMPACK_INTERNAL_ERROR` : a BLAS or LAPACK routine rejected an argument;
@@ -486,7 +491,7 @@ contains
 
       class(pc_state), intent(inout) :: state
          !! State of the solver.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied function and Jacobian evaluation subroutines.
       real(dp), intent(in) :: relerr
          !! Relative convergence tolerance.

@@ -10,7 +10,7 @@ module hompack_solver
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one
-   use hompack_problem, only: xf_callbacks, HOMPACK_PROBLEM_NONE, &
+   use hompack_problem, only: problem_callbacks, HOMPACK_PROBLEM_NONE, &
                               HOMPACK_PROBLEM_FIX_POINT, HOMPACK_PROBLEM_ZERO_FIND, &
                               HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
@@ -21,6 +21,9 @@ module hompack_solver
 
    public :: solver_config, check_solver_config
    public :: curve_state, hompack_result, hompack_solver_base
+
+   integer, parameter, public :: TYPE_NAME_LEN = 32
+      !! Length of the names of the solver types.
 
    type, abstract :: solver_config
    !! Configuration common to all solvers. A solver never modifies its configuration, other
@@ -110,8 +113,9 @@ module hompack_solver
          !! Whether the last initialization succeeded.
       integer :: last_code = HOMPACK_NONE
          !! Status code of the last solve or restart.
-      type(xf_callbacks) :: callbacks
-         !! User-supplied callbacks.
+      type(problem_callbacks), private :: callbacks
+         !! User-supplied callbacks. Private, because the state can hold a copy of them: to change
+         !! them, initialize the solver again.
    contains
       procedure, non_overridable :: solve => hompack_solver_base_solve
       procedure, non_overridable :: restart => hompack_solver_base_restart
@@ -127,9 +131,11 @@ module hompack_solver
    abstract interface
       pure function type_name_i(self) result(name)
       !! Name of the solver type, used to identify the source of a status.
-         import :: hompack_solver_base
+      !! It has a fixed length, because gfortran stores the length of an allocatable result in
+      !! static memory, which is not thread-safe.
+         import :: hompack_solver_base, TYPE_NAME_LEN
          class(hompack_solver_base), intent(in) :: self
-         character(len=:), allocatable :: name
+         character(len=TYPE_NAME_LEN) :: name
       end function type_name_i
 
       pure subroutine reset_state_i(self, x0, a)
@@ -140,12 +146,13 @@ module hompack_solver
          real(dp), intent(in), optional :: a(:)
       end subroutine reset_state_i
 
-      subroutine track_i(self, new_budget, result)
+      subroutine track_i(self, callbacks, new_budget, result)
       !! Track the zero curve from the current state, and populate the result. If
       !! `new_budget`, `config%max_steps` steps are allowed; otherwise, those left over by
       !! the previous call.
-         import :: hompack_solver_base, hompack_result
+         import :: hompack_solver_base, hompack_result, problem_callbacks
          class(hompack_solver_base), intent(inout) :: self
+         type(problem_callbacks), intent(in) :: callbacks
          logical, intent(in) :: new_budget
          type(hompack_result), intent(inout) :: result
       end subroutine track_i
@@ -256,7 +263,7 @@ contains
 
       class(curve_state), intent(inout) :: self
          !! State object.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
       logical, intent(out) :: stop_requested
          !! Whether the `monitor` asked to stop.
@@ -303,12 +310,12 @@ contains
          !! initialized with `HOMPACK_PROBLEM_CURVE_TRACK`, and must be absent otherwise.
       type(hompack_result) :: result
 
-      result%status%source = self%type_name()//".solve"
+      result%status%source = trim(self%type_name())//".solve"
       call self%check_solve(x0, a, result%status)
       if (result%status%code /= HOMPACK_NONE) return
 
       call self%reset_state(x0, a)
-      call self%track(.true., result)
+      call self%track(self%callbacks, .true., result)
       self%last_code = result%status%code
 
    end function hompack_solver_base_solve
@@ -322,11 +329,11 @@ contains
          !! Solver object.
       type(hompack_result) :: result
 
-      result%status%source = self%type_name()//".restart"
+      result%status%source = trim(self%type_name())//".restart"
       call self%check_restart(result%status)
       if (result%status%code /= HOMPACK_NONE) return
 
-      call self%track(self%last_code == HOMPACK_ITER_LIMIT, result)
+      call self%track(self%callbacks, self%last_code == HOMPACK_ITER_LIMIT, result)
       self%last_code = result%status%code
 
    end function hompack_solver_base_restart
@@ -340,7 +347,7 @@ contains
          !! Solver object.
       integer, intent(in) :: problem_type
          !! Problem type.
-      type(xf_callbacks), intent(in) :: callbacks
+      type(problem_callbacks), intent(in) :: callbacks
          !! User-supplied callbacks.
       integer, intent(in) :: n
          !! Problem dimension.
@@ -351,7 +358,7 @@ contains
          !! Its source is set, and its code is set to `HOMPACK_INPUT_ERROR`, with a
          !! description, if an argument is invalid.
 
-      status%source = self%type_name()//".initialize"
+      status%source = trim(self%type_name())//".initialize"
       self%initialized = .false.
 
       if (problem_type /= HOMPACK_PROBLEM_FIX_POINT .and. &

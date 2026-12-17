@@ -102,6 +102,8 @@ jobs:
           ./build_release/example/df_curve_track
           ./build_release/example/nf_zero_find
           ./build_release/example/qf_fixed_point
+          ./build_release/example/ns_zero_find
           ./build_release/c/example/df_curve_track_c
           ./build_release/c/example/nf_zero_find_c
           ./build_release/c/example/qf_fixed_point_c
+          ./build_release/c/example/ns_zero_find_c

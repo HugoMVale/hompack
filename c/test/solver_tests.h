@@ -6,7 +6,9 @@
  *  - `S(name)`: the function `hompack_<method>_<name>`;
  *  - `S_MAY_DECREASE`: whether the arc length seen by the monitor can decrease;
  *  - the types `solver_t` and `config_t`;
- *  - `init_rho()`, with the arguments of `init_rho` common to all methods.
+ *  - for dense Jacobians, `init_rho()`, with the arguments of `init_rho` common to all methods;
+ *  - for sparse Jacobians, `SPARSE`, and `RHOA_ARG`: `NULL,` if `init_rho` takes `rhoa`, or
+ *    nothing.
  */
 
 #include <float.h>
@@ -194,6 +196,92 @@ static int affine_jac(int n, const double *x, double *jac, void *data)
     return 0;
 }
 
+/* ---- Storage of the Jacobian ----------------------------------------------------------- */
+
+#ifdef SPARSE
+
+/* The sparse callbacks, `JAC(name)`, take the nonzeros from the result of the dense ones. */
+#define JAC(name) name##_sparse
+
+/* Linear solver used by the tests, all of which run with both. */
+static int linear_solver = HOMPACK_LINEAR_DIRECT;
+
+/* Patterns of the test problems with 1 and 2 variables; the latter is that of `M`. */
+static const int ROW_PTR_1[] = {0, 1}, COL_IND_1[] = {0};
+static const int ROW_PTR_2[] = {0, 2, 3}, COL_IND_2[] = {1, 0, 1};
+
+static const int *row_ptr_of(int n)
+{
+    return n == 2 ? ROW_PTR_2 : ROW_PTR_1;
+}
+
+static const int *col_ind_of(int n)
+{
+    return n == 2 ? COL_IND_2 : COL_IND_1;
+}
+
+static void gather(int n, int nnz, const double *jac, double *values, probe *p)
+{
+    const int *row_ptr = row_ptr_of(n);
+
+    if (nnz != row_ptr[n]) {
+        p->bad_size = 1;
+    }
+    for (int i = 0; i < n; i++) {
+        for (int k = row_ptr[i]; k < row_ptr[i + 1]; k++) {
+            values[k] = jac[i + col_ind_of(n)[k] * n];
+        }
+    }
+}
+
+#define DEFINE_SPARSE_FJAC(name)                                                           \
+    static int JAC(name)(int n, int nnz, const double *x, double *values, void *data)      \
+    {                                                                                      \
+        double jac[4];                                                                     \
+        int code = name(n, x, jac, data);                                                  \
+                                                                                           \
+        gather(n, nnz, jac, values, data);                                                 \
+        return code;                                                                       \
+    }
+
+DEFINE_SPARSE_FJAC(linear_jac)
+DEFINE_SPARSE_FJAC(fixed_jac)
+DEFINE_SPARSE_FJAC(affine_jac)
+
+static int JAC(curve_rhojac)(int n, int dima, int nnz, const double *a, double lambda,
+                             const double *x, double *values, double *drho_dlambda, void *data)
+{
+    double jac[2];
+    int code = curve_rhojac(n, dima, a, lambda, x, jac, data);
+
+    drho_dlambda[0] = jac[0];
+    gather(n, nnz, jac + n, values, data);
+    return code;
+}
+
+static int init_f(solver_t *solver, int problem_type, int n, hompack_f_fn f,
+                  hompack_fjacs_fn fjacs, hompack_monitor_fn monitor, void *data,
+                  const config_t *config)
+{
+    return S(init_f)(solver, problem_type, n, row_ptr_of(n), col_ind_of(n), linear_solver, f,
+                     fjacs, monitor, data, config);
+}
+
+static int init_rho(solver_t *solver, int n, int dima, hompack_rho_fn rho,
+                    hompack_rhojacs_fn rhojacs, hompack_monitor_fn monitor, void *data,
+                    const config_t *config)
+{
+    return S(init_rho)(solver, n, dima, row_ptr_of(n), col_ind_of(n), linear_solver, rho,
+                       rhojacs, RHOA_ARG monitor, data, config);
+}
+
+#else
+
+#define JAC(name) name
+#define init_f S(init_f)
+
+#endif
+
 /* ---- Tests ----------------------------------------------------------------------------- */
 
 static void test_null_handle(void)
@@ -203,7 +291,7 @@ static void test_null_handle(void)
     double x[1] = {0.0};
     probe p = {.n = 1};
 
-    CHECK_CODE(S(init_f)(NULL, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+    CHECK_CODE(init_f(NULL, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
                          NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, NULL);
     CHECK_CODE(init_rho(NULL, 1, 2, curve_rho, NULL, NULL, &p, NULL),
@@ -231,22 +319,22 @@ static void test_init_errors(solver_t *solver)
     CHECK(strstr(S(message)(solver), "not been initialized") != NULL);
 
     /* Curve tracking goes through init_rho. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_CURVE_TRACK, 1, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_CURVE_TRACK, 1, linear_f, NULL,
                          NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "hompack_" METHOD "_init_rho") != NULL);
-    CHECK_CODE(S(init_f)(solver, 42, 1, linear_f, NULL, NULL, &p, NULL),
+    CHECK_CODE(init_f(solver, 42, 1, linear_f, NULL, NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
 
     /* Required callbacks and dimensions. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, linear_jac,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, JAC(linear_jac),
                          NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "`f`") != NULL);
-    CHECK_CODE(init_rho(solver, 1, 2, NULL, curve_rhojac, NULL, &p, NULL),
+    CHECK_CODE(init_rho(solver, 1, 2, NULL, JAC(curve_rhojac), NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "`rho`") != NULL);
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 0, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 0, linear_f, NULL,
                          NULL, &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK_CODE(init_rho(solver, 1, 0, curve_rho, NULL, NULL, &p, NULL),
@@ -254,24 +342,24 @@ static void test_init_errors(solver_t *solver)
 
     /* A zero-initialized config is rejected; the defaults are not. */
     memset(&config, 0, sizeof config);
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
                          NULL, &p, &config),
                HOMPACK_INPUT_ERROR, solver);
     S(config_defaults)(&config);
     CHECK(config.max_steps > 0);
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
                          NULL, &p, &config),
                HOMPACK_SUCCESS, solver);
 
     /* A failed reinitialization leaves the solver uninitialized. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, NULL, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, NULL, NULL, NULL,
                          &p, NULL),
                HOMPACK_INPUT_ERROR, solver);
     CHECK_CODE(S(solve)(solver, x, NULL, x, NULL), HOMPACK_INPUT_ERROR, solver);
     CHECK(strstr(S(message)(solver), "not been initialized") != NULL);
 
     /* `a` must match the problem type. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
                          NULL, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, x, a, x, NULL), HOMPACK_INPUT_ERROR, solver);
@@ -299,7 +387,7 @@ static void test_message_sources(solver_t *solver)
 
     S(config_defaults)(&config);
     config.max_steps = 1;
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
                          &p, &config),
                HOMPACK_SUCCESS, solver);
     CHECK(strstr(S(message)(solver), "`hompack_" METHOD "_init_f`") != NULL);
@@ -327,8 +415,8 @@ static void test_zero_find_and_restart(solver_t *solver)
 
     S(config_defaults)(&config);
     config.max_steps = 1;
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
-                         linear_jac, NULL, &p, &config),
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
+                         JAC(linear_jac), NULL, &p, &config),
                HOMPACK_SUCCESS, solver);
 
     code = S(solve)(solver, initial, NULL, solution, &result);
@@ -362,7 +450,7 @@ static void test_finite_difference_jacobian(solver_t *solver)
     double solution[1] = {-1.0};
     hompack_result result;
 
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL,
                          NULL, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, initial, NULL, solution, &result),
@@ -378,7 +466,7 @@ static void test_fixed_point(solver_t *solver)
     double initial[1] = {0.0};
     double solution[1] = {0.0};
 
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_FIX_POINT, 1, fixed_f, fixed_jac,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_FIX_POINT, 1, fixed_f, JAC(fixed_jac),
                          NULL, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, initial, NULL, solution, NULL),
@@ -387,7 +475,7 @@ static void test_fixed_point(solver_t *solver)
     CHECK(p.f_calls > 0 && p.jac_calls > 0 && !p.bad_size);
 }
 
-static void test_column_major_jacobian(solver_t *solver)
+static void test_nonsymmetric_jacobian(solver_t *solver)
 {
     /* A transposed Jacobian would make the tracking fail or converge elsewhere. */
     for (int analytic = 0; analytic <= 1; analytic++) {
@@ -395,8 +483,8 @@ static void test_column_major_jacobian(solver_t *solver)
         double initial[2] = {0.0, 0.0};
         double solution[2] = {-1.0, -1.0};
 
-        CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, affine_f,
-                             analytic ? affine_jac : NULL, NULL, &p, NULL),
+        CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 2, affine_f,
+                             analytic ? JAC(affine_jac) : NULL, NULL, &p, NULL),
                    HOMPACK_SUCCESS, solver);
         CHECK_CODE(S(solve)(solver, initial, NULL, solution, NULL),
                    HOMPACK_SUCCESS, solver);
@@ -417,7 +505,7 @@ static void test_curve_tracking(solver_t *solver)
         hompack_result result;
 
         CHECK_CODE(init_rho(solver, 1, 2, curve_rho,
-                            analytic ? curve_rhojac : NULL, NULL, &p, NULL),
+                            analytic ? JAC(curve_rhojac) : NULL, NULL, &p, NULL),
                    HOMPACK_SUCCESS, solver);
         CHECK_CODE(S(solve)(solver, initial, a, solution, &result),
                    HOMPACK_SUCCESS, solver);
@@ -442,7 +530,7 @@ static void test_monitor(solver_t *solver)
     double solution[1] = {-1.0};
 
     /* The monitor sees every step, with consistent and consecutive progress data. */
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, JAC(linear_jac),
                          progress_monitor, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, x0, NULL, solution, &result), HOMPACK_SUCCESS,
@@ -458,7 +546,7 @@ static void test_monitor(solver_t *solver)
     p.n = 1;
     p.target = 2.0;
     p.stop_at = 1;
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, JAC(linear_jac),
                          progress_monitor, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, x0, NULL, solution, &result), HOMPACK_STOPPED,
@@ -491,12 +579,12 @@ static void test_callback_errors(solver_t *solver)
             if (curve) {
                 /* rho is only needed to approximate the Jacobian */
                 CHECK_CODE(init_rho(solver, 1, 2, curve_rho,
-                                    kind == 2 ? NULL : curve_rhojac, NULL, &p,
+                                    kind == 2 ? NULL : JAC(curve_rhojac), NULL, &p,
                                     NULL),
                            HOMPACK_SUCCESS, solver);
             } else {
-                CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
-                                     linear_jac, NULL, &p, NULL),
+                CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f,
+                                     JAC(linear_jac), NULL, &p, NULL),
                            HOMPACK_SUCCESS, solver);
             }
             CHECK_CODE(S(solve)(solver, x0, curve ? a : NULL, solution, NULL),
@@ -520,7 +608,7 @@ static void test_non_finite_inputs(solver_t *solver)
     double solution[1] = {-1.0};
     hompack_result result;
 
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, JAC(linear_jac),
                          NULL, &p, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, x0, NULL, solution, &result), HOMPACK_INPUT_ERROR,
@@ -531,7 +619,7 @@ static void test_non_finite_inputs(solver_t *solver)
 
     /* A NaN returned by a callback at the initial point is reported at once. */
     double start[1] = {0.0};
-    CHECK_CODE(S(init_f)(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, nan_f, NULL, NULL,
+    CHECK_CODE(init_f(solver, HOMPACK_PROBLEM_ZERO_FIND, 1, nan_f, NULL, NULL,
                          NULL, NULL),
                HOMPACK_SUCCESS, solver);
     CHECK_CODE(S(solve)(solver, start, NULL, solution, &result), HOMPACK_NONFINITE,
@@ -550,10 +638,10 @@ static void test_independent_solvers(void)
     double x1[1], x2[1];
 
     CHECK(s1 != NULL && s2 != NULL);
-    CHECK_CODE(S(init_f)(s1, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, linear_jac,
+    CHECK_CODE(init_f(s1, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, JAC(linear_jac),
                          NULL, &p1, NULL),
                HOMPACK_SUCCESS, s1);
-    CHECK_CODE(S(init_f)(s2, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
+    CHECK_CODE(init_f(s2, HOMPACK_PROBLEM_ZERO_FIND, 1, linear_f, NULL, NULL,
                          &p2, NULL),
                HOMPACK_SUCCESS, s2);
     CHECK_CODE(S(solve)(s2, x0, NULL, x2, NULL), HOMPACK_SUCCESS, s2);
@@ -579,7 +667,7 @@ static void run_common_tests(void)
     test_zero_find_and_restart(solver);
     test_finite_difference_jacobian(solver);
     test_fixed_point(solver);
-    test_column_major_jacobian(solver);
+    test_nonsymmetric_jacobian(solver);
     test_curve_tracking(solver);
     test_monitor(solver);
     test_callback_errors(solver);

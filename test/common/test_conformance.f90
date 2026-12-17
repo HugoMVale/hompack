@@ -60,7 +60,7 @@ contains
       character(len=:), allocatable :: name
       integer :: k
 
-      name = solver%type_name()
+      name = trim(solver%type_name())
 
       do k = 1, 2
          callbacks = xf_callbacks()
@@ -93,7 +93,7 @@ contains
       type(hompack_status) :: status
       character(len=:), allocatable :: name
 
-      name = solver%type_name()
+      name = trim(solver%type_name())
       callbacks%f => linear_zero_f
 
       result = solver%solve([zero])
@@ -133,7 +133,7 @@ contains
       type(hompack_status) :: status
       character(len=:), allocatable :: name
 
-      name = solver%type_name()//".initialize"
+      name = trim(solver%type_name())//".initialize"
 
       callbacks%f => linear_zero_f
       call initialize(solver, HOMPACK_PROBLEM_NONE, callbacks, 1, status=status)
@@ -186,7 +186,7 @@ contains
       integer :: i
       character(len=:), allocatable :: name
 
-      name = solver%type_name()//".solve"
+      name = trim(solver%type_name())//".solve"
       bad = [ieee_value(zero, ieee_quiet_nan), ieee_value(zero, ieee_positive_inf), &
              ieee_value(zero, ieee_negative_inf)]
 
@@ -211,7 +211,7 @@ contains
       callbacks%data = c_loc(probe)
       call initialize(solver, HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 2, dima=2, &
                       status=status)
-      call assert_status(status, HOMPACK_SUCCESS, solver%type_name()//".initialize", &
+      call assert_status(status, HOMPACK_SUCCESS, trim(solver%type_name())//".initialize", &
                          "Curve initialize")
       result = solver%solve([zero, zero])
       call assert_input_error(result%status, name, "must be provided", "Missing a")
@@ -242,7 +242,7 @@ contains
       character(len=:), allocatable :: name
       character(len=24) :: label
 
-      name = solver%type_name()
+      name = trim(solver%type_name())
 
       do p = 1, 6
          callbacks = xf_callbacks()
@@ -318,7 +318,7 @@ contains
       type(hompack_status) :: status
       character(len=:), allocatable :: name
 
-      name = solver%type_name()
+      name = trim(solver%type_name())
 
       call reset_monitor()
       monotonic_s = .false.  ! df backs up in arc length when it passes lambda = 1
@@ -360,7 +360,7 @@ contains
       callbacks%f => nan_f
       call initialize(solver, HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2, status=status)
       result = solver%solve([zero, zero])
-      call assert_status(result%status, HOMPACK_NONFINITE, solver%type_name()//".solve", &
+      call assert_status(result%status, HOMPACK_NONFINITE, trim(solver%type_name())//".solve", &
                          "NaN at the initial point")
       call assert_integer_equal(result%steps, 0, "No step is taken from a NaN initial point")
       call assert_integer_equal(result%njev, 0, "No Jacobian callback is evaluated")

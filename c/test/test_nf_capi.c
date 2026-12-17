@@ -22,7 +22,7 @@ static int init_rho(solver_t *solver, int n, int dima, hompack_rho_fn rho,
 
 static void test_status_strings(void)
 {
-    for (int code = HOMPACK_NONE; code <= HOMPACK_INACCURATE; code++) {
+    for (int code = HOMPACK_NONE; code <= HOMPACK_LINEAR_FAILED; code++) {
         const char *text = hompack_status_string(code);
         CHECK(text != NULL && text[0] != '\0');
         CHECK(strstr(text, "Unknown") == NULL);

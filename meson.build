@@ -1,7 +1,7 @@
 project(
   'hompack',
   ['fortran', 'c'],
-  version: '0.2.0',
+  version: '0.3.0',
   meson_version: '>=1.1',
   license: 'MIT',
   default_options: [
@@ -132,18 +132,34 @@ hompack_source = files(
   'src/hompack_status_codes.f90',
   'src/hompack_problem.f90',
   'src/hompack_homotopy.f90',
+  'src/hompack_sparse_matrix.f90',
+  'src/hompack_ordering.f90',
+  'src/hompack_sparse_lu.f90',
+  'src/hompack_ilu.f90',
+  'src/hompack_gmres.f90',
+  'src/hompack_linearization.f90',
+  'src/hompack_sparse_linearization.f90',
   'src/hompack_numerics.f90',
   'src/hompack_qr_factorization.f90',
   'src/hompack_solver.f90',
   'src/hompack_ode.f90',
   'src/hompack_capi.f90',
   'src/hompack_predictor_corrector.f90',
+  'src/hompack_normal_flow.f90',
+  'src/hompack_ode_tracker.f90',
+  'src/hompack_augmented.f90',
   'src/hompack_nf.f90',
   'src/hompack_df.f90',
   'src/hompack_qf.f90',
+  'src/hompack_ns.f90',
+  'src/hompack_ds.f90',
+  'src/hompack_qs.f90',
   'src/hompack_nf_capi.f90',
   'src/hompack_df_capi.f90',
   'src/hompack_qf_capi.f90',
+  'src/hompack_ns_capi.f90',
+  'src/hompack_ds_capi.f90',
+  'src/hompack_qs_capi.f90',
   'src/hompack.f90',
 )
 
@@ -228,7 +244,7 @@ endif
 
 # Tests
 if get_option('build_tests')
-  foreach method : ['df', 'nf', 'qf']
+  foreach method : ['df', 'nf', 'qf', 'ds', 'ns', 'qs']
     test(
       'test_@0@_capi.c'.format(method),
       executable(
@@ -242,6 +258,24 @@ if get_option('build_tests')
       workdir: meson.project_source_root(),
     )
   endforeach
+
+  # Concurrent use of the solvers
+  threads_dep = dependency('threads', required: false)
+  if threads_dep.found() and cc.has_header('pthread.h')
+    test(
+      'test_threads.c',
+      executable(
+        'test-threads',
+        sources: ['c/test/test_threads.c'],
+        include_directories: incdir,
+        dependencies: [threads_dep, cc.find_library('m', required: false)],
+        link_with: hompack_lib,
+      ),
+      suite: 'unit',
+      workdir: meson.project_source_root(),
+    )
+  endif
+
   subdir('test')
 
   # The shared library must not export anything but HOMPACK's own symbols

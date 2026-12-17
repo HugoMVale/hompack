@@ -11,7 +11,7 @@ module hompack_ode
 !! so independent integrations can proceed concurrently.
 
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_NONFINITE
+   use hompack_status_codes, only: HOMPACK_NONE, HOMPACK_NONFINITE, HOMPACK_LINEAR_FAILED
    implicit none
    private
 
@@ -41,8 +41,9 @@ module hompack_ode
          real(dp), intent(out), contiguous :: yp(:)
             !! Derivative.
          integer, intent(out) :: status
-            !! `HOMPACK_NONE` on success. `HOMPACK_NONFINITE` if the derivative cannot be
-            !! represented at this point, in which case the integrator tries a smaller step.
+            !! `HOMPACK_NONE` on success. `HOMPACK_NONFINITE` or `HOMPACK_LINEAR_FAILED` if
+            !! the derivative cannot be represented or computed at this point, in which case
+            !! the integrator tries a smaller step.
             !! Any other value aborts the step, and is returned to its caller.
       end subroutine derivative_i
    end interface
@@ -174,7 +175,8 @@ contains
          !! Whether no step was taken because `tol` or `h` were too small.
       integer, intent(out) :: status
          !! `HOMPACK_NONE`, or the status returned by `system%derivative`.
-         !! `HOMPACK_NONFINITE` is only returned if it cannot be avoided by reducing `h`.
+         !! `HOMPACK_NONFINITE` and `HOMPACK_LINEAR_FAILED` are only returned if they cannot
+         !! be avoided by reducing `h`.
 
       ! Error coefficients of the formulas of order 1 to 13
       real(dp), parameter :: gstr(MAX_ORDER + 1) = [ &
@@ -185,7 +187,7 @@ contains
       real(dp) :: absh, err, erk, erkm1, erkm2, erkp1, half_tol, round, total
       real(dp) :: wrk(size(y)), ynew(size(y))
       integer :: i, ifail, j, k, km1, km2, knew, kp1, kp2
-      logical :: nonfinite
+      logical :: undefined
 
       status = HOMPACK_NONE
       crash = .true.
@@ -274,13 +276,13 @@ contains
             absh = abs(h)
 
             call system%derivative(t, p, yp, status)
-            nonfinite = status == HOMPACK_NONFINITE
-            if (status /= HOMPACK_NONE .and. .not. nonfinite) then
+            undefined = is_avoidable(status)
+            if (status /= HOMPACK_NONE .and. .not. undefined) then
                t = self%told
                return
             end if
 
-            if (.not. nonfinite) then
+            if (.not. undefined) then
 
                ! Estimate errors at orders k, k-1 and k-2, as if the step size were constant
                erkm2 = zero
@@ -314,12 +316,12 @@ contains
                      ynew = p + wrk
                   end if
                   call system%derivative(t, ynew, yp, status)
-                  nonfinite = status == HOMPACK_NONFINITE
-                  if (status /= HOMPACK_NONE .and. .not. nonfinite) then
+                  undefined = is_avoidable(status)
+                  if (status /= HOMPACK_NONE .and. .not. undefined) then
                      t = self%told
                      return
                   end if
-                  if (.not. nonfinite) exit
+                  if (.not. undefined) exit
                end if
 
             end if
@@ -334,7 +336,7 @@ contains
                psi(i - 1) = psi(i) - h
             end do
 
-            if (nonfinite) then
+            if (undefined) then
                ! Without an error estimate: halve the step, and give up if it cannot be
                if (abs(h)/2 <= fouru*(one + abs(t))) return
                status = HOMPACK_NONE
@@ -629,5 +631,13 @@ contains
       end associate
 
    end subroutine adams_integrator_interpolate
+
+   pure logical function is_avoidable(status)
+   !! Whether a smaller step may avoid an error of the derivative.
+      integer, intent(in) :: status
+
+      is_avoidable = status == HOMPACK_NONFINITE .or. status == HOMPACK_LINEAR_FAILED
+
+   end function is_avoidable
 
 end module hompack_ode

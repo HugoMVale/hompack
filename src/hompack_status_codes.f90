@@ -20,6 +20,7 @@ module hompack_status_codes
    integer, parameter, public :: HOMPACK_STOPPED = 11
    integer, parameter, public :: HOMPACK_NONFINITE = 12
    integer, parameter, public :: HOMPACK_INACCURATE = 13
+   integer, parameter, public :: HOMPACK_LINEAR_FAILED = 14
    integer, parameter         :: HOMPACK_STATUS_UNKNOWN = -1
 
    integer, parameter, public :: HOMPACK_STATUS_TEXT_LEN = 160
@@ -69,6 +70,9 @@ module hompack_status_codes
       hompack_status_info(HOMPACK_INACCURATE, "WARNING", &
          "The point at lambda=1 could not be located accurately; the Jacobian may be &
          &nearly singular there."), &
+      hompack_status_info(HOMPACK_LINEAR_FAILED, "ERROR", &
+         "The solution of a linear system failed, at points that could not be &
+         &avoided by reducing the step size; the Jacobian may be nearly singular."), &
       hompack_status_info(HOMPACK_STATUS_UNKNOWN, "ERROR", &
          "Unknown status.") &
       ]
