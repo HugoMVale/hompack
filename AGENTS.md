@@ -28,7 +28,6 @@ example/      — Fortran example programs
 external/     — bundled reference BLAS/LAPACK subset (fallback)
 c/            — C header, examples and tests
 export/       — symbol export lists of the shared library, and their check
-legacy/       — sources of the polynomial solver, still to be modernized; not built
 scripts/      — installation script, and generator of the reference data of the tests
 original/     — untouched HOMPACK90 distribution and papers
 ```
@@ -72,7 +71,7 @@ Optional meson flags:
 ## Code conventions
 
 - **Fortran standard**: Fortran 2018 target for new/modified code.
-- **Source form**: Free-form (`.f90`) for new files; the fixed-form sources in `legacy/` are yet to be converted.
+- **Source form**: Free-form (`.f90`) for new files.
 - **Case**: Lower case for new/modified Fortran code.
 - **Type-bound procedures**: always write `procedure :: binding => typename_binding`, with the full type name, and name the implementation accordingly.
 - **Modules**: every module is named `hompack` or `hompack_*`. `hompack` (`src/hompack.f90`) is the whole public Fortran interface: add public entities there, not as re-exports in other modules. Examples use only `hompack`.
@@ -92,4 +91,3 @@ Optional meson flags:
 - Do **not** edit files under `external/` — these are vendored reference BLAS/LAPACK routines.
 - Do **not** edit files under `_site/`, `build/`, or `builddir/` — these are generated artifacts.
 - Do **not** edit files under `original/`; they are kept for reference.
-- Do **not** build on or extend the code in `legacy/`; it is to be ported into `src/` and then deleted.
