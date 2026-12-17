@@ -68,9 +68,11 @@ contains
       integer, intent(in), optional :: restart
 
       type(qr_factorization) :: qr
-      real(dp) :: dense(matrix%nrow, matrix%nrow), x(size(b)), expected(size(b))
+      real(dp), allocatable :: dense(:, :) ! too large for the default stack in Windows
+      real(dp) :: x(size(b)), expected(size(b))
       integer :: iterations, stat, status
 
+      allocate (dense(matrix%nrow, matrix%nrow))
       call csr_to_dense(matrix%row_ptr, matrix%col_ind, matrix%values, dense)
       call qr%alloc(size(b), stat)
       call qr%factorize(dense, status)

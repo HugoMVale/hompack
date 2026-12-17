@@ -24,6 +24,11 @@ module test_sparse_callbacks
    integer, public :: unsolvable_calls = 0
       !! Number of calls to `unsolvable_rhojacs`.
 
+   integer, public :: linear_solver
+      !! Linear solver used by the tests of the sparse solvers, all of which run with both. If
+      !! it were a variable of the test programs, passing their internal procedures as arguments
+      !! would need an executable stack, which Flang does not get in Windows.
+
 contains
 
    function to_sparse_callbacks(dense) result(sparse)

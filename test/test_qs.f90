@@ -14,8 +14,6 @@ program test_qs
    implicit none
 
    integer, parameter :: LINEAR_SOLVERS(2) = [HOMPACK_LINEAR_DIRECT, HOMPACK_LINEAR_ITERATIVE]
-   integer :: linear_solver
-      !! Linear solver used by the tests, all of which run with both.
    integer :: i
 
    do i = 1, size(LINEAR_SOLVERS)
