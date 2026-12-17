@@ -15,8 +15,9 @@ from pathlib import Path
 import hompack
 import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LinearSegmentedColormap, to_rgba
-from mpl_toolkits.mplot3d.art3d import Line3DCollection
+from matplotlib.cm import ScalarMappable
+from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgba
+from matplotlib.patches import Patch
 
 OUTPUT = Path(__file__).parents[1] / "media" / "newton_vs_homotopy.png"
 
@@ -28,13 +29,12 @@ TOL = 1e-9  # On the norm of f
 # step, the solver loses about 2% of the curves of this problem.
 SETTINGS = {"options": hompack.QuasiNewtonOptions(hmax=0.05), "max_steps": 20000}
 
-BACKGROUND = "#0d1117"
-TEXT = "#f0f3f6"
-TEXT_MUTED = "#9da7b3"
-CURVE = ("#e76624", "#ffd27a")  # From lambda = 0 to lambda = 1
-SEQUENTIAL = LinearSegmentedColormap.from_list(
-    "newton", ["#e3f0ff", "#84b9f3", "#338ced", "#1757ac", "#12305c"]
-)
+INK = "#222222"
+GRID = "#d5d5d5"
+CURVE = "#a63d2f"
+FAILED = "#f4f3ef"
+SEQUENTIAL = LinearSegmentedColormap.from_list("newton", ["#1f3f5f", "#5b82a6", "#bccddb"])
+ITERATIONS = (3, 20)  # Range of the color scale
 
 
 def f(x):
@@ -91,14 +91,15 @@ def main():
     print(f"Newton's method fails from {failed.mean():.1%} of the starting points")
     print(f"hompack succeeds from {check_homotopy(40)} of {40**2} starting points")
 
-    # Color of each starting point: the faster the convergence, the lighter
-    rgb = SEQUENTIAL(np.clip((np.nan_to_num(count) - 3) / 17, 0, 1))
-    rgb[failed] = to_rgba("#05070a")
+    # Color of each starting point: the faster the convergence, the darker
+    norm = Normalize(*ITERATIONS, clip=True)
+    rgb = SEQUENTIAL(norm(np.nan_to_num(count)))
+    rgb[failed] = to_rgba(FAILED)
 
     # Draw only curves from where Newton's method fails
     starts = []
-    for a in np.linspace(-0.9 * L, 0.9 * L, 7):
-        for b in np.linspace(-0.9 * L, 0.9 * L, 7):
+    for a in np.linspace(-0.9 * L, 0.9 * L, 5):
+        for b in np.linspace(-0.9 * L, 0.9 * L, 5):
             i, j = (int((z + L) / (2.0 * L) * n) for z in (b, a))
             if failed[i, j]:
                 starts.append((a, b))
@@ -108,22 +109,50 @@ def main():
         raise RuntimeError("hompack failed from a starting point of the image")
     curves = [curve for _, curve in solved]
 
-    plt.rcParams.update({"font.family": "DejaVu Sans", "text.color": TEXT})
-    fig = plt.figure(figsize=(14, 7.2), facecolor=BACKGROUND)
+    plt.rcParams.update(
+        {
+            "font.family": "STIXGeneral",
+            "mathtext.fontset": "stix",
+            "font.size": 15,
+            "axes.linewidth": 0.8,
+            "axes.edgecolor": INK,
+            "text.color": INK,
+            "axes.labelcolor": INK,
+            "xtick.color": INK,
+            "ytick.color": INK,
+        }
+    )
+    fig = plt.figure(figsize=(13, 6.3), facecolor="white")
+    ticks = [-4, -2, 0, 2, 4]
 
-    ax = fig.add_axes((0.04, 0.06, 0.385, 0.385 * 14 / 7.2))
+    # Left: map of the convergence of Newton's method
+    ax = fig.add_axes((0.055, 0.12, 0.365, 0.365 * 13 / 6.3))
     ax.imshow(rgb, origin="lower", extent=(-L, L, -L, L), interpolation="antialiased")
-    ax.set_xticks([])
-    ax.set_yticks([])
-    for spine in ax.spines.values():
-        spine.set_visible(False)
+    ax.set(xticks=ticks, yticks=ticks, xlabel="$x_1$", ylabel="$x_2$")
+    bar_axes = fig.add_axes((0.43, 0.12, 0.009, 0.28))
+    bar = fig.colorbar(ScalarMappable(norm, SEQUENTIAL), cax=bar_axes, ticks=[5, 10, 15, 20])
+    bar.ax.set_yticklabels(["5", "10", "15", "≥ 20"], size=12)
+    bar.ax.set_title("iterations", size=12, loc="left")
+    bar.outline.set_linewidth(0.5)
+    ax.legend(
+        handles=[Patch(facecolor=FAILED, edgecolor=INK, lw=0.5, label="fails")],
+        loc="lower left", bbox_to_anchor=(1.005, 0.405), frameon=False, fontsize=12,
+        handlelength=0.8, handletextpad=0.5,
+    )  # fmt: skip
 
-    ax3 = fig.add_axes((0.44, -0.02, 0.55, 0.92), projection="3d", computed_zorder=False)
-    ax3.set_facecolor(BACKGROUND)
-    ax3.set_axis_off()
-    ax3.view_init(elev=20, azim=-58)
-    ax3.set_box_aspect((1, 1, 0.95), zoom=1.0)
-    ax3.set(xlim=(-L, L), ylim=(-L, L), zlim=(0, 1))
+    # Right: curves followed by hompack, above the same map
+    ax3 = fig.add_axes((0.5, 0.0, 0.48, 0.93), projection="3d", computed_zorder=False)
+    ax3.view_init(elev=18, azim=-58)
+    ax3.set_box_aspect((1, 1, 0.95), zoom=1.08)
+    ax3.set(xlim=(-L, L), ylim=(-L, L), zlim=(0, 1), xticks=ticks, yticks=ticks)
+    ax3.set(zticks=[0, 0.5, 1], xlabel="$x_1$", ylabel="$x_2$", zlabel=r"$\lambda$")
+    ax3.zaxis.set_rotate_label(False)
+    ax3.zaxis.label.set_rotation(0)
+    ax3.set_zticklabels(["0", "0.5", "1"])
+    ax3.tick_params(labelsize=12, pad=1)
+    for axis in (ax3.xaxis, ax3.yaxis, ax3.zaxis):
+        axis.set_pane_color("white")
+        axis._axinfo["grid"].update(color=GRID, linewidth=0.6)
     m = 300
     corner = np.linspace(-L, L, m + 1)
     floor = rgb.reshape(m, n // m, m, n // m, 4).mean(axis=(1, 3))
@@ -131,38 +160,20 @@ def main():
         *np.meshgrid(corner, corner), np.zeros((m + 1, m + 1)),
         facecolors=floor, rstride=1, cstride=1, shade=False, antialiased=False, zorder=0,
     )  # fmt: skip
-    square = np.array([[-L, -L], [L, -L], [L, L], [-L, L], [-L, -L]])
-    ax3.plot(*square.T, 1.0, color=TEXT_MUTED, lw=0.8, alpha=0.6, zorder=1)
-
-    colors = LinearSegmentedColormap.from_list("curve", CURVE)
     for curve in curves:
-        segments = np.stack([curve[:-1], curve[1:]], axis=1)
-        for width, alpha in ((5.0, 0.07), (1.3, 0.95)):
-            lines = Line3DCollection(
-                segments, colors=colors(curve[:-1, 2]), lw=width, alpha=alpha, zorder=2
-            )
-            ax3.add_collection3d(lines)
-    ax3.scatter(*np.array(starts).T, 0.0, s=14, color=CURVE[0], lw=0, zorder=3)
+        ax3.plot(*curve.T, color=CURVE, lw=1.1, zorder=2)
+    ax3.scatter(*np.array(starts).T, 0.0, s=12, color=CURVE, lw=0, depthshade=False, zorder=3)
     ends = np.array([curve[-1] for curve in curves])
-    ax3.scatter(*ends.T, s=260, color=CURVE[1], alpha=0.04, lw=0, zorder=3)
-    ax3.scatter(
-        *ends.T, s=60, color="white", edgecolor=BACKGROUND, lw=1, alpha=1, zorder=4
-    )
+    ax3.scatter(*ends.T, s=34, color=INK, lw=0, depthshade=False, zorder=4)
 
-    for level, label in ((0.0, "λ = 0\nstarting points"), (1.0, "λ = 1\nsolutions")):
-        ax3.text(
-            L, 1.12 * L, level, label, color=TEXT_MUTED, size=12, ha="center", va="bottom"
-        )
-
-    for left, title, subtitle in (
-        (0.04, "Newton's method", f"fails from {failed.mean():.0%} of the starting points (black)"),
-        (0.47, "hompack", "follows a curve from those failed points to a solution"),
-    ):  # fmt: skip
-        fig.text(left, 0.915, title, size=23, weight="bold")
-        fig.text(left, 0.865, subtitle, size=14, color=TEXT_MUTED)
+    for left, title in (
+        (0.055, f"Newton's method fails from {failed.mean():.0%} of the starting points"),
+        (0.535, "hompack reaches a solution where Newton's method fails"),
+    ):
+        fig.text(left, 0.925, title, size=17)
 
     OUTPUT.parent.mkdir(exist_ok=True)
-    fig.savefig(OUTPUT, dpi=130, facecolor=BACKGROUND)
+    fig.savefig(OUTPUT, dpi=130, facecolor="white")
 
 
 if __name__ == "__main__":
