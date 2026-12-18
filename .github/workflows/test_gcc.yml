@@ -17,21 +17,11 @@ jobs:
           platform: ubuntu-latest
           extra-packages: "openblas pkg-config"
       
-      - name: Test debug with coverage
+      - name: Test Debug
         run: |
-          gcov --version
-          pip install gcovr==8.6 coverage
           fpm --version
-          fpm test --profile debug --flag "-Wno-compare-reals -Wno-unused-dummy-argument --coverage -fprofile-abs-path -Wno-coverage-invalid-line-number" --verbose
-          gcovr --filter src --cobertura-pretty --output coverage.xml
-    
-      - name: Upload coverage to Codecov
-        uses: codecov/codecov-action@v5
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: ./coverage.xml
-          verbose: false
-        
+          fpm test --profile debug --flag "-Wno-compare-reals -Wno-unused-dummy-argument" --verbose
+
   # Matrix test 
   test_matrix:
     name: ${{ matrix.os }}-${{ matrix.compiler }}-${{ matrix.compiler-version }}
@@ -107,3 +97,35 @@ jobs:
           ./build_release/c/example/nf_zero_find_c
           ./build_release/c/example/qf_fixed_point_c
           ./build_release/c/example/ns_zero_find_c
+
+  # Coverage of the Fortran and C tests (meson), uploaded to Codecov
+  coverage:
+    runs-on: ubuntu-latest
+    needs: test_quick
+    steps:
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran gcc meson ninja-build
+          pip install gcovr==8.6
+
+      - name: Test with Coverage
+        run: |
+          meson setup build_coverage --buildtype=debug -Dblas_option=refblas -Db_coverage=true \
+            -Dfortran_args=-fprofile-abs-path -Dc_args=-fprofile-abs-path \
+            -Dbuild_tests=true
+          meson compile -C build_coverage
+          meson test -C build_coverage --print-errorlogs
+          gcovr --filter src --gcov-ignore-parse-errors=negative_hits.warn \
+            --print-summary --cobertura-pretty --output coverage.xml
+
+      - name: Upload Coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: ./coverage.xml
+          verbose: false
