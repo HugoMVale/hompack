@@ -1,4 +1,4 @@
-"""Generate the image of the README, `media/newton_vs_homotopy.png`.
+"""Generate the image of the README, `media/newton_vs_homotopy.svg`.
 
 Newton's method and `hompack` solve the same system of two equations from the same region of
 starting points. The system satisfies the conditions under which the homotopy is guaranteed to
@@ -19,7 +19,7 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize, to_rgba
 from matplotlib.patches import Patch
 
-OUTPUT = Path(__file__).parents[1] / "media" / "newton_vs_homotopy.png"
+OUTPUT = Path(__file__).parents[1] / "media" / "newton_vs_homotopy.svg"
 
 L = 5.0  # The starting points are in the square [-L, L] x [-L, L]
 MAX_ITER = 100  # Of Newton's method
@@ -153,7 +153,7 @@ def main():
     for axis in (ax3.xaxis, ax3.yaxis, ax3.zaxis):
         axis.set_pane_color("white")
         axis._axinfo["grid"].update(color=GRID, linewidth=0.6)
-    m = 300
+    m = 120  # Cells of the floor, one polygon each: moderate to keep the SVG small
     corner = np.linspace(-L, L, m + 1)
     floor = rgb.reshape(m, n // m, m, n // m, 4).mean(axis=(1, 3))
     ax3.plot_surface(
@@ -173,7 +173,7 @@ def main():
         fig.text(left, 0.925, title, size=17)
 
     OUTPUT.parent.mkdir(exist_ok=True)
-    fig.savefig(OUTPUT, dpi=130, facecolor="white")
+    fig.savefig(OUTPUT, facecolor="white")  # SVG: text and curves stay vector graphics at any size
 
 
 if __name__ == "__main__":
