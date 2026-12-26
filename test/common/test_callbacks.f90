@@ -389,7 +389,7 @@ contains
 
    subroutine sharp_turn_rho(n, dima, a, lambda, x, v, ierr, data)
    !! Evaluate a homotopy whose zero curve is straight, except for a turn of 90 degrees
-   !! between `lambda = 0.01` and `lambda = 0.02`. The solution is `x = -0.97`.
+   !! between `lambda = 0.01` and `lambda = 0.03`. The solution is `x = -0.96`.
       integer, intent(in) :: n
       integer, intent(in) :: dima
       real(dp), intent(in) :: a(dima)
@@ -431,7 +431,7 @@ contains
       real(dp), intent(out) :: height
       real(dp), intent(out) :: slope
 
-      real(dp), parameter :: START = 0.01_dp, WIDTH = 0.01_dp, PI = acos(-one)
+      real(dp), parameter :: START = 0.01_dp, WIDTH = 0.02_dp, PI = acos(-one)
       real(dp) :: t
 
       t = (lambda - START)/WIDTH

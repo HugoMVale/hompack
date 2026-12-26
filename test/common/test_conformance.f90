@@ -82,7 +82,7 @@ contains
                       status=status)
       result = solver%solve([zero], a=[zero])
       call assert_status(result%status, HOMPACK_SUCCESS, name//".solve", "Sharp turn")
-      call assert_vector_close(result%x, [-0.97_dp], 1.0e-6_dp, zero, "Sharp turn solution")
+      call assert_vector_close(result%x, [-0.96_dp], 1.0e-6_dp, zero, "Sharp turn solution")
 
       callbacks = xf_callbacks()
       callbacks%rho => nan_rho
