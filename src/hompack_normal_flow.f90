@@ -200,7 +200,10 @@ contains
 
       first = state%start
       state%start = .false.
-      failed = .false.
+      ! If the last step was undone, it counts as a failure of this one
+      failed = state%retry
+      if (failed) hfail = 2*state%h
+      state%retry = .false.
 
       associate (ws => state%workspace)
 

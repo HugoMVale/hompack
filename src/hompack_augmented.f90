@@ -32,6 +32,8 @@ module hompack_augmented
    !! State of an augmented Jacobian method.
       real(dp) :: wk = zero
          !! Curvature estimate of the last step.
+      real(dp) :: wk_old = zero
+         !! Curvature estimate of the step before it.
    contains
       procedure :: take_step => augmented_state_take_step
       procedure(tangent_i), deferred :: tangent
@@ -138,7 +140,7 @@ contains
       type(step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
-      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr, wkold
+      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr
       real(dp) :: z(state%n + 1), yp(state%n + 1)
       logical :: failed, accepted
 
@@ -154,7 +156,13 @@ contains
          state%h = min(max(state%h, sspar%hmin), sspar%hmax)
       end if
 
-      failed = .false.
+      ! If the last step was undone, it counts as a failure of this one
+      failed = state%retry
+      if (failed) then
+         hfail = 2*state%h
+         state%wk = state%wk_old
+         state%retry = .false.
+      end if
 
       do
          ! Predict with a linear extrapolation on the first step, and with the Hermite
@@ -204,12 +212,12 @@ contains
       idlerr = sqrt(sqrt(state%abserr + state%relerr*norm2(state%y)))
       idlerr = min(0.5_dp*state%hold, idlerr)
 
-      wkold = state%wk
+      state%wk_old = state%wk
       state%wk = 2*abs(sin(alpha/2))/state%hold
       if (state%start) then
          gamma = state%wk
       else
-         gamma = state%wk + state%hold/(state%hold + hprev)*(state%wk - wkold)
+         gamma = state%wk + state%hold/(state%hold + hprev)*(state%wk - state%wk_old)
       end if
       gamma = max(gamma, 0.01_dp)
 

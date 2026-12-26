@@ -12,7 +12,8 @@ module hompack_predictor_corrector
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
-                                   HOMPACK_INPUT_ERROR, HOMPACK_STOPPED
+                                   HOMPACK_INPUT_ERROR, HOMPACK_STOPPED, &
+                                   HOMPACK_NONFINITE, HOMPACK_RANK_LOSS
    use hompack_numerics, only: root_finder, ROOT_RUNNING, qofs
    use hompack_solver, only: curve_state, solver_config, check_solver_config
    implicit none
@@ -63,6 +64,10 @@ module hompack_predictor_corrector
          !! Length of the previous step, ||y - yold||.
       logical :: start = .true.
          !! Flag to indicate the first step.
+      logical :: retry = .false.
+         !! Whether the last step was undone, because the search for the point at
+         !! \(\lambda=1\) failed after it. `h` is half its length, and nothing else kept by the
+         !! method from the previous step can be relied on.
       logical :: crash = .false.
          !! Set by `take_step` if no step was taken because the error tolerances were too
          !! small.
@@ -72,6 +77,7 @@ module hompack_predictor_corrector
       procedure :: begin_step => pc_state_begin_step
       procedure :: min_step => pc_state_min_step
       procedure :: accept_point => pc_state_accept_point
+      procedure :: undo_step => pc_state_undo_step
       procedure(take_step_i), deferred :: take_step
       procedure(correct_i), deferred :: correct
       procedure :: begin_end_game => pc_state_begin_end_game
@@ -117,6 +123,7 @@ contains
       self%h = 0.1_dp
       self%hold = one
       self%start = .true.
+      self%retry = .false.
       self%crash = .false.
 
    end subroutine pc_state_reset
@@ -200,6 +207,33 @@ contains
       self%s = self%s + self%hold
 
    end subroutine pc_state_accept_point
+
+   pure subroutine pc_state_undo_step(self, points, hold, s, start)
+   !! Return to the point of the zero curve before the last step, and prepare another step
+   !! with half its length.
+
+      class(pc_state), intent(inout) :: self
+         !! State object.
+      real(dp), intent(in) :: points(:, :)
+         !! Values of `y`, `yp`, `yold` and `ypold` before the step. `Shape: (n+1, 4)`.
+      real(dp), intent(in) :: hold
+         !! Value of `hold` before the step.
+      real(dp), intent(in) :: s
+         !! Arc length before the step.
+      logical, intent(in) :: start
+         !! Value of `start` before the step.
+
+      self%h = self%hold/2
+      self%y = points(:, 1)
+      self%yp = points(:, 2)
+      self%yold = points(:, 3)
+      self%ypold = points(:, 4)
+      self%hold = hold
+      self%s = s
+      self%start = start
+      self%retry = .true.
+
+   end subroutine pc_state_undo_step
 
    pure real(dp) function step_bounds_clamp(self, h, hold) result(clamped)
    !! Bring a proposed step size within the bounds, relative to the previous step and
@@ -414,8 +448,8 @@ contains
          !!   this indicates a bug in the library.
 
       integer :: iter
-      logical :: stop_requested
-      real(dp) :: ysave(state%n + 1)
+      logical :: stop_requested, start
+      real(dp) :: points(state%n + 1, 4), y(state%n + 1), y_end(state%n + 1), hold, s
 
       ! Main loop
       do iter = 1, state%limit
@@ -425,6 +459,15 @@ contains
             code = HOMPACK_LOST_CURVE
             return
          end if
+
+         ! Save the current position, to which it may be necessary to return
+         points(:, 1) = state%y
+         points(:, 2) = state%yp
+         points(:, 3) = state%yold
+         points(:, 4) = state%ypold
+         hold = state%hold
+         s = state%s
+         start = state%start
 
          ! Take a step along the curve
          call state%take_step(callbacks, config)
@@ -447,7 +490,31 @@ contains
             return
          end if
 
-         ! Report the new point on the curve to the user, if requested
+         ! Use Hermite cubic interpolation and the corrector to get the answer at lambda=1
+         y = state%y
+         if (y(1) >= one) then
+
+            call find_end_point(state, callbacks, max(config%answer_rtol, state%rtol_min), &
+                                max(config%answer_atol, state%atol_min))
+
+            if (state%status /= HOMPACK_NONE) then
+               code = state%status
+               ! The iterates of the search are not on the curve, but the previous point is
+               call state%undo_step(points, hold, s, start)
+               ! The search can succeed after a shorter step
+               if (all(code /= [HOMPACK_NEWTON_FAILED, HOMPACK_NONFINITE, HOMPACK_RANK_LOSS])) &
+                  return
+               if (state%h < state%min_step()) return
+               cycle
+            end if
+
+            y_end = state%y
+            state%y = y
+
+         end if
+
+         ! Report the new point on the curve to the user, if requested. The step can no longer
+         ! be undone
          call state%report_step(callbacks, stop_requested)
          ! The user asked to stop; the current point is returned as is
          if (stop_requested) then
@@ -455,22 +522,12 @@ contains
             return
          end if
 
-         ! Use Hermite cubic interpolation and the corrector to get the answer at lambda=1
-         if (state%y(1) >= one) then
-
-            ! Save 'yold' for arc length calculation later
-            ysave = state%yold
-            call find_end_point(state, callbacks, max(config%answer_rtol, state%rtol_min), &
-                                max(config%answer_atol, state%atol_min))
-
-            ! Set error flag if the point on the zero curve at lambda=1 could not be found
-            code = HOMPACK_SUCCESS
-            if (state%status /= HOMPACK_NONE) code = state%status
-
+         if (y(1) >= one) then
+            state%y = y_end
             ! Calculate final arc length
-            state%s = state%s - state%hold + norm2(state%y - ysave)
+            state%s = state%s - state%hold + norm2(y_end - points(:, 1))
+            code = HOMPACK_SUCCESS
             return
-
          end if
 
       end do
