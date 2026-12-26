@@ -17,6 +17,7 @@ tests = [
 	'test_nf.f90',
 	'test_ns.f90',
 	'test_ode.f90',
+	'test_predictor_corrector.f90',
 	'test_qf.f90',
 	'test_qr_factorization.f90',
 	'test_qs.f90',

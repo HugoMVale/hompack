@@ -387,4 +387,64 @@ contains
       ierr = 0
    end subroutine constant_rhojac
 
+   subroutine sharp_turn_rho(n, dima, a, lambda, x, v, ierr, data)
+   !! Evaluate a homotopy whose zero curve is straight, except for a turn of 90 degrees
+   !! between `lambda = 0.01` and `lambda = 0.03`. The solution is `x = -0.96`.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      real(dp) :: slope, height
+
+      call sharp_turn(lambda, height, slope)
+      v = x - height
+      ierr = 0
+   end subroutine sharp_turn_rho
+
+   subroutine sharp_turn_rhojac(n, dima, a, lambda, x, jac, ierr, data)
+   !! Return the Jacobian of [[sharp_turn_rho]] (scalar problem, `n = 1`).
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: jac(n, n + 1)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      real(dp) :: slope, height
+
+      call sharp_turn(lambda, height, slope)
+      jac(:, 1) = -slope
+      jac(:, 2) = one
+      ierr = 0
+   end subroutine sharp_turn_rhojac
+
+   pure subroutine sharp_turn(lambda, height, slope)
+   !! Curve `x = height(lambda)`, with a slope that changes smoothly from 1 to -1.
+      real(dp), intent(in) :: lambda
+      real(dp), intent(out) :: height
+      real(dp), intent(out) :: slope
+
+      real(dp), parameter :: START = 0.01_dp, WIDTH = 0.02_dp, PI = acos(-one)
+      real(dp) :: t
+
+      t = (lambda - START)/WIDTH
+      if (t <= zero) then
+         height = lambda
+         slope = one
+      else if (t < one) then
+         height = START + WIDTH/PI*sin(PI*t)
+         slope = cos(PI*t)
+      else
+         height = START - WIDTH*(t - one)
+         slope = -one
+      end if
+   end subroutine sharp_turn
+
 end module test_callbacks
