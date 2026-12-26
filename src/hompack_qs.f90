@@ -6,7 +6,7 @@ module hompack_qs
    use hompack_problem, only: problem_callbacks, xs_callbacks
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_INPUT_ERROR, HOMPACK_MEMORY_ERROR, &
-                                   HOMPACK_RANK_LOSS, HOMPACK_LINEAR_FAILED
+                                   HOMPACK_LINEAR_FAILED
    use hompack_solver, only: TYPE_NAME_LEN, hompack_result, hompack_solver_base
    use hompack_predictor_corrector, only: track_curve
    use hompack_augmented, only: qf_config, resolve_qf_config, augmented_state
@@ -293,11 +293,6 @@ contains
 
       if (self%status == HOMPACK_LINEAR_FAILED) &
          self%linear_limit = extended_budget(self%linear_limit)
-
-      ! The system is also singular if the curve has turned by 90 degrees, so this is only a
-      ! failure to converge, unless the step size cannot be reduced further
-      if (self%status == HOMPACK_RANK_LOSS .and. self%h > self%min_step()) &
-         self%status = HOMPACK_NONE
 
    end subroutine qs_state_correct_prediction
 

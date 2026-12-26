@@ -26,6 +26,7 @@ program test_qf
    call test_initialize_validation()
    call test_iteration_limit_restart()
    call test_tolerance_increase_restart()
+   call test_small_step_size()
    call test_restart_rejection()
    call test_terminal_failures()
    call test_callback_errors()
@@ -412,6 +413,29 @@ contains
                          "Solve after tolerance increase")
       call assert_real_close(result%rtol_min, zero, zero, zero, "Bound is cleared")
    end subroutine test_tolerance_increase_restart
+
+   subroutine test_small_step_size()
+      !! A step size that is too small is not a reason to increase the tolerances.
+      type(xf_callbacks) :: callbacks
+      type(qf_config) :: config
+      type(hompack_result) :: result
+      type(qf_solver) :: solver
+      type(hompack_status) :: status
+
+      callbacks%f => linear_zero_f
+      callbacks%fjac => linear_zero_fjac
+      config%sspar%hmin = 0.1_dp*eps64
+      config%sspar%hmax = 0.1_dp*eps64
+      config%max_steps = 5
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, config=config)
+
+      result = solver%solve([zero])
+      call assert_status(result%status, HOMPACK_ITER_LIMIT, "qf_solver.solve", &
+                         "Small step size")
+      call assert_integer_equal(result%steps, 5, "Small step size steps")
+      call assert_real_close(result%rtol_min, zero, zero, zero, "rtol_min is not raised")
+      call assert_real_close(result%atol_min, zero, zero, zero, "atol_min is not raised")
+   end subroutine test_small_step_size
 
    subroutine test_restart_rejection()
       !! Verify restart rejection for invalid solver lifecycle states.

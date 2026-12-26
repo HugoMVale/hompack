@@ -64,8 +64,8 @@ module hompack_predictor_corrector
       logical :: start = .true.
          !! Flag to indicate the first step.
       logical :: crash = .false.
-         !! Set by `take_step` if no step was taken because the step size or the error
-         !! tolerances were too small.
+         !! Set by `take_step` if no step was taken because the error tolerances were too
+         !! small.
    contains
       procedure :: reset => pc_state_reset
       procedure :: set_tolerances => pc_state_set_tolerances
@@ -138,9 +138,10 @@ contains
    end subroutine pc_state_set_tolerances
 
    pure subroutine pc_state_begin_step(self)
-   !! Check that a step can be attempted with the step size `h` and the tolerances in
-   !! `relerr` and `abserr`. If not, set `crash`, and raise the one that is too small to an
-   !! acceptable value.
+   !! Prepare a step with the step size `h` and the tolerances in `relerr` and `abserr`. A
+   !! step size that is too small is raised to the smallest meaningful one. If the tolerances
+   !! are too small, raise them to acceptable values, and set `crash`: the step cannot be
+   !! attempted with the requested ones.
 
       class(pc_state), intent(inout) :: self
          !! State object.
@@ -150,11 +151,8 @@ contains
       self%status = HOMPACK_NONE
       self%crash = .true.
 
-      ! Step size too small
-      if (self%h < self%min_step()) then
-         self%h = self%min_step()
-         return
-      end if
+      ! Step size too small. This says nothing about the tolerances, so the step is attempted
+      self%h = max(self%h, self%min_step())
 
       ! Error tolerances too small
       temp = norm2(self%y) + one
@@ -437,7 +435,7 @@ contains
             return
          end if
 
-         ! No step was taken, because the step size or the error tolerances were too small
+         ! No step was taken, because the error tolerances were too small
          if (state%crash) then
             ! Return code for error tolerance too small
             code = HOMPACK_TOL_INCREASED
@@ -503,7 +501,7 @@ contains
 
       real(dp) :: dels, aerr, rerr, sa
       integer :: iter
-      logical :: bracket
+      logical :: bracket, use_opposite
       type(root_finder) :: finder
       real(dp) :: w(state%n + 1), dw(state%n + 1), yopp(state%n + 1)
 
@@ -580,19 +578,25 @@ contains
          ! Compute dels=||y-yopp||
          dels = norm2(state%y - yopp)
 
-         ! Compute dw for the linear predictor w = y + dw, where dw = sa*(yold-y).
-         sa = (one - state%y(1))/(state%yold(1) - state%y(1))
-         dw = sa*(state%yold - state%y)
+         ! The secant is not defined if 'y' and 'yold' have the same lambda. It is with
+         ! 'yopp', because 'y' is not on the hyperplane 'lambda=1' here
+         use_opposite = state%yold(1) == state%y(1)
 
-         ! To insure stability, the linear prediction must be no farther from y than
-         ! yopp is. This is guaranteed if bracket=true. If linear prediction is too far
-         ! away, use bracketing points to compute linear prediction.
-         if (.not. bracket) then
-            if (norm2(dw) > dels) then
-               ! Compute dw = sa*(yopp-y)
-               sa = (one - state%y(1))/(yopp(1) - state%y(1))
-               dw = sa*(yopp - state%y)
-            end if
+         if (.not. use_opposite) then
+            ! Compute dw for the linear predictor w = y + dw, where dw = sa*(yold-y).
+            sa = (one - state%y(1))/(state%yold(1) - state%y(1))
+            dw = sa*(state%yold - state%y)
+
+            ! To insure stability, the linear prediction must be no farther from y than
+            ! yopp is. This is guaranteed if bracket=true. If linear prediction is too far
+            ! away, use bracketing points to compute linear prediction.
+            if (.not. bracket) use_opposite = norm2(dw) > dels
+         end if
+
+         if (use_opposite) then
+            ! Compute dw = sa*(yopp-y)
+            sa = (one - state%y(1))/(yopp(1) - state%y(1))
+            dw = sa*(yopp - state%y)
          end if
 
          ! Compute estimate w = y + dw

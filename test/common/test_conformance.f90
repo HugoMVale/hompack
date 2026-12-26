@@ -49,8 +49,8 @@ contains
    end subroutine run_conformance
 
    subroutine check_curve_tracking_robustness(solver, initialize)
-      !! A rescaled homotopy has the same solution, and an undefined `rho` is not ignored
-      !! when its Jacobian is supplied.
+      !! A rescaled homotopy has the same solution, a sharp turn of the curve only reduces
+      !! the step size, and an undefined `rho` is not ignored when its Jacobian is supplied.
       class(hompack_solver_base), intent(inout) :: solver
       procedure(initialize_i) :: initialize
 
@@ -73,6 +73,16 @@ contains
                             "Scaled homotopy")
          call assert_vector_close(result%x, [one], 1.0e-6_dp, 1.0e-6_dp, "Scaled solution")
       end do
+
+      ! The predicted point can be where the curve is normal to the last tangent
+      callbacks = xf_callbacks()
+      callbacks%rho => sharp_turn_rho
+      callbacks%rhojac => sharp_turn_rhojac
+      call initialize(solver, HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1, &
+                      status=status)
+      result = solver%solve([zero], a=[zero])
+      call assert_status(result%status, HOMPACK_SUCCESS, name//".solve", "Sharp turn")
+      call assert_vector_close(result%x, [-0.97_dp], 1.0e-6_dp, zero, "Sharp turn solution")
 
       callbacks = xf_callbacks()
       callbacks%rho => nan_rho
