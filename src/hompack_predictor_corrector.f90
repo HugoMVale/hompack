@@ -8,7 +8,7 @@ module hompack_predictor_corrector
 
    use ieee_arithmetic, only: ieee_is_finite
    use hompack_kinds, only: dp, zero, one, eps64
-   use hompack_problem, only: problem_callbacks
+   use hompack_problem, only: problem_callbacks, HOMPACK_PROBLEM_CURVE_TRACK
    use hompack_status_codes, only: hompack_status, HOMPACK_NONE, HOMPACK_SUCCESS, &
                                    HOMPACK_TOL_INCREASED, HOMPACK_ITER_LIMIT, &
                                    HOMPACK_LOST_CURVE, HOMPACK_NEWTON_FAILED, &
@@ -22,6 +22,11 @@ module hompack_predictor_corrector
    public :: step_bounds, pc_config, pc_state
    public :: check_pc_config, check_step_bounds, resolve_pc_config, resolve_step_bounds
    public :: iteration_limit, track_curve
+
+   real(dp), parameter :: LAMBDA_MIN = -one, LAMBDA_MAX = 2*one
+      !! Interval of \(\lambda\) in which the map of a curve-tracking problem is evaluated by
+      !! the corrector. It is only assumed to exist in \([0, 1)\), but the iterates that lead
+      !! to a point close to the ends of that interval can be on the other side of them.
 
    type :: step_bounds
    !! Bounds on the step size along the zero curve.
@@ -78,6 +83,8 @@ module hompack_predictor_corrector
       procedure :: min_step => pc_state_min_step
       procedure :: accept_point => pc_state_accept_point
       procedure :: undo_step => pc_state_undo_step
+      procedure :: is_in_domain => pc_state_is_in_domain
+      procedure :: is_past_start => pc_state_is_past_start
       procedure(take_step_i), deferred :: take_step
       procedure(correct_i), deferred :: correct
       procedure :: begin_end_game => pc_state_begin_end_game
@@ -234,6 +241,37 @@ contains
       self%retry = .true.
 
    end subroutine pc_state_undo_step
+
+   pure logical function pc_state_is_in_domain(self, z) result(is_in_domain)
+   !! Whether the homotopy map may be evaluated at `z`, an iterate of the corrector. If not,
+   !! the step size is too long. The maps of fixed-point and zero-finding problems exist for
+   !! any \(\lambda\).
+
+      class(pc_state), intent(in) :: self
+         !! State object.
+      real(dp), intent(in) :: z(:)
+         !! Point `(lambda, x)`.
+
+      is_in_domain = self%problem_type /= HOMPACK_PROBLEM_CURVE_TRACK .or. &
+                     (z(1) >= LAMBDA_MIN .and. z(1) <= LAMBDA_MAX)
+
+   end function pc_state_is_in_domain
+
+   pure logical function pc_state_is_past_start(self, z, yp) result(is_past_start)
+   !! Whether the zero curve can go from the current point to `z`, with tangent `yp`, as far
+   !! as \(\lambda=0\) is concerned. The curve can only cross it if \(\lambda\) was decreasing.
+   !! Otherwise, the step was too long, and a shorter one will not cross it.
+
+      class(pc_state), intent(in) :: self
+         !! State object.
+      real(dp), intent(in) :: z(:)
+         !! New point `(lambda, x)`.
+      real(dp), intent(in) :: yp(:)
+         !! Unit tangent vector at `z`.
+
+      is_past_start = z(1) >= zero .or. (self%yp(1) < zero .and. yp(1) < zero)
+
+   end function pc_state_is_past_start
 
    pure real(dp) function step_bounds_clamp(self, h, hold) result(clamped)
    !! Bring a proposed step size within the bounds, relative to the previous step and

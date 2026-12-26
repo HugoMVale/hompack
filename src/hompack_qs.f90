@@ -279,6 +279,7 @@ contains
 
       do iter = 1, MAX_NEWTON
 
+         if (.not. self%is_in_domain(z)) return
          call newton_step(self, z, dz, self%linear_limit)
          if (self%status /= HOMPACK_NONE) exit
 
