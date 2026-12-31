@@ -27,6 +27,7 @@ program test_qf
    call test_iteration_limit_restart()
    call test_tolerance_increase_restart()
    call test_small_step_size()
+   call test_points_on_curve()
    call test_restart_rejection()
    call test_terminal_failures()
    call test_callback_errors()
@@ -436,6 +437,34 @@ contains
       call assert_real_close(result%rtol_min, zero, zero, zero, "rtol_min is not raised")
       call assert_real_close(result%atol_min, zero, zero, zero, "atol_min is not raised")
    end subroutine test_small_step_size
+
+   subroutine test_points_on_curve()
+      !! A short quasi-Newton correction, from a poor approximation of the Jacobian, does not
+      !! mean that the point is on the curve, or on the same part of it.
+      integer, parameter :: n = 8
+      integer :: i
+      type(xf_callbacks) :: callbacks
+      type(hompack_result) :: result
+      type(qf_solver) :: solver
+      type(hompack_status) :: status
+
+      callbacks%f => diodes_f
+      callbacks%monitor => diodes_monitor
+      largest_residual = zero
+      status = solver%initialize(HOMPACK_PROBLEM_ZERO_FIND, callbacks, 2)
+      result = solver%solve([zero, zero])
+      call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.solve", "Diodes")
+      call assert_true(largest_residual < 5.0e-2_dp, "Points of the curve")
+
+      ! If the corrector may move far from the prediction, it returns to a previous part of
+      ! the curve, which is then followed backwards
+      callbacks = xf_callbacks()
+      callbacks%f => watson_f
+      callbacks%fjac => watson_fjac
+      status = solver%initialize(HOMPACK_PROBLEM_FIX_POINT, callbacks, n)
+      result = solver%solve([(zero, i=1, n)])
+      call assert_status(result%status, HOMPACK_SUCCESS, "qf_solver.solve", "Watson n=8")
+   end subroutine test_points_on_curve
 
    subroutine test_restart_rejection()
       !! Verify restart rejection for invalid solver lifecycle states.

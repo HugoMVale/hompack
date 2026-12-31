@@ -28,14 +28,22 @@ module hompack_augmented
          !! Step-size control parameters. Nonpositive components are replaced by defaults.
    end type
 
+   real(dp), parameter :: MIN_COS_TURN = 0.5_dp
+      !! Cosine of the largest angle by which the tangent may turn in a step.
+   real(dp), parameter :: MAX_DISTANCE = 10.0_dp
+      !! Largest distance from a new point to the zero curve, relative to the tolerance.
+
    type, abstract, extends(pc_state) :: augmented_state
    !! State of an augmented Jacobian method.
       real(dp) :: wk = zero
          !! Curvature estimate of the last step.
+      real(dp) :: wk_old = zero
+         !! Curvature estimate of the step before it.
    contains
       procedure :: take_step => augmented_state_take_step
       procedure(tangent_i), deferred :: tangent
       procedure(correct_prediction_i), deferred :: correct_prediction
+      procedure :: distance_to_curve => augmented_state_distance_to_curve
    end type
 
    abstract interface
@@ -125,10 +133,61 @@ contains
 
    end subroutine augmented_state_take_step
 
+   subroutine augmented_state_distance_to_curve(self, distance)
+   !! Estimate the distance to the zero curve of the point where `tangent` was last called.
+   !! `status` is set if it fails. By default, the corrector is trusted, and it is zero.
+
+      class(augmented_state), intent(inout) :: self
+         !! State object.
+      real(dp), intent(out) :: distance
+         !! Estimated distance.
+
+      distance = zero
+
+   end subroutine augmented_state_distance_to_curve
+
+   subroutine check_new_point(state, callbacks, z, yp, accepted)
+   !! Compute the tangent `yp` at `z`, to which the corrector has converged, and check that
+   !! `z` is on the zero curve and close enough to the current point. If not, or if
+   !! `state%status` is set, a smaller step should be tried.
+
+      class(augmented_state), intent(inout) :: state
+         !! State variables of the solver.
+      type(problem_callbacks), intent(in) :: callbacks
+         !! User-supplied function and Jacobian evaluation subroutines.
+      real(dp), intent(in), contiguous :: z(:)
+         !! New point `(lambda, x)`.
+      real(dp), intent(out), contiguous :: yp(:)
+         !! Unit tangent vector at `z`, if it was computed.
+      logical, intent(out) :: accepted
+         !! Whether the step can be accepted.
+
+      real(dp) :: distance
+
+      ! If the tangent does not turn more than allowed along the step, neither does the line
+      ! between the two points. This also bounds how far the corrector may move
+      accepted = state%is_in_domain(z) .and. &
+                 dot_product(z - state%y, state%yp) >= MIN_COS_TURN*norm2(z - state%y)
+      if (.not. accepted) return
+
+      call state%tangent(callbacks, z, state%yp, yp)
+      accepted = state%status == HOMPACK_NONE
+      if (.not. accepted) return
+
+      accepted = dot_product(yp, state%yp) >= MIN_COS_TURN .and. state%is_past_start(z, yp)
+      if (.not. accepted) return
+
+      call state%distance_to_curve(distance)
+      accepted = state%status == HOMPACK_NONE .and. &
+                 distance <= MAX_DISTANCE*(state%relerr*norm2(z) + state%abserr)
+
+   end subroutine check_new_point
+
    subroutine step_augmented(state, callbacks, sspar)
    !! This subroutine takes one step along the zero curve of the homotopy map using a
    !! predictor-corrector algorithm. The predictor uses a Hermite cubic interpolant, and the
-   !! corrector is the one of the method. If it fails, the step size is reduced.
+   !! corrector is the one of the method. If it fails, or if the new point is not acceptable
+   !! (see `check_new_point`), the step size is reduced.
    !! `step_augmented` also estimates a step size `h` for the next step along the zero curve.
 
       class(augmented_state), intent(inout) :: state
@@ -138,7 +197,7 @@ contains
       type(step_bounds), intent(in) :: sspar
          !! Step-size control parameters.
 
-      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr, wkold
+      real(dp) :: alpha, gamma, hfail, hnew, hprev, idlerr
       real(dp) :: z(state%n + 1), yp(state%n + 1)
       logical :: failed, accepted
 
@@ -154,7 +213,13 @@ contains
          state%h = min(max(state%h, sspar%hmin), sspar%hmax)
       end if
 
-      failed = .false.
+      ! If the last step was undone, it counts as a failure of this one
+      failed = state%retry
+      if (failed) then
+         hfail = 2*state%h
+         state%wk = state%wk_old
+         state%retry = .false.
+      end if
 
       do
          ! Predict with a linear extrapolation on the first step, and with the Hermite
@@ -168,13 +233,7 @@ contains
 
          call state%correct_prediction(callbacks, failed, z, accepted)
 
-         ! Check that the tangent at the new point has not turned too much
-         if (accepted) then
-            call state%tangent(callbacks, z, state%yp, yp)
-            accepted = state%status == HOMPACK_NONE
-            if (accepted) accepted = dot_product(yp, state%yp) >= 0.5_dp
-         end if
-
+         if (accepted) call check_new_point(state, callbacks, z, yp, accepted)
          if (accepted) exit
 
          ! Failures to converge, non-finite values and linear systems that could not be solved
@@ -204,12 +263,12 @@ contains
       idlerr = sqrt(sqrt(state%abserr + state%relerr*norm2(state%y)))
       idlerr = min(0.5_dp*state%hold, idlerr)
 
-      wkold = state%wk
+      state%wk_old = state%wk
       state%wk = 2*abs(sin(alpha/2))/state%hold
       if (state%start) then
          gamma = state%wk
       else
-         gamma = state%wk + state%hold/(state%hold + hprev)*(state%wk - wkold)
+         gamma = state%wk + state%hold/(state%hold + hprev)*(state%wk - state%wk_old)
       end if
       gamma = max(gamma, 0.01_dp)
 

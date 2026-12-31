@@ -200,7 +200,10 @@ contains
 
       first = state%start
       state%start = .false.
-      failed = .false.
+      ! If the last step was undone, it counts as a failure of this one
+      failed = state%retry
+      if (failed) hfail = 2*state%h
+      state%retry = .false.
 
       associate (ws => state%workspace)
 
@@ -238,6 +241,7 @@ contains
                                      itnum, lcalc, rcalc)
             end if
             if (state%status /= HOMPACK_NONE) return
+            if (converged) converged = state%is_past_start(ws%w, ws%wp)
             if (converged) exit
 
             ! No convergence: reduce 'h' and try again
@@ -337,6 +341,9 @@ contains
       associate (ws => state%workspace)
 
          do iter = 1, MAX_NEWTON
+
+            ! The step size is too long if the map may not be defined at 'w'
+            if (.not. state%is_in_domain(ws%w)) return
 
             ! Calculate the Newton step 'tz' at the current point 'w'
             call tangent_and_step(state, ws%w, orientation, ws%wp, ws%tz, linear_limit)

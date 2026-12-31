@@ -17,6 +17,10 @@ module test_callbacks
       !! Number of calls to the failing function and Jacobian callbacks.
    integer :: fail_f_at = 0, fail_jac_at = 0
       !! Call number at which the function or Jacobian callback fails (`0`: never).
+   real(dp) :: lambda_min_seen = zero, lambda_max_seen = zero
+      !! Range of `lambda` in which [[steep_rho]] was evaluated.
+   real(dp) :: largest_residual = zero
+      !! Largest norm of the homotopy map at the points received by [[diodes_monitor]].
 
 contains
 
@@ -446,5 +450,69 @@ contains
          slope = -one
       end if
    end subroutine sharp_turn
+
+   subroutine large_cubic_f(n, x, v, ierr, data)
+   !! Evaluate `100*(x**3 + x - 3)`, whose root is 1.2134. The zero curve starts
+   !! almost normal to the `lambda` axis.
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      v = 100.0_dp*(x**3 + x - 3.0_dp)
+      ierr = 0
+   end subroutine large_cubic_f
+
+   subroutine steep_rho(n, dima, a, lambda, x, v, ierr, data)
+   !! Evaluate `x - sin(3*lambda) - lambda`, and record the range of `lambda`.
+      integer, intent(in) :: n
+      integer, intent(in) :: dima
+      real(dp), intent(in) :: a(dima)
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      lambda_min_seen = min(lambda_min_seen, lambda)
+      lambda_max_seen = max(lambda_max_seen, lambda)
+      v = x - sin(3*lambda) - lambda
+      ierr = 0
+   end subroutine steep_rho
+
+   subroutine diodes_f(n, x, v, ierr, data)
+   !! Currents, in mA, at the two nodes of a circuit with two diodes, which grow exponentially.
+      integer, intent(in) :: n
+      real(dp), intent(in) :: x(n)
+      real(dp), intent(out) :: v(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      real(dp) :: diode(2)
+
+      diode = 1.0e-9_dp*(exp(x(1:2)/0.02585_dp) - one)
+      v(1) = x(1) - 3.0_dp + 20*(x(1) - x(2)) + diode(1)
+      v(2) = 20*(x(2) - x(1)) + 2*diode(2)
+      ierr = 0
+   end subroutine diodes_f
+
+   subroutine diodes_monitor(n, step, nfev, njev, s, lambda, x, ierr, data)
+   !! Record the largest residual of the homotopy of [[diodes_f]] from the origin.
+      integer, intent(in) :: n
+      integer, intent(in) :: step
+      integer, intent(in) :: nfev
+      integer, intent(in) :: njev
+      real(dp), intent(in) :: s
+      real(dp), intent(in) :: lambda
+      real(dp), intent(in) :: x(n)
+      integer, intent(out) :: ierr
+      type(c_ptr), value :: data
+
+      real(dp) :: v(n)
+
+      call diodes_f(n, x, v, ierr, data)
+      largest_residual = max(largest_residual, norm2(lambda*v + (one - lambda)*x))
+   end subroutine diodes_monitor
 
 end module test_callbacks

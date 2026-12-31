@@ -45,6 +45,7 @@ module hompack_qf
       procedure :: alloc => qf_state_alloc
       procedure :: tangent => qf_state_tangent
       procedure :: correct_prediction => qf_state_correct_prediction
+      procedure :: distance_to_curve => qf_state_distance_to_curve
       procedure :: correct => qf_state_correct
       procedure :: begin_end_game => qf_state_begin_end_game
    end type
@@ -320,6 +321,26 @@ contains
 
    end subroutine qf_state_tangent
 
+   subroutine qf_state_distance_to_curve(self, distance)
+   !! Length of the Newton step from the point where the tangent was computed. The corrector
+   !! stops when its steps are short, but they come from an approximate Jacobian, and can be
+   !! short far from the curve. The new Jacobian of the tangent gives the true distance
+   !! without evaluating the map again.
+
+      class(qf_state), intent(inout) :: self
+         !! State object. `status` is set.
+      real(dp), intent(out) :: distance
+         !! Estimated distance.
+
+      real(dp) :: f(self%n + 1), dz(self%n + 1)
+
+      f(1:self%n) = self%rho
+      f(self%n + 1) = zero
+      call quasi_newton_step(self, f, dz)
+      distance = norm2(dz)
+
+   end subroutine qf_state_distance_to_curve
+
    subroutine qf_state_correct_prediction(self, callbacks, rebuild, z, converged)
    !! Return the predicted point `z` to the zero curve with the quasi-Newton iteration.
    !! `self%status` is set if an evaluation fails; otherwise, `converged` tells whether
@@ -341,6 +362,7 @@ contains
       integer :: iter
 
       converged = .false.
+      if (.not. self%is_in_domain(z)) return
 
       if (rebuild) then
          ! Newton step from the predicted point
@@ -361,6 +383,7 @@ contains
       if (self%status == HOMPACK_NONE) then
          do iter = 1, iteration_limit(self%relerr, self%abserr)
 
+            if (.not. self%is_in_domain(z)) return
             call self%correct(callbacks, z, dz)
             if (self%status /= HOMPACK_NONE) exit
 

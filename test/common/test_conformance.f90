@@ -49,8 +49,9 @@ contains
    end subroutine run_conformance
 
    subroutine check_curve_tracking_robustness(solver, initialize)
-      !! A rescaled homotopy has the same solution, a sharp turn of the curve only reduces
-      !! the step size, and an undefined `rho` is not ignored when its Jacobian is supplied.
+      !! A rescaled homotopy has the same solution, steps that are too long are repeated with
+      !! a smaller size instead of ending the solve, and an undefined `rho` is not ignored
+      !! when its Jacobian is supplied.
       class(hompack_solver_base), intent(inout) :: solver
       procedure(initialize_i) :: initialize
 
@@ -73,6 +74,29 @@ contains
                             "Scaled homotopy")
          call assert_vector_close(result%x, [one], 1.0e-6_dp, 1.0e-6_dp, "Scaled solution")
       end do
+
+      ! The map of a curve is not evaluated far from the interval in which it must exist
+      callbacks = xf_callbacks()
+      callbacks%rho => steep_rho
+      lambda_min_seen = zero
+      lambda_max_seen = zero
+      call initialize(solver, HOMPACK_PROBLEM_CURVE_TRACK, callbacks, 1, dima=1, &
+                      status=status)
+      result = solver%solve([zero], a=[zero])
+      call assert_status(result%status, HOMPACK_SUCCESS, name//".solve", "Steep curve")
+      call assert_vector_close(result%x, [sin(3.0_dp) + one], 1.0e-6_dp, zero, &
+                               "Steep curve solution")
+      call assert_true(lambda_min_seen >= -one, "Smallest lambda")
+      call assert_true(lambda_max_seen <= 2.001_dp, "Largest lambda")
+
+      ! A step that lands at lambda < 0 is too long, if the curve does not go there
+      callbacks = xf_callbacks()
+      callbacks%f => large_cubic_f
+      call initialize(solver, HOMPACK_PROBLEM_ZERO_FIND, callbacks, 1, status=status)
+      result = solver%solve([one])
+      call assert_status(result%status, HOMPACK_SUCCESS, name//".solve", "Large function")
+      call assert_vector_close(result%x, [1.2134116627622296_dp], 1.0e-6_dp, zero, &
+                               "Large function solution")
 
       ! The predicted point can be where the curve is normal to the last tangent
       callbacks = xf_callbacks()
