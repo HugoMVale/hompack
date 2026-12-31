@@ -1,3 +1,11 @@
+The MIT License below applies only to the contributions made in this project.
+It does not apply to the material derived from HOMPACK90, which is copyrighted
+by the Association for Computing Machinery, Inc. and subject to the ACM Software
+License Agreement (see LICENSE-ACM), nor to the BLAS and LAPACK routines in
+external/ (see external/LICENSE).
+
+-------------------------------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 Hugo Vale

@@ -127,12 +127,20 @@ meson compile -C builddir
 
 ### Installation and supported interface
 
-`meson install -C builddir` installs the library, the C header, the Fortran module files and the licence. The supported interfaces are the Fortran module `hompack` and the C API declared in `hompack.h`. The other `.mod` files, and the symbols of the internal `hompack_*` modules that the shared library necessarily exports, are implementation details and may change without notice.
+`meson install -C builddir` installs the library, the C header, the Fortran module files and the licences. The supported interfaces are the Fortran module `hompack` and the C API declared in `hompack.h`. The other `.mod` files, and the symbols of the internal `hompack_*` modules that the shared library necessarily exports, are implementation details and may change without notice.
 
 ## Licence
 
-* The original `hompack` code is public domain.
-* Modifications introduced in this project are covered under the MIT license.
+This project is derived from HOMPACK90, so two sets of terms apply:
+
+* **Original code.** HOMPACK90 [^2] was published by the ACM. The [copy](https://github.com/vtopt/hompack90) re-uploaded with the permission of L. T. Watson carries the [ACM Software License Agreement](./LICENSE-ACM), which allows use, modification and distribution for **noncommercial purposes only**. Commercial use requires a licence from the ACM (permissions@acm.org). The files obtained from Netlib [^3], in [original/src](./original/src/), carry no licence statement of their own.
+* **Contributions of this project.** They are covered by the [MIT license](./LICENSE), which does not extend to the material derived from HOMPACK90.
+
+As a result, the library as a whole is not available under the MIT license. It is a modified work that contains material copyrighted by the ACM, and is not the original software.
+
+The BLAS and LAPACK routines in [external](./external/) have their own [license](./external/LICENSE).
+
+Earlier versions of this file stated that the original code is in the public domain. No basis was found for that statement.
 
 ### References
 

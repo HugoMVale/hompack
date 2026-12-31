@@ -3,7 +3,7 @@ project(
   ['fortran', 'c'],
   version: '0.3.0',
   meson_version: '>=1.1',
-  license: 'MIT',
+  license: 'MIT AND LicenseRef-ACM-Software-License',
   default_options: [
   'buildtype=release',
   'fortran_std=none'
@@ -217,7 +217,11 @@ endif
 
 incdir = include_directories('c/include')
 install_headers('c/include/hompack/hompack.h', subdir: 'hompack')
-install_data('LICENSE', install_dir: get_option('datadir') / 'licenses' / 'hompack')
+install_data(
+  'LICENSE',
+  'LICENSE-ACM',
+  install_dir: get_option('datadir') / 'licenses' / 'hompack',
+)
 
 # Fortran modules, next to the C header
 python_install = find_program('python3', 'python', required: false)

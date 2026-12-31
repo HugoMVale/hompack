@@ -1,6 +1,6 @@
 name = "hompack"
 version = "0.3.0"
-license = "MIT"
+license = "MIT AND LicenseRef-ACM-Software-License"
 author = "HugoMVale"
 maintainer = "57530119+HugoMVale@users.noreply.github.com"
 copyright = "Copyright 2026, HugoMVale"
