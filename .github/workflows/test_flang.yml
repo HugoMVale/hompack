@@ -40,7 +40,9 @@ jobs:
           compiler: ${{ matrix.compiler }}
           compiler-version: ${{ matrix.compiler-version }}
           platform: ${{ matrix.os }}
-          extra-packages: "openblas pkg-config"
+          # Meson 1.13 checks Flang with `-Werror` options that it rejects in Windows. The
+          # action does not quote the packages, so `<` cannot be used here
+          extra-packages: "openblas pkg-config meson=1.12"
 
       - name: Test Debug
         run: |
